@@ -34,6 +34,26 @@ from ...core.routing import CallerScope
 from .vision_utils import decode_frame_rgb, load_scoped_message_image
 from .web_read import fetch_public_response
 
+
+def _read_mcp_secret(name: str, env: dict[str, str] | None = None) -> str:
+    """读取扩展工具外部凭据：显式 env > 进程 os.environ > NoneBot .env (driver.config)。"""
+    if env is not None:
+        return str(env.get(name) or "").strip()
+    val = (os.environ.get(name) or "").strip()
+    if val:
+        return val
+    try:
+        from nonebot import get_driver
+
+        cfg_val = getattr(get_driver().config, name.lower(), None)
+        if cfg_val is None:
+            return ""
+        if hasattr(cfg_val, "get_secret_value"):
+            cfg_val = cfg_val.get_secret_value()
+        return str(cfg_val or "").strip()
+    except Exception:
+        return ""
+
 _BOORU_ALLOWED_HOSTS = (
     "gelbooru.com",
     "*.gelbooru.com",
@@ -180,9 +200,8 @@ async def booru_search_impl(
     scratch_root: Path | None = None,
 ) -> list:
     """检索图站静态图候选；传入 download_index 时落插件 scratch 目录并附带预览图供核验。"""
-    environ = os.environ if env is None else env
-    gb_key = (environ.get("AGENT_MCP_GELBOORU_API_KEY") or "").strip()
-    gb_uid = (environ.get("AGENT_MCP_GELBOORU_USER_ID") or "").strip()
+    gb_key = _read_mcp_secret("AGENT_MCP_GELBOORU_API_KEY", env)
+    gb_uid = _read_mcp_secret("AGENT_MCP_GELBOORU_USER_ID", env)
     has_gb_auth = bool(gb_key and gb_uid)
 
     raw_tags = [t for t in inp.tags.strip().split() if t]
@@ -554,9 +573,8 @@ async def reverse_image_search_impl(
             "error": "image_prepare_failed",
         }
 
-    environ = os.environ if env is None else env
-    sn_key = (environ.get("AGENT_MCP_SAUCENAO_API_KEY") or "").strip()
-    gv_key = (environ.get("AGENT_MCP_GOOGLE_VISION_API_KEY") or "").strip()
+    sn_key = _read_mcp_secret("AGENT_MCP_SAUCENAO_API_KEY", env)
+    gv_key = _read_mcp_secret("AGENT_MCP_GOOGLE_VISION_API_KEY", env)
 
     if inp.engine == "saucenao" and not sn_key:
         return {"ok": False, "error": "missing_saucenao_api_key", "hint": "需要环境变量 AGENT_MCP_SAUCENAO_API_KEY"}

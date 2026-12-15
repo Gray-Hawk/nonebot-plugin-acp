@@ -471,6 +471,16 @@ class AnimeMediaTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(denied["ok"])
             self.assertEqual(denied["error"], "not_found")
 
+    def test_read_mcp_secret_falls_back_to_nonebot_driver_config(self) -> None:
+        from types import SimpleNamespace
+        from nonebot_plugin_harness_acp.mcp.tools.anime_media import _read_mcp_secret
+
+        fake_driver = SimpleNamespace(config=SimpleNamespace(agent_mcp_gelbooru_api_key="from-nb-dotenv"))
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AGENT_MCP_GELBOORU_API_KEY", None)
+            with patch("nonebot.get_driver", return_value=fake_driver):
+                self.assertEqual(_read_mcp_secret("AGENT_MCP_GELBOORU_API_KEY"), "from-nb-dotenv")
+
 
 if __name__ == "__main__":
     unittest.main()

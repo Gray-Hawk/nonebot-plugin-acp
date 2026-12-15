@@ -25,19 +25,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.ingest import (  # noqa: E402
+from nonebot_plugin_acp.memory.ingest import (  # noqa: E402
     IngestError,
     MemoryIngestor,
     SummaryPageItem,
 )
-from nonebot_plugin_harness_acp.memory.qq_history import (  # noqa: E402
+from nonebot_plugin_acp.memory.qq_history import (  # noqa: E402
     DEFAULT_WINDOW_CHARS,
     DEFAULT_WINDOW_ROWS,
     QqHistoryReader,
     QqHistorySource,
     history_session_id,
 )
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 OWNER = "9001"
 OTHER_OWNER = "9002"
@@ -482,7 +482,7 @@ class SourceCatalogTests(unittest.TestCase):
     """来源目录必须能验证窗内每个 m:id，并隔离跨 scope 引用。"""
 
     def test_catalog_accepts_window_ids_and_isolates_foreign_scopes(self) -> None:
-        from nonebot_plugin_harness_acp.memory.acp_sources import source_catalog
+        from nonebot_plugin_acp.memory.acp_sources import source_catalog
 
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "messages.db"

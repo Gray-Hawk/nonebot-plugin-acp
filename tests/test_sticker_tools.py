@@ -8,8 +8,8 @@ from pathlib import Path
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.core.sticker_library import StickerLibrary
-from nonebot_plugin_harness_acp.mcp.tools.sticker_library import (
+from nonebot_plugin_acp.core.sticker_library import StickerLibrary
+from nonebot_plugin_acp.mcp.tools.sticker_library import (
     search_sticker_library_impl,
 )
 

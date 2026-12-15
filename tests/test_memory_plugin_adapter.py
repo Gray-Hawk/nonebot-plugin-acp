@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.embedding import model_fingerprint  # noqa: E402
+from nonebot_plugin_acp.memory.embedding import model_fingerprint  # noqa: E402
 from scripts.memory_evaluation import EvalPolicy, evaluate_strategy  # noqa: E402
 from scripts.memory_plugin_adapter import (  # noqa: E402
     PluginEmbeddingAdapter,

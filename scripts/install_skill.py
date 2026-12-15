@@ -3,7 +3,7 @@
 在源码根目录使用（覆盖已装版本要带 --force，否则报 target exists 并退出）：
     python scripts/install_skill.py --dest /path/to/agent/skills/nonebot-bridge
 
-不要用 `python -m nonebot_plugin_harness_acp.scripts.install_skill`：
+不要用 `python -m nonebot_plugin_acp.scripts.install_skill`：
 `-m` 会连带导入父包 __init__.py，在没有 NoneBot 进程的场景下 require() 会直接抛错。
 """
 
@@ -35,7 +35,7 @@ def main() -> int:
     # Using __file__ (rather than importlib.resources) avoids importing the parent
     # package's __init__.py, which would trigger NoneBot initialisation and fail
     # when run outside a NoneBot process (e.g. as a standalone console_script).
-    src = Path(__file__).resolve().parents[1] / "nonebot_plugin_harness_acp" / "skill" / "SKILL.md"
+    src = Path(__file__).resolve().parents[1] / "nonebot_plugin_acp" / "skill" / "SKILL.md"
     if not src.exists():
         print(f"[install_skill] source not found: {src}", file=sys.stderr)
         return 2

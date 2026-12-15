@@ -13,11 +13,11 @@ from tests.test_qqtpc_inbound_media import (
 )
 from nonebot.adapters.milky.model.message import IncomingMessage
 from nonebot.adapters.onebot.v11 import GroupMessageEvent, MessageSegment
-from nonebot_plugin_harness_acp import mcp
-from nonebot_plugin_harness_acp.core.active_session import AnchorRecord, Participant
-from nonebot_plugin_harness_acp.core.chat_config import parse_chat_config
-from nonebot_plugin_harness_acp.core import outbound
-from nonebot_plugin_harness_acp.handlers import message, message_turns
+from nonebot_plugin_acp import mcp
+from nonebot_plugin_acp.core.active_session import AnchorRecord, Participant
+from nonebot_plugin_acp.core.chat_config import parse_chat_config
+from nonebot_plugin_acp.core import outbound
+from nonebot_plugin_acp.handlers import message, message_turns
 
 
 class FileContract(files.FileFixture):
@@ -33,8 +33,8 @@ class FileContract(files.FileFixture):
             'original_message': [ordinary, video], 'raw_message': '', 'sender': {'user_id': PEER}, 'font': 0,
         })
         from nonebot.matcher import current_bot, current_event
-        from nonebot_plugin_harness_acp.core.message_buffer import MessageBuffer
-        from nonebot_plugin_harness_acp.handlers import message_perception
+        from nonebot_plugin_acp.core.message_buffer import MessageBuffer
+        from nonebot_plugin_acp.handlers import message_perception
         from unittest.mock import Mock
         self.enterContext(patch.object(mcp, 'message_buffer', MessageBuffer(store=self.store, fetcher=Mock())))
         self.enterContext(patch.object(mcp, 'message_store', self.store))

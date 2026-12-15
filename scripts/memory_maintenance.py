@@ -37,16 +37,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:  # pragma: no cover - 直接运行脚本时的导入路径
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory import maintenance  # noqa: E402
-from nonebot_plugin_harness_acp.memory.embedding import (  # noqa: E402
+from nonebot_plugin_acp.memory import maintenance  # noqa: E402
+from nonebot_plugin_acp.memory.embedding import (  # noqa: E402
     DEFAULT_MODEL_NAME,
     DEFAULT_TIMEOUT_SECONDS,
     EmbeddingWorker,
     FastEmbedBackend,
     model_fingerprint,
 )
-from nonebot_plugin_harness_acp.memory.index import FactIndex  # noqa: E402
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.index import FactIndex  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 EXIT_OK = 0
 EXIT_UNHEALTHY = 1

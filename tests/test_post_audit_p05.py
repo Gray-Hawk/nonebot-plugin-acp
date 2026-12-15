@@ -6,9 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from tests import test_acp_host_handlers as fixtures
-from nonebot_plugin_harness_acp.core.chat_config import ChatConfig
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore
+from nonebot_plugin_acp.core.chat_config import ChatConfig
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore
 
 commands = fixtures.commands
 SCOPE = ('onebotv11', True, '42', None)
@@ -42,7 +42,7 @@ class IdleCommandTests(unittest.IsolatedAsyncioTestCase):
         internal = 'qqtpc+private+42'
         self.sessions.mark_activity(*SCOPE, now=123.0)
         activity_before = self.store_keys.load_idle_states()
-        cfg = ChatConfig()
+        cfg = ChatConfig(session_idle_reset_sec=0, session_auto_compress_sec=0, session_cache_keepalive_sec=0)
         with patch.object(commands, 'load_chat_config', return_value=cfg):
             delay = await self._command('delay')
             reopen = SessionKeyStore(self.session_db)

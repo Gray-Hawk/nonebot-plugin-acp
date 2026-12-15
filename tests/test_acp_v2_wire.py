@@ -91,7 +91,7 @@ async def handshake(ws, *, version=2, capabilities=None):
 
 class InitializeTests(unittest.IsolatedAsyncioTestCase):
     async def test_explicit_websocket_endpoint_is_not_redirected(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPDisconnected, V2Client
+        from nonebot_plugin_acp.core.acp import ACPDisconnected, V2Client
 
         async def script(ws):
             await handshake(ws)
@@ -103,7 +103,7 @@ class InitializeTests(unittest.IsolatedAsyncioTestCase):
                     self.fail('redirected away from the configured /acp endpoint')
 
     async def test_optional_omitted_capabilities_default_to_no_capabilities(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         async def script(ws):
             req = await ws.receive_json(timeout=2)
@@ -115,7 +115,7 @@ class InitializeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(acp.supports_resume)
 
     async def test_v2_handshake_does_not_advertise_unimplemented_client_features(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         async def script(ws):
             await handshake(ws, capabilities={'session': {'prompt': {'image': {}}}})
@@ -127,7 +127,7 @@ class InitializeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(acp.supports_resume)
 
     async def test_v2_rejects_invalid_or_unsupported_version_and_closes(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPError, V2Client
 
         for version in (1, 3, 2.0, True, None):
             with self.subTest(version=version):
@@ -140,7 +140,7 @@ class InitializeTests(unittest.IsolatedAsyncioTestCase):
                         await V2Client.connect(url, timeout=2)
 
     async def test_batches_and_invalid_request_ids_never_resolve_pending_calls(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         async def script(ws):
             initialize = await ws.receive_json(timeout=2)
@@ -166,7 +166,7 @@ class InitializeTests(unittest.IsolatedAsyncioTestCase):
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_new_active_state_sent_after_response_is_not_lost(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         async def script(ws):
             await handshake(ws)
@@ -182,7 +182,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(acp.sessions[sid].state, 'running')
 
     async def test_config_option_dispatches_only_advertised_options(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         disabled = {'configId': 'flag', 'type': 'boolean', 'currentValue': False, 'name': 'Flag'}
         enabled = {**disabled, 'currentValue': True}
@@ -209,7 +209,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(acp.sessions[sid].config_options, [disabled])
 
     async def test_first_resume_syncs_options_without_sending_config_changes(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         disabled = {'configId': 'flag', 'type': 'boolean', 'currentValue': False, 'name': 'Flag'}
         enabled = {**disabled, 'currentValue': True}
@@ -256,7 +256,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(premature_changes, [])
 
     async def test_session_lifecycle_uses_current_resume_snapshot_without_replay(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         async def script(ws):
             await handshake(ws)
@@ -285,7 +285,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(acp.sessions['s'].config_options, [])
 
     async def test_first_resume_syncs_state_before_prompt_is_allowed(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         synced = asyncio.Event()
         premature_prompts = []
@@ -335,7 +335,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(premature_prompts, [])
 
     async def test_concurrent_first_resumes_keep_attachment_until_last_reply(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         for second_succeeds in (True, False):
             with self.subTest(second_succeeds=second_succeeds):
@@ -395,7 +395,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(states, ['idle'])
 
     async def test_late_resume_success_does_not_change_a_replaced_attachment(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         old_resume_seen = asyncio.Event()
         fresh = {'configId': 'fresh', 'type': 'boolean', 'currentValue': False, 'name': 'Fresh'}
@@ -433,7 +433,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(old_outcome, -32002)
 
     async def test_active_session_can_prompt_while_resume_is_pending(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         resume_seen = asyncio.Event()
         release_resume = asyncio.Event()
@@ -463,7 +463,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     await resuming
 
     async def test_active_resume_keeps_tool_preview_until_ordered_clear(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         previews = []
         previews_checked = asyncio.Event()
@@ -517,7 +517,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                                     ('other', None, None), ('s', 'renamed', None), ('s', None, None)])
 
     async def test_resume_reports_unknown_session_and_leaves_no_local_entry(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         async def script(ws):
             await handshake(ws)
@@ -533,7 +533,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('absent', acp.sessions)
 
     async def test_missing_active_resume_detaches_before_following_updates_and_permissions(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         allow_other, replies_received = asyncio.Event(), asyncio.Event()
         entered = asyncio.Queue()
@@ -612,7 +612,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                                    'pending-other': {'outcome': 'selected', 'optionId': 'allow'}})
 
     async def _exercise_active_request_attachment_loss(self, method):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         option = {'configId': 'flag', 'type': 'boolean', 'currentValue': False, 'name': 'Flag'}
         change = {'sessionId': 's', 'configId': 'flag', 'type': 'boolean', 'value': True}
@@ -717,7 +717,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await self._exercise_active_request_attachment_loss('session/set_config_option')
 
     async def test_active_request_loss_preserves_pending_explicit_resume(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         option = {'configId': 'flag', 'type': 'boolean', 'currentValue': False, 'name': 'Flag'}
         change = {'sessionId': 's', 'configId': 'flag', 'type': 'boolean', 'value': True}
@@ -827,7 +827,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(approvals, [('old', 'old attachment'), ('fresh', None)])
 
     async def test_close_acknowledgement_retires_resume_preserved_after_attachment_loss(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         prompt = {'sessionId': 's', 'prompt': FIXTURE_PROMPT}
         begins_close = asyncio.Event()
@@ -865,7 +865,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(states, ['running'])
 
     async def test_missing_response_for_old_request_keeps_replacement_attached(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         option = {'configId': 'flag', 'type': 'boolean', 'currentValue': False, 'name': 'Flag'}
         change = {'sessionId': 's', 'configId': 'flag', 'type': 'boolean', 'value': True}
@@ -921,7 +921,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(await client.prompt('s', FIXTURE_PROMPT), 'fresh-input')
 
     async def _exercise_late_error_after_resume(self, method):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         option = {'configId': 'flag', 'type': 'boolean', 'currentValue': False, 'name': 'Flag'}
         prompt = {'sessionId': 's', 'prompt': FIXTURE_PROMPT}
@@ -998,7 +998,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await self._exercise_late_error_after_resume('session/set_config_option')
 
     async def test_agent_without_sessions_does_not_receive_resume(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPError, V2Client
 
         async def script(ws):
             await handshake(ws, capabilities={'futureCapability': {}})
@@ -1013,7 +1013,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
 class PromptTests(unittest.IsolatedAsyncioTestCase):
     async def test_unknown_on_close_dismisses_only_matching_session_permissions(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         allow_other, observed_other = asyncio.Event(), asyncio.Event()
         entered = asyncio.Queue()
@@ -1059,7 +1059,7 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updates, ['open'])
 
     async def test_concurrent_same_key_retains_confirmed_attempt_after_other_error(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         async def script(ws):
             await handshake(ws)
@@ -1081,7 +1081,7 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
                     await client.prompt(sid, [{'type': 'text', 'text': 'changed'}], idempotency_key='k')
 
     async def test_timeout_does_not_release_unknown_submission_fingerprint(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, ACPTimeout, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, ACPTimeout, V2Client
 
         async def script(ws):
             await handshake(ws)
@@ -1100,7 +1100,7 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
                     await client.prompt(sid, [{'type': 'text', 'text': 'changed'}], idempotency_key='k')
 
     async def test_malformed_blocks_send_no_frame_and_leave_key_available(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         valid = [{'type': 'text', 'text': 'fixture'},
                  {'type': 'resource_link', 'uri': 'https://example.invalid/home/a', 'name': 'fixture'},
@@ -1144,7 +1144,7 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(received, [valid])
 
     async def test_empty_prompt_never_reaches_websocket_peer_or_claims_key(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPError, V2Client
 
         sent = []
 
@@ -1171,7 +1171,7 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(rejected)
 
     async def test_v2_conflicting_key_is_rejected_without_sending_a_prompt(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPRequestError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPRequestError, V2Client
 
         seen = []
         inserted = {}
@@ -1211,7 +1211,7 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(rejected)
 
     async def test_prompt_insertion_is_separate_from_idle_and_key_retries_on_wire(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         received = []
         finish = asyncio.Event()
@@ -1255,7 +1255,7 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
                                          if e['sessionUpdate'] == 'agent_message_chunk'), 'hello')
 
     async def test_prompt_checks_content_capabilities_and_key_before_sending(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPError, V2Client
+        from nonebot_plugin_acp.core.acp import ACPError, V2Client
 
         async def script(ws):
             await handshake(ws, capabilities={'session': {'prompt': {'image': {}}}})
@@ -1278,7 +1278,7 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
 
 class DuplexTests(unittest.IsolatedAsyncioTestCase):
     async def test_malformed_permission_options_are_not_offered_to_the_callback(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         seen = []
 
@@ -1307,7 +1307,7 @@ class DuplexTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen, [])
 
     async def test_inbound_permission_id_can_equal_pending_outbound_id(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         options = [{'optionId': 'permit', 'kind': 'allow_once', 'name': 'Allow once'}]
         seen = []
@@ -1334,7 +1334,7 @@ class DuplexTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(seen, [('s', 'Inspect input'), ('s', 'Inspect input')])
 
     async def test_session_cancel_and_inbound_request_cancel_leave_socket_usable(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         entered = asyncio.Event()
         dismissed = asyncio.Event()
@@ -1373,7 +1373,7 @@ class DuplexTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await acp.list_sessions(), {'sessions': []})
 
     async def test_disconnect_fails_inflight_prompt_without_replaying_it(self):
-        from nonebot_plugin_harness_acp.core.acp import ACPDisconnected, V2Client
+        from nonebot_plugin_acp.core.acp import ACPDisconnected, V2Client
 
         async def script(ws):
             await handshake(ws)
@@ -1389,7 +1389,7 @@ class DuplexTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(acp.sessions[sid].state, 'unknown')
 
     async def test_local_request_cancellation_notifies_agent_with_original_id(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         seen = asyncio.Event()
         async def script(ws):

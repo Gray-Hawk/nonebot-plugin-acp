@@ -10,8 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.sticker_library import StickerLibrary
-from nonebot_plugin_harness_acp.core import outbound, sticker_library
+from nonebot_plugin_acp.core.sticker_library import StickerLibrary
+from nonebot_plugin_acp.core import outbound, sticker_library
 
 
 PNG = base64.b64decode(

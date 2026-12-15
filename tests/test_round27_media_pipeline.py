@@ -12,10 +12,10 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.core import image_inline
-from nonebot_plugin_harness_acp.core.media_config import MediaConfig
-from nonebot_plugin_harness_acp.core.qqtpc_inbound_media import ForwardNode, ForwardSegment
-from nonebot_plugin_harness_acp.handlers import message_media
+from nonebot_plugin_acp.core import image_inline
+from nonebot_plugin_acp.core.media_config import MediaConfig
+from nonebot_plugin_acp.core.qqtpc_inbound_media import ForwardNode, ForwardSegment
+from nonebot_plugin_acp.handlers import message_media
 
 SELF = '999'
 
@@ -131,7 +131,7 @@ def _png(width=8, height=8, frames=None, noise=False):
 
 class EncodeGates(unittest.TestCase):
     def test_still_under_and_over_the_fetch_gate(self):
-        from nonebot_plugin_harness_acp.mcp.tools.get_message_images import _encode_outbound
+        from nonebot_plugin_acp.mcp.tools.get_message_images import _encode_outbound
         raw = _png()
         passthrough = asyncio.run(_encode_outbound(raw, 'image/png', 'image', MediaConfig()))
         self.assertEqual(passthrough, [(raw, 'image/png')])
@@ -149,7 +149,7 @@ class EncodeGates(unittest.TestCase):
         self.assertIsNone(gone)
 
     def test_sticker_gate_passes_small_and_squeezes_large(self):
-        from nonebot_plugin_harness_acp.mcp.tools.get_message_images import _encode_outbound
+        from nonebot_plugin_acp.mcp.tools.get_message_images import _encode_outbound
         raw = _png(16, 16)
         small = asyncio.run(_encode_outbound(raw, 'image/png', 'sticker',
                                              MediaConfig(sticker_gate_bytes=len(raw) + 1)))

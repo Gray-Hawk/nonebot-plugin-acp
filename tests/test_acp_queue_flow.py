@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock, patch
 from tests._ledger_assertions import list_components
 from tests import test_acp_host_handlers as host
 from tests.test_acp_v2_wire import fail
-from nonebot_plugin_harness_acp.core import inflight
-from nonebot_plugin_harness_acp.core.session import SessionManager
+from nonebot_plugin_acp.core import inflight
+from nonebot_plugin_acp.core.session import SessionManager
 
 
 def pending_stats(registry, key):

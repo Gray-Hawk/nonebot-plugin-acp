@@ -16,24 +16,24 @@ from unittest.mock import patch
 from tests import _bootstrap  # noqa: F401
 
 from tests._acp_scopes import attached_scope
-from nonebot_plugin_harness_acp.config import plugin_config
-from nonebot_plugin_harness_acp.core import chat_config as cc
-from nonebot_plugin_harness_acp.core import config_templates as ct
+from nonebot_plugin_acp.config import plugin_config
+from nonebot_plugin_acp.core import chat_config as cc
+from nonebot_plugin_acp.core import config_templates as ct
 
-from nonebot_plugin_harness_acp.core import prompt_builder as pb
-from nonebot_plugin_harness_acp.core.acp import prompt_blocks
-from nonebot_plugin_harness_acp.core.active_session import (
+from nonebot_plugin_acp.core import prompt_builder as pb
+from nonebot_plugin_acp.core.acp import prompt_blocks
+from nonebot_plugin_acp.core.active_session import (
     ActiveSessionManager,
     AnchorRecord,
     Participant,
 )
-from nonebot_plugin_harness_acp.core.decision_contract import ANCHOR_FIELD_NAMES
+from nonebot_plugin_acp.core.decision_contract import ANCHOR_FIELD_NAMES
 
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
 from scripts._prompt_probe import anchor_prompt_residue
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.mcp.tools.control import (
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.mcp.tools.control import (
     SubmitControlInput,
     submit_control_impl,
 )

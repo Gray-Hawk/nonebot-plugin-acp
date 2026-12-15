@@ -14,8 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "nonebot_plugin_harness_acp" / "memory" / "recall.py"
-MODULE_NAME = "nonebot_plugin_harness_acp.memory.recall"
+MODULE_PATH = ROOT / "nonebot_plugin_acp" / "memory" / "recall.py"
+MODULE_NAME = "nonebot_plugin_acp.memory.recall"
 
 NOW = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
 

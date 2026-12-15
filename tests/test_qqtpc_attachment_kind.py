@@ -6,9 +6,9 @@ from unittest.mock import call
 
 from tests import test_qqtpc_files as files
 
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-from nonebot_plugin_harness_acp.handlers.message_media import _collect_file_placeholders
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.handlers.message_media import _collect_file_placeholders
 
 
 class AttachmentKindTests(files.FileFixture):

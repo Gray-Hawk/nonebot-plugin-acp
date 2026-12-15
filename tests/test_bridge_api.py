@@ -10,13 +10,13 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp import bridge_api, mcp as mcp_module
-from nonebot_plugin_harness_acp.core import chat_config, fault_breaker, outbound, user_lists
-from nonebot_plugin_harness_acp.core.active_session import ActiveSessionManager
-from nonebot_plugin_harness_acp.core.bot_registry import BotRegistry
-from nonebot_plugin_harness_acp.core.inflight import InflightRegistry, make_inflight_key
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp import bridge_api, mcp as mcp_module
+from nonebot_plugin_acp.core import chat_config, fault_breaker, outbound, user_lists
+from nonebot_plugin_acp.core.active_session import ActiveSessionManager
+from nonebot_plugin_acp.core.bot_registry import BotRegistry
+from nonebot_plugin_acp.core.inflight import InflightRegistry, make_inflight_key
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
 
 GROUP = "900001"
 OTHER_GROUP = "900002"
@@ -282,7 +282,7 @@ class InterjectDispatchTests(_RuntimeCase):
         with (
             patch("nonebot.get_bot", lambda _sid: "bot-instance"),
             patch(
-                "nonebot_plugin_harness_acp.handlers.message_relay._handle_reactive_path",
+                "nonebot_plugin_acp.handlers.message_relay._handle_reactive_path",
                 _fake_reactive,
             ),
         ):
@@ -303,7 +303,7 @@ class InterjectDispatchTests(_RuntimeCase):
         self.assertEqual(
             [m.id for m in recorded["recent_override"]], [1, 2]
         )
-        from nonebot_plugin_harness_acp.core.message_origin import MessageSource
+        from nonebot_plugin_acp.core.message_origin import MessageSource
 
         self.assertIs(recorded["origin"].source, MessageSource.PATROL)
 
@@ -324,7 +324,7 @@ class InterjectDispatchTests(_RuntimeCase):
         with (
             patch("nonebot.get_bot", lambda _sid: "bot-instance"),
             patch(
-                "nonebot_plugin_harness_acp.handlers.message_relay._handle_reactive_path",
+                "nonebot_plugin_acp.handlers.message_relay._handle_reactive_path",
                 _fake_reactive,
             ),
         ):

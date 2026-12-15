@@ -22,19 +22,19 @@ from tests import _bootstrap  # noqa: F401
 from tests import test_acp_terminal_delivery as e2
 
 from tests._acp_scopes import attached_scope
-from nonebot_plugin_harness_acp.config import plugin_config
-from nonebot_plugin_harness_acp.core import control_intent
-from nonebot_plugin_harness_acp.core.active_session import (
+from nonebot_plugin_acp.config import plugin_config
+from nonebot_plugin_acp.core import control_intent
+from nonebot_plugin_acp.core.active_session import (
     ActiveSessionManager,
     AnchorRecord,
     Participant,
 )
-from nonebot_plugin_harness_acp.core.acp_client import ChatResult
-from nonebot_plugin_harness_acp.core.inflight import make_inflight_key
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.mcp.tools.control import (
+from nonebot_plugin_acp.core.acp_client import ChatResult
+from nonebot_plugin_acp.core.inflight import make_inflight_key
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.mcp.tools.control import (
     SubmitControlInput,
     submit_control_impl,
 )
@@ -226,7 +226,7 @@ class _ControlTurnHarness(e2._ReactiveHarness):
         e2.fixture_controls.register(GROUP_KEY, control)
 
     def _result(self, output: str):
-        from nonebot_plugin_harness_acp.core.reply_sections import decisions_from_text
+        from nonebot_plugin_acp.core.reply_sections import decisions_from_text
 
         decisions = decisions_from_text(_body_of(output))
         result = ChatResult(

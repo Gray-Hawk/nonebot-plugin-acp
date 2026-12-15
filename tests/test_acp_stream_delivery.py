@@ -17,23 +17,23 @@ if str(ROOT) not in sys.path:
 
 from tests import _bootstrap  # noqa: E402,F401
 
-from nonebot_plugin_harness_acp import mcp as _mcp  # noqa: E402
-from nonebot_plugin_harness_acp.config import Config  # noqa: E402
-from nonebot_plugin_harness_acp.core import control_intent, delivery_plan  # noqa: E402
-from nonebot_plugin_harness_acp.core.acp import candidate as candidate_module  # noqa: E402
-from nonebot_plugin_harness_acp.core.acp import host as host_module  # noqa: E402
-from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio import client as client_module  # noqa: E402
-from nonebot_plugin_harness_acp.core.reply_sections import take_closed_units  # noqa: E402
-from nonebot_plugin_harness_acp.core.acp.host import ProductionHost  # noqa: E402
-from nonebot_plugin_harness_acp.core.active_session import ActiveSessionManager  # noqa: E402
-from nonebot_plugin_harness_acp.core.chat_result import ChatResult  # noqa: E402
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage, MessageBuffer, MessageOrigin  # noqa: E402
-from nonebot_plugin_harness_acp.core.outbound import SendResult  # noqa: E402
-from nonebot_plugin_harness_acp.core.session import SessionManager  # noqa: E402
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore  # noqa: E402
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore  # noqa: E402
-from nonebot_plugin_harness_acp.handlers import message_turns  # noqa: E402
+from nonebot_plugin_acp import mcp as _mcp  # noqa: E402
+from nonebot_plugin_acp.config import Config  # noqa: E402
+from nonebot_plugin_acp.core import control_intent, delivery_plan  # noqa: E402
+from nonebot_plugin_acp.core.acp import candidate as candidate_module  # noqa: E402
+from nonebot_plugin_acp.core.acp import host as host_module  # noqa: E402
+from nonebot_plugin_acp.core.acp.adapters.agy_stdio import client as client_module  # noqa: E402
+from nonebot_plugin_acp.core.reply_sections import take_closed_units  # noqa: E402
+from nonebot_plugin_acp.core.acp.host import ProductionHost  # noqa: E402
+from nonebot_plugin_acp.core.active_session import ActiveSessionManager  # noqa: E402
+from nonebot_plugin_acp.core.chat_result import ChatResult  # noqa: E402
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage, MessageBuffer, MessageOrigin  # noqa: E402
+from nonebot_plugin_acp.core.outbound import SendResult  # noqa: E402
+from nonebot_plugin_acp.core.session import SessionManager  # noqa: E402
+from nonebot_plugin_acp.core.storage.message_store import MessageStore  # noqa: E402
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore  # noqa: E402
+from nonebot_plugin_acp.handlers import message_turns  # noqa: E402
 
 
 # 独立合成 AGY ACP stdio peer：按 scenario 控制推帧与门闩文件同步。
@@ -648,13 +648,13 @@ class GlobalSplitterBoundaryAndAdapterParityTests(unittest.IsolatedAsyncioTestCa
     """验证全局唯一切分器：剥离 AGY 私有切分器后，标准 ACP v2／v1／AGY 统一流式＋空闲刷尾。"""
 
     def test_no_parallel_agy_text_units_splitter_exists(self):
-        agy_dir = ROOT / "nonebot_plugin_harness_acp" / "core" / "acp" / "adapters" / "agy_stdio"
+        agy_dir = ROOT / "nonebot_plugin_acp" / "core" / "acp" / "adapters" / "agy_stdio"
         self.assertFalse((agy_dir / "text_units.py").exists())
         self.assertFalse(hasattr(client_module, "CAP_STREAM_UNITS"))
         self.assertFalse(hasattr(client_module.AgyStdioClient, "subscribe_units"))
 
     async def test_standard_v2_streams_units_before_turn_completion_and_flushes_at_tool_call(self):
-        from nonebot_plugin_harness_acp.core.acp.session import Session
+        from nonebot_plugin_acp.core.acp.session import Session
 
         events_in_order: list[str] = []
         finish_gate = asyncio.Event()
@@ -755,12 +755,12 @@ class GlobalSplitterBoundaryAndAdapterParityTests(unittest.IsolatedAsyncioTestCa
                     events_in_order,
                     ["unit:正在查标准v2", "tool_boundary", "unit:标准v2查完啦"],
                 )
-                from nonebot_plugin_harness_acp.core.reply_sections import split_text_units
+                from nonebot_plugin_acp.core.reply_sections import split_text_units
                 self.assertEqual(split_text_units(raw), ["正在查标准v2", "标准v2查完啦"])
 
     async def test_idle_tail_flush_releases_closed_section_without_trailing_newline(self):
         """末尾无尾换行的完整 \\n§ 在短空闲超时后自动刷尾，不卡等后续工具或回合结束。"""
-        from nonebot_plugin_harness_acp.core.acp.session import Session
+        from nonebot_plugin_acp.core.acp.session import Session
 
         emitted: list[str] = []
         emitted_event = asyncio.Event()
@@ -830,7 +830,7 @@ class GlobalSplitterBoundaryAndAdapterParityTests(unittest.IsolatedAsyncioTestCa
                 release_turn.set()
                 raw, _images = await asyncio.wait_for(task, timeout=2.0)
                 self.assertEqual(emitted, ["后台跑着呢", "跑完收尾"])
-                from nonebot_plugin_harness_acp.core.reply_sections import split_text_units
+                from nonebot_plugin_acp.core.reply_sections import split_text_units
                 # 规范化终态正文不会把两段粘成 §§。
                 self.assertEqual(split_text_units(raw), ["后台跑着呢", "跑完收尾"])
 

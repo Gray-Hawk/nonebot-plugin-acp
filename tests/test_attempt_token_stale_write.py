@@ -4,8 +4,8 @@ import tempfile
 import unittest
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.core.delivery_plan import build_batch_plan
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core.delivery_plan import build_batch_plan
 
 
 def land_run(tracker, *, run_id):

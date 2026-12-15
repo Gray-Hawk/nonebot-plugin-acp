@@ -11,11 +11,11 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.core import platform_compat, qqtpc_api, user_lists
-from nonebot_plugin_harness_acp.core.active_session import ActiveSessionManager
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.mcp.tools import list_active_sessions as active_tool
-from nonebot_plugin_harness_acp.mcp.tools import recall_message as recall_tool
+from nonebot_plugin_acp.core import platform_compat, qqtpc_api, user_lists
+from nonebot_plugin_acp.core.active_session import ActiveSessionManager
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.mcp.tools import list_active_sessions as active_tool
+from nonebot_plugin_acp.mcp.tools import recall_message as recall_tool
 
 
 class FakeActionFailed(Exception):
@@ -149,7 +149,7 @@ class RecallMessageBehaviour(unittest.TestCase):
         def resolve(adapter, scope, user_id):
             return bot, SimpleNamespace(private=True, id=user_id)
 
-        from nonebot_plugin_harness_acp.handlers import message_relay
+        from nonebot_plugin_acp.handlers import message_relay
         with patch.object(message_relay, '_resolve_wake_route', new=resolve), \
              patch.object(user_lists, 'private_allowed', return_value=True), \
              patch.object(recall_tool.qqtpc_api, 'recall_message', new=platform_recall):
@@ -165,7 +165,7 @@ class RecallMessageBehaviour(unittest.TestCase):
         def resolve(adapter, scope, user_id):
             return 'no bot for this private chat'
 
-        from nonebot_plugin_harness_acp.handlers import message_relay
+        from nonebot_plugin_acp.handlers import message_relay
         with patch.object(message_relay, '_resolve_wake_route', new=resolve), \
              patch.object(user_lists, 'private_allowed', return_value=True):
             result = run(recall_tool.recall_message_impl(
@@ -198,7 +198,7 @@ class ActiveSessionWindow(unittest.TestCase):
         """active_session_timeout_sec 生效：只靠 touch 吊着的窗口超过封顶即判不活跃。"""
         sessions = self.manager(ttl=300)
         sessions.trigger('onebotv11', '1001', 'u1', 1_000)
-        with patch('nonebot_plugin_harness_acp.core.chat_config.load_chat_config',
+        with patch('nonebot_plugin_acp.core.chat_config.load_chat_config',
                    return_value=SimpleNamespace(active_session_timeout_sec=120)):
             sessions.touch('onebotv11', '1001', 5_000)  # TTL 续到 305s
             self.assertTrue(sessions.is_alive_for_trigger('onebotv11', '1001', 110_000))
@@ -207,7 +207,7 @@ class ActiveSessionWindow(unittest.TestCase):
             self.assertTrue(sessions.is_alive_with_lease('onebotv11', '1001', 130_000))
 
     def test_turn_lease_keeps_an_expired_window_alive(self):
-        from nonebot_plugin_harness_acp.core import active_session as module
+        from nonebot_plugin_acp.core import active_session as module
         sessions = self.manager(ttl=30)
         sessions.trigger('onebotv11', '1001', 'u1', 1_000_000)
         lease = sessions.begin_turn('onebotv11', '1001')
@@ -261,7 +261,7 @@ class ListActiveSessionsTool(unittest.TestCase):
     def test_multi_adapter_display_resolves_the_current_driver(self):
         sessions = self.manager(ttl=300)
         sessions.trigger('onebotv11', '1001', 'u1', 1_000_000)
-        from nonebot_plugin_harness_acp.core import session as session_module
+        from nonebot_plugin_acp.core import session as session_module
         with patch.object(session_module.session_manager, 'resolve_adapter_for_domain',
                           return_value='milky'):
             views = self.tool(sessions).sessions
@@ -273,7 +273,7 @@ class ListActiveSessionsTool(unittest.TestCase):
 class StickerSegmentExtraction(unittest.TestCase):
     def test_sticker_and_image_lanes_are_separate_for_both_adapters(self):
         import nonebot_plugin_alconna as alconna
-        from nonebot_plugin_harness_acp.handlers import message_media
+        from nonebot_plugin_acp.handlers import message_media
 
         def build(url, sticker):
             image = alconna.Image(url=url)
@@ -295,7 +295,7 @@ class StickerSegmentExtraction(unittest.TestCase):
 
 class NativeSlashKeywordEntry(unittest.TestCase):
     def test_keyword_listed_commands_stay_plain_text(self):
-        from nonebot_plugin_harness_acp.handlers import commands
+        from nonebot_plugin_acp.handlers import commands
         event = SimpleNamespace(get_message=lambda: [SimpleNamespace(is_text=lambda: True)],
                                 get_plaintext=lambda: '/ai 你好')
         with patch.object(commands, 'load_chat_config',

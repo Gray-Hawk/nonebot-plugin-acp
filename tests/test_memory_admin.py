@@ -20,8 +20,8 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "nonebot_plugin_harness_acp" / "memory" / "admin.py"
-MODULE_NAME = "nonebot_plugin_harness_acp.memory.admin"
+MODULE_PATH = ROOT / "nonebot_plugin_acp" / "memory" / "admin.py"
+MODULE_NAME = "nonebot_plugin_acp.memory.admin"
 
 
 def _load_admin():

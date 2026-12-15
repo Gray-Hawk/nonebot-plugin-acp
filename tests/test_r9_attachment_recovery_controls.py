@@ -9,8 +9,8 @@ import httpx
 from tests import test_qqtpc_files as f
 
 
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
 
 
 class AttachmentRecoveryControls(f.FileFixture):

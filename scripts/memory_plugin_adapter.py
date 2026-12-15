@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Mapping, Sequence
 
-from nonebot_plugin_harness_acp.memory.embedding import DEFAULT_MODEL_NAME, EmbeddingWorker, FastEmbedBackend, model_fingerprint
+from nonebot_plugin_acp.memory.embedding import DEFAULT_MODEL_NAME, EmbeddingWorker, FastEmbedBackend, model_fingerprint
 from scripts.memory_evaluation import RetrievalStrategy, RetrievedFact, _LoopRunner, _fact_sources
 
 DEFAULT_COLLECTION = "longterm_memory_eval"

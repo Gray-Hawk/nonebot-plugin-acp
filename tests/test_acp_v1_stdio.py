@@ -10,14 +10,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.config import Config
-from nonebot_plugin_harness_acp.core.acp.host import ProductionHost
-from nonebot_plugin_harness_acp.core.acp.rpc import ACPError
-from nonebot_plugin_harness_acp.core.acp.v2 import V2Client
-from nonebot_plugin_harness_acp.core.acp.candidate import CandidateFailed, CandidateInterrupted, CandidateRefusal
+from nonebot_plugin_acp.config import Config
+from nonebot_plugin_acp.core.acp.host import ProductionHost
+from nonebot_plugin_acp.core.acp.rpc import ACPError
+from nonebot_plugin_acp.core.acp.v2 import V2Client
+from nonebot_plugin_acp.core.acp.candidate import CandidateFailed, CandidateInterrupted, CandidateRefusal
 from tests import test_acp_host_handlers as handler_fixture
 from tests.test_acp_production_host import native_deliveries
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
 
 PEER = Path(__file__).parent / 'fixtures' / 'acp_v1_peer.py'
 

@@ -15,10 +15,10 @@ os.environ["AGENT_PLUGIN_CUSTOM_DIR"] = str(_ROOT / "cfg")
 (_ROOT / "cfg").mkdir()
 
 from tests import _bootstrap  # noqa: F401,E402
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.mcp import server  # noqa: E402
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.mcp import server  # noqa: E402
 from tests._acp_scopes import attached_scope
-from nonebot_plugin_harness_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
+from nonebot_plugin_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
 
 
 class ControlMcpRegistrationTests(unittest.TestCase):

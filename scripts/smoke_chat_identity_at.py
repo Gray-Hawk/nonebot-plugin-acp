@@ -20,13 +20,13 @@ sys.path.insert(0, str(ROOT))
 import nonebot  # noqa: E402
 
 nonebot.init(agent_acp_backend="standard", agent_acp_url="ws://127.0.0.1:1/acp")
-assert nonebot.load_plugin("nonebot_plugin_harness_acp") is not None
+assert nonebot.load_plugin("nonebot_plugin_acp") is not None
 
-from nonebot_plugin_harness_acp.core import prompt_builder as pb  # noqa: E402
+from nonebot_plugin_acp.core import prompt_builder as pb  # noqa: E402
 import _prompt_probe as prompt_probe
-from nonebot_plugin_harness_acp.core import user_lists  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin, MessageSource  # noqa: E402
+from nonebot_plugin_acp.core import user_lists  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage  # noqa: E402
+from nonebot_plugin_acp.core.message_origin import MessageOrigin, MessageSource  # noqa: E402
 
 SELF = "90001"
 ADAPTER = "onebotv11"

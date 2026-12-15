@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp import config
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore
+from nonebot_plugin_acp import config
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore
 
 
 class SessionIdentityTests(unittest.TestCase):
@@ -66,7 +66,7 @@ class SessionIdentityTests(unittest.TestCase):
 
 class PingTests(unittest.IsolatedAsyncioTestCase):
     async def test_ping_probes_selected_acp_peer_without_a_control_target(self):
-        from nonebot_plugin_harness_acp.handlers import commands
+        from nonebot_plugin_acp.handlers import commands
 
         with patch.object(commands.acp_client, "health_check", AsyncMock(return_value=True)) as health:
             self.assertTrue(await commands.probe_current_endpoint())
@@ -75,8 +75,8 @@ class PingTests(unittest.IsolatedAsyncioTestCase):
 
 class ConfigReloadTests(unittest.TestCase):
     def test_runtime_reload_keeps_all_snapshots_when_one_file_is_invalid(self):
-        from nonebot_plugin_harness_acp.core import config_reload
-        from nonebot_plugin_harness_acp.core.config_store import ConfigSnapshotStore
+        from nonebot_plugin_acp.core import config_reload
+        from nonebot_plugin_acp.core.config_store import ConfigSnapshotStore
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -104,7 +104,7 @@ class ConfigReloadTests(unittest.TestCase):
 
 class IndependentControlTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        from nonebot_plugin_harness_acp.handlers import commands
+        from nonebot_plugin_acp.handlers import commands
 
         self.commands = commands
         self.send = AsyncMock()
@@ -131,7 +131,7 @@ class IndependentControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(commands.build_status_lines(0)[0].endswith('ACP 聊天桥状态'))
 
     async def test_approval_does_not_resolve_http_route_or_consume_another_token(self):
-        from nonebot_plugin_harness_acp.core import approvals
+        from nonebot_plugin_acp.core import approvals
 
         first, second = "acp-" + "1" * 32, "acp-" + "2" * 32
         self.enterContext(patch.object(approvals, "_pending", {}))

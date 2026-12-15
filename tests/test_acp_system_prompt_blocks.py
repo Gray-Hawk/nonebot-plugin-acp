@@ -2,7 +2,7 @@
 import unittest
 
 from tests.test_acp_v2_wire import answer, handshake, peer, receive
-from nonebot_plugin_harness_acp.core.acp import V2Client
+from nonebot_plugin_acp.core.acp import V2Client
 
 
 class OrderedBlocksTest(unittest.IsolatedAsyncioTestCase):

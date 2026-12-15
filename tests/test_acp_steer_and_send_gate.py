@@ -17,32 +17,32 @@ if str(ROOT) not in sys.path:
 
 from tests import _bootstrap  # noqa: E402,F401
 
-from nonebot_plugin_harness_acp import mcp as _mcp  # noqa: E402
-from nonebot_plugin_harness_acp.config import Config  # noqa: E402
-from nonebot_plugin_harness_acp.core import acp_client as acp_client_mod  # noqa: E402
-from nonebot_plugin_harness_acp.core import delivery_plan  # noqa: E402
-from nonebot_plugin_harness_acp.core.acp import candidate as candidate_module  # noqa: E402
-from nonebot_plugin_harness_acp.core.acp import host as host_module  # noqa: E402
-from nonebot_plugin_harness_acp.core.acp.host import ProductionHost  # noqa: E402
-from nonebot_plugin_harness_acp.core.active_session import ActiveSessionManager, AnchorRecord, Participant  # noqa: E402
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger  # noqa: E402
-from nonebot_plugin_harness_acp.core.inflight import (  # noqa: E402
+from nonebot_plugin_acp import mcp as _mcp  # noqa: E402
+from nonebot_plugin_acp.config import Config  # noqa: E402
+from nonebot_plugin_acp.core import acp_client as acp_client_mod  # noqa: E402
+from nonebot_plugin_acp.core import delivery_plan  # noqa: E402
+from nonebot_plugin_acp.core.acp import candidate as candidate_module  # noqa: E402
+from nonebot_plugin_acp.core.acp import host as host_module  # noqa: E402
+from nonebot_plugin_acp.core.acp.host import ProductionHost  # noqa: E402
+from nonebot_plugin_acp.core.active_session import ActiveSessionManager, AnchorRecord, Participant  # noqa: E402
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger  # noqa: E402
+from nonebot_plugin_acp.core.inflight import (  # noqa: E402
     InflightRegistry,
     MAX_PENDING_COMMISSIONS,
     PendingRoute,
     make_inflight_key,
 )
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin, MessageSource  # noqa: E402
-from nonebot_plugin_harness_acp.core.prompt_builder import render_steer_rows  # noqa: E402
-from nonebot_plugin_harness_acp.core.session import SessionManager  # noqa: E402
-from nonebot_plugin_harness_acp.core.steer_seen import (  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage  # noqa: E402
+from nonebot_plugin_acp.core.message_origin import MessageOrigin, MessageSource  # noqa: E402
+from nonebot_plugin_acp.core.prompt_builder import render_steer_rows  # noqa: E402
+from nonebot_plugin_acp.core.session import SessionManager  # noqa: E402
+from nonebot_plugin_acp.core.steer_seen import (  # noqa: E402
     _steer_seen_filter,
     _steer_seen_mark,
     _steer_seen_reset_for_test,
 )
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore  # noqa: E402
-from nonebot_plugin_harness_acp.handlers import message_relay as relay  # noqa: E402
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore  # noqa: E402
+from nonebot_plugin_acp.handlers import message_relay as relay  # noqa: E402
 
 
 # 独立合成 stdio ACP peer：支持工作工具切批、控制工具不切批与并发 steer 接管。

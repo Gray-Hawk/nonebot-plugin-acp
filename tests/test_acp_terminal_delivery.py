@@ -16,8 +16,8 @@ sys.path.insert(0, str(ROOT))
 from tests._ledger_assertions import list_components
 from tests import _bootstrap  # noqa: E402,F401
 
-from nonebot_plugin_harness_acp.core import reply_sections as reply_sections  # noqa: E402
-from nonebot_plugin_harness_acp.core.reply_sections import (  # noqa: E402
+from nonebot_plugin_acp.core import reply_sections as reply_sections  # noqa: E402
+from nonebot_plugin_acp.core.reply_sections import (  # noqa: E402
     MAX_BODY_CHARS,
     SEPARATOR,
     TextUnitsError,
@@ -25,14 +25,14 @@ from nonebot_plugin_harness_acp.core.reply_sections import (  # noqa: E402
     split_text_units,
     units_from_text,
 )
-from nonebot_plugin_harness_acp.core.delivery_plan import (  # noqa: E402
+from nonebot_plugin_acp.core.delivery_plan import (  # noqa: E402
     TerminalPlanError,
     build_batch_plan,
     observed_batch_contexts as prepare_terminal_batch,
     units_from_decisions,
 )
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger  # noqa: E402
-from nonebot_plugin_harness_acp.core.control_intent import ControlQueue
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger  # noqa: E402
+from nonebot_plugin_acp.core.control_intent import ControlQueue
 
 # Input to the stubbed ACP host boundary; never used by production.
 fixture_controls = ControlQueue()
@@ -60,7 +60,7 @@ def _publish(tracker, identity, plan, components):
 
 def _publish_fixture_result(tracker, result, key):
     """Model the Host boundary: bind controls, then publish the whole batch."""
-    from nonebot_plugin_harness_acp.core import control_intent
+    from nonebot_plugin_acp.core import control_intent
 
     for decision in result.terminal_decisions or []:
         if decision.get('should_reply'):
@@ -306,8 +306,8 @@ class _ReactiveHarness(unittest.IsolatedAsyncioTestCase):
                    sessions=None, current_buffered=None,
                    replied_msg_id=None, now_ms: int = 1, resolve_reply=None,
                    trigger_msg_id=None, task_anchor_enabled: bool = True, send=None):
-        from nonebot_plugin_harness_acp.handlers import message_turns as mt
-        from nonebot_plugin_harness_acp.core import prompt_builder
+        from nonebot_plugin_acp.handlers import message_turns as mt
+        from nonebot_plugin_acp.core import prompt_builder
 
         _publish_fixture_result(tracker, result, ("onebotv11", "group:g1"))
         calls = {"send": [], "settle": [], "history": [], "files": [], "control": {}}
@@ -418,7 +418,7 @@ class _ReactiveHarness(unittest.IsolatedAsyncioTestCase):
 
 class ReactiveBatchDeliveryTests(_ReactiveHarness):
     async def test_multi_decisions_send_in_order(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp_client import ChatResult
+        from nonebot_plugin_acp.core.acp_client import ChatResult
 
         decisions = decisions_from_text(batch(({}, "第一条"), ({}, "第二条")))
         result = ChatResult(raw_text="x", structured=decisions[0])
@@ -434,7 +434,7 @@ class ReactiveBatchDeliveryTests(_ReactiveHarness):
         self.assertEqual(calls["settle"], [])
 
     async def test_empty_body_unit_not_sent(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp_client import ChatResult
+        from nonebot_plugin_acp.core.acp_client import ChatResult
 
         # 尾部空的 § 单元不产生消息，也不占发送序。
         decisions = decisions_from_text(batch(({}, "只有这条"), ({}, "")))
@@ -445,7 +445,7 @@ class ReactiveBatchDeliveryTests(_ReactiveHarness):
         self.assertEqual([c["text"] for c in calls["send"]], ["只有这条"])
 
     async def test_all_silent_settles_without_send(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp_client import ChatResult
+        from nonebot_plugin_acp.core.acp_client import ChatResult
 
         result = ChatResult(raw_text="", structured={"should_reply": False})
         result.terminal_decisions = []
@@ -455,7 +455,7 @@ class ReactiveBatchDeliveryTests(_ReactiveHarness):
         self.assertEqual(calls["settle"], [("silent", "empty_output")])
 
     async def test_plan_failure_means_zero_sends(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp_client import ChatResult
+        from nonebot_plugin_acp.core.acp_client import ChatResult
 
         # tracker 里没有该 run 的 delivery 行 → 真实 upsert 失败 → 必须零发送
         decisions = decisions_from_text(batch(({}, "第一条"), ({}, "第二条")))
@@ -482,7 +482,7 @@ class _PassiveHarness(unittest.IsolatedAsyncioTestCase):
 
     async def _run(self, result, *, tracker, is_private: bool = True, group_id: str | None = None,
                    real_files: bool = False, chat=None, resolve_reply=None, send=None):
-        from nonebot_plugin_harness_acp.handlers import message_turns as mt
+        from nonebot_plugin_acp.handlers import message_turns as mt
 
         _publish_fixture_result(tracker, result, ("onebotv11", "private:u1" if is_private else f"group:{group_id}"))
         calls = {"send": [], "settle": [], "history": [], "files": [], "heal": []}
@@ -513,7 +513,7 @@ class _PassiveHarness(unittest.IsolatedAsyncioTestCase):
             return 0
 
         if real_files:
-            from nonebot_plugin_harness_acp.core import outbound as ob
+            from nonebot_plugin_acp.core import outbound as ob
 
             files_mock = ob.send_local_files
         else:
@@ -573,7 +573,7 @@ class PassiveBatchDeliveryTests(_PassiveHarness):
     """私聊 passive 路径同样按份发送（ACP 终态）。"""
 
     async def test_passive_multi_decisions_send_in_order(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp_client import ChatResult
+        from nonebot_plugin_acp.core.acp_client import ChatResult
 
         decisions = decisions_from_text(batch(({}, "私聊一"), ({}, "私聊二")))
         result = ChatResult(raw_text="x", structured=decisions[0])
@@ -594,8 +594,8 @@ class PassiveMultiControlTests(_PassiveHarness):
             fixture_controls.register(key, control)
 
     async def test_second_unit_control_kept(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp_client import ChatResult
-        from nonebot_plugin_harness_acp.core import control_intent
+        from nonebot_plugin_acp.core.acp_client import ChatResult
+        from nonebot_plugin_acp.core import control_intent
 
         self._register({"reply_to": "m:1"}, {"answer_anchor": "all"})
         output = batch(({}, "先回应"), ({}, "任务已登记"))
@@ -611,7 +611,7 @@ class PassiveMultiControlTests(_PassiveHarness):
         self.assertEqual([c["text"] for c in calls["send"]], ["先回应", "任务已登记"])
 
     async def test_silent_body_does_not_consume_control(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp_client import ChatResult
+        from nonebot_plugin_acp.core.acp_client import ChatResult
 
         # 静默轮不消费控制：登记了 but 没有正文 → 轮末丢弃，也不发空消息。
         self._register({"answer_anchor": "all"})
@@ -624,8 +624,8 @@ class PassiveMultiControlTests(_PassiveHarness):
         self.assertEqual(fixture_controls.pending(("onebotv11", "private:u1")), 1)
 
     async def test_single_acp_text_unit_keeps_bound_control(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp_client import ChatResult
-        from nonebot_plugin_harness_acp.core import control_intent
+        from nonebot_plugin_acp.core.acp_client import ChatResult
+        from nonebot_plugin_acp.core import control_intent
 
         self._register({"reply_to": "m:3"})
         output = unit({}, "单份正文")
@@ -657,7 +657,7 @@ class SilentControlSideEffectTests(_ReactiveHarness):
     """纯文本协议：没有正文就是静默——不合成空决策、不消费控制、不收窗。"""
 
     async def test_acp_silent_unit_leaves_controls_alone(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp_client import ChatResult
+        from nonebot_plugin_acp.core.acp_client import ChatResult
 
         result = ChatResult(raw_text="", structured={"should_reply": False})
         result.terminal_decisions = []
@@ -668,7 +668,7 @@ class SilentControlSideEffectTests(_ReactiveHarness):
         self.assertEqual(calls["settle"], [("silent", "empty_output")])
 
     async def test_batch_exit_control_closes_window_after_group(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp_client import ChatResult
+        from nonebot_plugin_acp.core.acp_client import ChatResult
 
         key = ("onebotv11", "group:g1")
         self.addCleanup(fixture_controls.discard, key)
@@ -701,7 +701,7 @@ class PlanConsistencyTests(_ReactiveHarness):
 
 class BatchAccountingTests(_ReactiveHarness):
     async def test_unproven_external_marker_does_not_suppress_a_reply(self):
-        from nonebot_plugin_harness_acp.core.chat_result import ChatResult
+        from nonebot_plugin_acp.core.chat_result import ChatResult
 
         result = ChatResult(raw_text='', terminal_decisions=[
             {'should_reply': True, 'body': 'independent reply', '_push_body_shown': True},
@@ -714,7 +714,7 @@ class BatchAccountingTests(_ReactiveHarness):
 
 class GroupPassiveFileTests(_PassiveHarness):
     async def test_group_passive_uses_indexed_file_and_history_components(self):
-        from nonebot_plugin_harness_acp.core.chat_result import ChatResult
+        from nonebot_plugin_acp.core.chat_result import ChatResult
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'report.txt'
@@ -729,8 +729,8 @@ class GroupPassiveFileTests(_PassiveHarness):
             self.assertIn('file:0:0', [c['component_id'] for c in list_components(tracker, result.run_id)])
 
     async def test_group_passive_file_only_uploads_without_text(self):
-        from nonebot_plugin_harness_acp.core.chat_result import ChatResult
-        from nonebot_plugin_harness_acp.core import outbound
+        from nonebot_plugin_acp.core.chat_result import ChatResult
+        from nonebot_plugin_acp.core import outbound
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'report.txt'
@@ -739,7 +739,7 @@ class GroupPassiveFileTests(_PassiveHarness):
             result = ChatResult(raw_text=unit({}, body), terminal_decisions=decisions(body), run_id='run-e2-p')
             tracker = self._tracker()
             with patch.object(outbound.platform_compat, 'native_route_matches', return_value=True), \
-                 patch('nonebot_plugin_harness_acp.core.media_whitelist.validate_local_file', return_value=path), \
+                 patch('nonebot_plugin_acp.core.media_whitelist.validate_local_file', return_value=path), \
                  patch.object(outbound.qqtpc_api, 'upload_local_file', new_callable=AsyncMock) as upload:
                 calls = await self._run(result, tracker=tracker, is_private=False, group_id='g1',
                                         real_files=True, send=outbound.send_text_with_media)

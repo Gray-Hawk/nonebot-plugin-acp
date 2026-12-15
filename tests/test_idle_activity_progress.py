@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.core.acp_client import ChatResult
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore
-from nonebot_plugin_harness_acp.handlers import message_turns
+from nonebot_plugin_acp.core.acp_client import ChatResult
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore
+from nonebot_plugin_acp.handlers import message_turns
 
 
 
@@ -34,7 +34,7 @@ class ActivityWriteCoalescingTests(unittest.TestCase):
         with patch.object(
             self.store, "set_idle_states_batch", wraps=self.store.set_idle_states_batch
         ) as batch, patch(
-            "nonebot_plugin_harness_acp.core.session.time.monotonic", return_value=1000.5
+            "nonebot_plugin_acp.core.session.time.monotonic", return_value=1000.5
         ):
             self.manager._activity_last_flush = 1000.0
             for index in range(20):

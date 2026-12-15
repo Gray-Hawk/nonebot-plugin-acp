@@ -19,25 +19,25 @@ sys.path.insert(0, str(ROOT))
 import nonebot  # noqa: E402
 
 nonebot.init(agent_acp_backend="standard", agent_acp_url="ws://127.0.0.1:1/acp")
-assert nonebot.load_plugin("nonebot_plugin_harness_acp") is not None
+assert nonebot.load_plugin("nonebot_plugin_acp") is not None
 
-from nonebot_plugin_harness_acp.config import plugin_config  # noqa: E402
-from nonebot_plugin_harness_acp.core import chat_config as cc  # noqa: E402
+from nonebot_plugin_acp.config import plugin_config  # noqa: E402
+from nonebot_plugin_acp.core import chat_config as cc  # noqa: E402
 
-from nonebot_plugin_harness_acp.core import prompt_builder as pb  # noqa: E402
-from nonebot_plugin_harness_acp.core.acp import prompt_blocks
-from nonebot_plugin_harness_acp.core.active_session import (  # noqa: E402
+from nonebot_plugin_acp.core import prompt_builder as pb  # noqa: E402
+from nonebot_plugin_acp.core.acp import prompt_blocks
+from nonebot_plugin_acp.core.active_session import (  # noqa: E402
     ActiveSessionManager,
     AnchorRecord,
     Participant,
 )
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage  # noqa: E402
+from nonebot_plugin_acp.core.message_origin import MessageOrigin  # noqa: E402
 from _prompt_probe import anchor_prompt_residue  # noqa: E402
 
-from nonebot_plugin_harness_acp.core.routing import CallerScope  # noqa: E402
-from nonebot_plugin_harness_acp.core.session import SessionManager  # noqa: E402
-from nonebot_plugin_harness_acp.mcp.tools.control import (  # noqa: E402
+from nonebot_plugin_acp.core.routing import CallerScope  # noqa: E402
+from nonebot_plugin_acp.core.session import SessionManager  # noqa: E402
+from nonebot_plugin_acp.mcp.tools.control import (  # noqa: E402
     SubmitControlInput,
     submit_control_impl,
 )

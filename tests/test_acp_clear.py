@@ -9,7 +9,7 @@ from tests._ledger_assertions import list_components
 from tests import test_acp_host_handlers as fixtures
 from tests import test_acp_v2_wire as standard
 from tests.test_acp_v2_wire import fail
-from nonebot_plugin_harness_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.session import SessionManager
 
 commands, turns, client = fixtures.commands, fixtures.turns, fixtures.client
 OLD = 'fixture-old'
@@ -24,7 +24,7 @@ class ClearTests(unittest.IsolatedAsyncioTestCase):
     def bind_session(self):
         manager = SessionManager()
         manager.bind_delivery_ledger(self.tracker)
-        from nonebot_plugin_harness_acp.core.acp import candidate, host
+        from nonebot_plugin_acp.core.acp import candidate, host
         for module in (commands, turns, candidate, host):
             self.stack.enter_context(patch.object(module, 'session_manager', manager))
         return manager
@@ -35,7 +35,7 @@ class ClearTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(commands.alconna, 'get_target', return_value=target), \
              patch.object(commands, 'check_isolation', return_value=True), \
              patch.object(commands, 'get_adapter_name', return_value='onebotv11'), \
-             patch('nonebot_plugin_harness_acp.handlers.message_perception._claim_event_db_id', return_value=17):
+             patch('nonebot_plugin_acp.handlers.message_perception._claim_event_db_id', return_value=17):
             await commands.handle_clear(self.bot, event, None)
 
     async def _idle_clear(self, *, private, reject_close=False):
@@ -263,8 +263,8 @@ class ClearTests(unittest.IsolatedAsyncioTestCase):
     async def test_detached_group_tool_cannot_poison_fresh_control_receipt(self):
         self.bind_session()
         from tests._acp_scopes import attached_scope
-        from nonebot_plugin_harness_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
-        from nonebot_plugin_harness_acp.core.control_intent import control_value
+        from nonebot_plugin_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
+        from nonebot_plugin_acp.core.control_intent import control_value
         stale = submit_control_impl(SubmitControlInput(adapter='onebotv11', group_id='7', reply_to='m:99'),
                                     scope=attached_scope(), interface='acp-standard').model_dump()
         live = submit_control_impl(SubmitControlInput(adapter='onebotv11', group_id='7', reply_to='m:1'),

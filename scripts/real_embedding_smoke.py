@@ -215,7 +215,7 @@ def _latency_rounds(
 def measure(
     *, cache: Path, singles: int, batch_size: int, batches: int, repeat: int = 1, allow_download: bool = False
 ) -> dict[str, Any]:
-    from nonebot_plugin_harness_acp.memory.embedding import DEFAULT_MODEL_NAME, FastEmbedBackend, model_fingerprint  # noqa: PLC0415
+    from nonebot_plugin_acp.memory.embedding import DEFAULT_MODEL_NAME, FastEmbedBackend, model_fingerprint  # noqa: PLC0415
 
     if allow_download:
         os.environ.pop("HF_HUB_OFFLINE", None)  # 显式允许：用于首次取证下载体积/耗时
@@ -300,7 +300,7 @@ _CHILD = """
 import json, os, resource, sys, time
 sys.path.insert(0, os.environ["SMOKE_ROOT"])
 os.environ["HF_HUB_OFFLINE"] = "1"
-from nonebot_plugin_harness_acp.memory.embedding import DEFAULT_MODEL_NAME, FastEmbedBackend
+from nonebot_plugin_acp.memory.embedding import DEFAULT_MODEL_NAME, FastEmbedBackend
 backend = FastEmbedBackend(model_name=DEFAULT_MODEL_NAME, cache_dir=os.environ["SMOKE_CACHE"])
 backend.embed(["预热一次，让模型与 onnx 会话常驻"])
 texts = [os.environ["SMOKE_TEXT"] + str(i) for i in range(200)]
@@ -313,7 +313,7 @@ _COLD = """
 import json, os, resource, sys, time
 sys.path.insert(0, os.environ["SMOKE_ROOT"])
 os.environ["HF_HUB_OFFLINE"] = "1"
-from nonebot_plugin_harness_acp.memory.embedding import DEFAULT_MODEL_NAME, FastEmbedBackend
+from nonebot_plugin_acp.memory.embedding import DEFAULT_MODEL_NAME, FastEmbedBackend
 t_start = time.perf_counter()
 backend = FastEmbedBackend(model_name=DEFAULT_MODEL_NAME, cache_dir=os.environ["SMOKE_CACHE"])
 construct_s = time.perf_counter() - t_start

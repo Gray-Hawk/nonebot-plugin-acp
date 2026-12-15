@@ -19,9 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.models import FactDraft, FactSource  # noqa: E402
-from nonebot_plugin_harness_acp.memory.service import MemoryService, MemoryServiceConfig, logical_scope  # noqa: E402
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.models import FactDraft, FactSource  # noqa: E402
+from nonebot_plugin_acp.memory.service import MemoryService, MemoryServiceConfig, logical_scope  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 try:
     import qdrant_edge  # noqa: F401
@@ -187,7 +187,7 @@ class CliOverLocalInterfaceTests(unittest.IsolatedAsyncioTestCase):
     """agent-memory CLI → 真实 AdminServer → 真实 MemoryService（不是 mock 门面）。"""
 
     async def asyncSetUp(self) -> None:
-        from nonebot_plugin_harness_acp.memory.admin import AdminServer
+        from nonebot_plugin_acp.memory.admin import AdminServer
 
         self._tmp = TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -210,7 +210,7 @@ class CliOverLocalInterfaceTests(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     async def _cli(self, *args: str) -> tuple[int, str]:
-        from nonebot_plugin_harness_acp.memory import cli
+        from nonebot_plugin_acp.memory import cli
 
         code = await asyncio.to_thread(
             cli.main, ["--socket", str(self.socket), *args]
@@ -273,7 +273,7 @@ def _run_cli_capture(argv: list[str]) -> tuple[int, str]:
     import contextlib
     import io
 
-    from nonebot_plugin_harness_acp.memory import cli
+    from nonebot_plugin_acp.memory import cli
 
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
@@ -286,7 +286,7 @@ class ContinuationContextTests(unittest.IsolatedAsyncioTestCase):
     """工具续跑轮：同一会话键、同一逻辑域、只带续跑提示词，不重复包正文。"""
 
     async def test_continuation_reuses_key_and_scope(self) -> None:
-        from nonebot_plugin_harness_acp.handlers import message_feedback as mf
+        from nonebot_plugin_acp.handlers import message_feedback as mf
 
         captured: dict = {}
 
@@ -323,7 +323,7 @@ class ContinuationContextTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("用户原话", captured["prompt"])
 
     async def test_private_continuation_keeps_the_same_peer(self) -> None:
-        from nonebot_plugin_harness_acp.handlers import message_feedback as mf
+        from nonebot_plugin_acp.handlers import message_feedback as mf
 
         captured: dict = {}
 

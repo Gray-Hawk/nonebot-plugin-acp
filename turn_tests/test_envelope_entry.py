@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock, patch
 
 from tests import _bootstrap  # noqa: F401
 from tests.test_acp_terminal_delivery import _PassiveHarness
-from nonebot_plugin_harness_acp.core.chat_result import ChatResult
-from nonebot_plugin_harness_acp.core.reply_sections import decisions_from_text
-from nonebot_plugin_harness_acp.handlers import message_turns as turns
+from nonebot_plugin_acp.core.chat_result import ChatResult
+from nonebot_plugin_acp.core.reply_sections import decisions_from_text
+from nonebot_plugin_acp.handlers import message_turns as turns
 
 
 class PassiveTurnTextProtocolTests(_PassiveHarness):

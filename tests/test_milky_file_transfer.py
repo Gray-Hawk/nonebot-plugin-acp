@@ -29,23 +29,23 @@ from nonebot.exception import SkippedException
 from nonebot.matcher import Matcher, current_bot, current_event
 from nonebot_plugin_alconna import UniMessage, get_target
 
-from nonebot_plugin_harness_acp import mcp, utils
-from nonebot_plugin_harness_acp.core import approvals, platform_compat
-from nonebot_plugin_harness_acp.core.active_session import ActiveSessionManager
-from nonebot_plugin_harness_acp.core.bot_registry import BotRegistry
-from nonebot_plugin_harness_acp.core.chat_config import parse_chat_config
-from nonebot_plugin_harness_acp.core.inflight import InflightRegistry, make_inflight_key
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage, MessageBuffer
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.file_cache import FileCache
-from nonebot_plugin_harness_acp.core.storage.file_downloader import FileDownloader
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
-from nonebot_plugin_harness_acp.core.user_lists import UserLists
-from nonebot_plugin_harness_acp.handlers import commands, message, message_perception, message_turns, notices
-from nonebot_plugin_harness_acp.mcp import server
-from nonebot_plugin_harness_acp.mcp.tools.get_message_files import (
+from nonebot_plugin_acp import mcp, utils
+from nonebot_plugin_acp.core import approvals, platform_compat
+from nonebot_plugin_acp.core.active_session import ActiveSessionManager
+from nonebot_plugin_acp.core.bot_registry import BotRegistry
+from nonebot_plugin_acp.core.chat_config import parse_chat_config
+from nonebot_plugin_acp.core.inflight import InflightRegistry, make_inflight_key
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage, MessageBuffer
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.file_cache import FileCache
+from nonebot_plugin_acp.core.storage.file_downloader import FileDownloader
+from nonebot_plugin_acp.core.storage.message_store import MessageStore
+from nonebot_plugin_acp.core.user_lists import UserLists
+from nonebot_plugin_acp.handlers import commands, message, message_perception, message_turns, notices
+from nonebot_plugin_acp.mcp import server
+from nonebot_plugin_acp.mcp.tools.get_message_files import (
     FileResult, GetMessageFilesInput, get_message_files_impl,
 )
 

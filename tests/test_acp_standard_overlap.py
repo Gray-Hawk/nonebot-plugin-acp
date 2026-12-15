@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, patch
 
 from tests import test_acp_v2_wire as wire
 from tests._acp_live_fixture import LiveFixture, CallerScope, client, commands, mcp
-from nonebot_plugin_harness_acp.core.bot_registry import BotRegistry
-from nonebot_plugin_harness_acp.mcp.tools import push_message as push
+from nonebot_plugin_acp.core.bot_registry import BotRegistry
+from nonebot_plugin_acp.mcp.tools import push_message as push
 
 
 class OverlapEvidence(LiveFixture, unittest.IsolatedAsyncioTestCase):

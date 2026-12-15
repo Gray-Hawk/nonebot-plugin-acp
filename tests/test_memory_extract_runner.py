@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.extract import (  # noqa: E402
+from nonebot_plugin_acp.memory.extract import (  # noqa: E402
     ExtractionError,
     ExtractTimeout,
     ExtractUnavailable,
@@ -155,7 +155,7 @@ class ServiceWiringTests(unittest.IsolatedAsyncioTestCase):
     """服务侧接线：配置里的抽取模型真的进了请求，失败按分型走既有重试。"""
 
     async def asyncSetUp(self) -> None:
-        from nonebot_plugin_harness_acp.memory.store import MemoryStore
+        from nonebot_plugin_acp.memory.store import MemoryStore
 
         self._tmp = TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -170,7 +170,7 @@ class ServiceWiringTests(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     def _config(self, **overrides):
-        from nonebot_plugin_harness_acp.memory.service import MemoryServiceConfig
+        from nonebot_plugin_acp.memory.service import MemoryServiceConfig
 
         base = dict(
             enabled=True,
@@ -186,7 +186,7 @@ class ServiceWiringTests(unittest.IsolatedAsyncioTestCase):
         return MemoryServiceConfig(**base)
 
     async def _service(self, *, reply=FACT_JSON, error=None, **config):
-        from nonebot_plugin_harness_acp.memory.service import MemoryService
+        from nonebot_plugin_acp.memory.service import MemoryService
 
         def factory(*, model: str, timeout: float):
             self.factory_calls.append({"model": model, "timeout": timeout})
@@ -215,7 +215,7 @@ class ServiceWiringTests(unittest.IsolatedAsyncioTestCase):
         self.store.record_summary("sess-1", 7, logical_scope=SCOPE, content=content)
 
     def _extract_job(self):
-        from nonebot_plugin_harness_acp.memory.models import JobKind
+        from nonebot_plugin_acp.memory.models import JobKind
 
         jobs = [job for job in self.store.list_jobs(kind=JobKind.EXTRACT)]
         self.assertTrue(jobs)
@@ -237,7 +237,7 @@ class ServiceWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(job.last_error_code, "invalid_json")
         summary = self.store.get_summary("sess-1", 7)
         self.assertEqual(summary.last_error_code, "invalid_json")
-        from nonebot_plugin_harness_acp.memory.models import SummaryStatus
+        from nonebot_plugin_acp.memory.models import SummaryStatus
 
         self.assertEqual(summary.extract_status, SummaryStatus.FAILED)
         self.assertEqual(job.status.value, "pending")  # 仍在既有重试链上
@@ -250,7 +250,7 @@ class ServiceWiringTests(unittest.IsolatedAsyncioTestCase):
     async def test_factory_failure_leaves_the_job_pending(self) -> None:
         from unittest.mock import patch
 
-        from nonebot_plugin_harness_acp.memory.service import MemoryService
+        from nonebot_plugin_acp.memory.service import MemoryService
 
         self._record_summary()
 
@@ -264,16 +264,16 @@ class ServiceWiringTests(unittest.IsolatedAsyncioTestCase):
             embedding=self.embedding,
             extract_runner_factory=broken,
         )
-        with patch("nonebot_plugin_harness_acp.memory.service.logger"):
+        with patch("nonebot_plugin_acp.memory.service.logger"):
             await service.start()
         self.addAsyncCleanup(service.stop)
         self.assertEqual(self._extract_job().last_error_code, "extractor_unavailable")
 
     async def test_build_extract_runner_keeps_acp_transport_failure_retryable(self) -> None:
         from unittest.mock import AsyncMock, patch
-        from nonebot_plugin_harness_acp.core.acp import internal_task
-        from nonebot_plugin_harness_acp.core.acp.rpc import ACPDisconnected
-        from nonebot_plugin_harness_acp.memory.extract import ExtractUnavailable, build_extract_runner
+        from nonebot_plugin_acp.core.acp import internal_task
+        from nonebot_plugin_acp.core.acp.rpc import ACPDisconnected
+        from nonebot_plugin_acp.memory.extract import ExtractUnavailable, build_extract_runner
 
         with patch.object(internal_task, 'run_text_task', AsyncMock(side_effect=ACPDisconnected('fixture'))) as run:
             with self.assertRaisesRegex(ExtractUnavailable, 'extract_transport_error'):
@@ -298,7 +298,7 @@ class ServiceWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.prompts, [])
 
     async def test_without_a_factory_no_model_call_is_attempted(self) -> None:
-        from nonebot_plugin_harness_acp.memory.service import MemoryService
+        from nonebot_plugin_acp.memory.service import MemoryService
 
         self._record_summary()
         service = MemoryService(

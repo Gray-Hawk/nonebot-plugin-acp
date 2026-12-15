@@ -13,11 +13,11 @@ if str(ROOT) not in sys.path:
 
 from tests import _bootstrap  # noqa: E402,F401 - 插件包名与 mcp 隔离
 
-from nonebot_plugin_harness_acp.config import Config  # noqa: E402
-from nonebot_plugin_harness_acp.memory.embedding import (  # noqa: E402
+from nonebot_plugin_acp.config import Config  # noqa: E402
+from nonebot_plugin_acp.memory.embedding import (  # noqa: E402
     DEFAULT_MODEL_NAME,
 )
-from nonebot_plugin_harness_acp.memory.service import (  # noqa: E402
+from nonebot_plugin_acp.memory.service import (  # noqa: E402
     MemoryServiceConfig,
     config_from_plugin_config,
 )
@@ -34,9 +34,9 @@ class ExtractRunnerWiringTests(unittest.IsolatedAsyncioTestCase):
 
     async def assert_factory_options(self, model, options):
         from unittest.mock import AsyncMock, patch
-        from nonebot_plugin_harness_acp.config import plugin_config
-        from nonebot_plugin_harness_acp.core.acp import internal_task
-        from nonebot_plugin_harness_acp.memory.extract import build_extract_runner
+        from nonebot_plugin_acp.config import plugin_config
+        from nonebot_plugin_acp.core.acp import internal_task
+        from nonebot_plugin_acp.memory.extract import build_extract_runner
 
         with patch.object(internal_task, 'run_text_task', AsyncMock(return_value='{"facts": []}')) as run:
             self.assertEqual(await build_extract_runner(timeout=4.0, **options)('PROMPT'), '{"facts": []}')

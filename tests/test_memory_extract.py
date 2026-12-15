@@ -17,19 +17,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.extract import (  # noqa: E402
+from nonebot_plugin_acp.memory.extract import (  # noqa: E402
     ExtractUnavailable,
     ExtractionContext,
     ExtractionError,
     ExtractionPipeline,
     parse_extraction,
 )
-from nonebot_plugin_harness_acp.memory.models import (  # noqa: E402
+from nonebot_plugin_acp.memory.models import (  # noqa: E402
     FactSource,
     FactStatus,
     SummaryStatus,
 )
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 SCOPE = "qqtpc:group:1001"
 OTHER_SCOPE = "qqtpc:group:2002"

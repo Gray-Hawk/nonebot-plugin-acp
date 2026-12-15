@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.embedding import (  # noqa: E402
+from nonebot_plugin_acp.memory.embedding import (  # noqa: E402
     DEFAULT_MODEL_NAME,
     EmbeddingError,
     EmbeddingWorker,
@@ -273,7 +273,7 @@ class RealIndexIntegrationTests(_RealModelCase):
         self.tmp.cleanup()
 
     def _open(self):
-        from nonebot_plugin_harness_acp.memory.index import FactIndex
+        from nonebot_plugin_acp.memory.index import FactIndex
 
         index = FactIndex(self.data_dir)
         index.ensure_model(self.fingerprint, 512)
@@ -356,7 +356,7 @@ class RealIndexIntegrationTests(_RealModelCase):
         child = (
             "import json, os, sys\n"
             "sys.path.insert(0, os.environ['E0_ROOT'])\n"
-            "from nonebot_plugin_harness_acp.memory.index import FactIndex\n"
+            "from nonebot_plugin_acp.memory.index import FactIndex\n"
             "case = json.load(open(os.environ['E0_CASE'], encoding='utf-8'))\n"
             "index = FactIndex(case['data_dir'])\n"
             "try:\n"
@@ -410,7 +410,7 @@ class RealIndexIntegrationTests(_RealModelCase):
         所以此处同时钉住两件事——不匹配会抛错、旧集合仍可用；生产路径在
         ``service`` 启动时就调用 ``ensure_model``，因此在写/查之前就会拦住。
         """
-        from nonebot_plugin_harness_acp.memory.index import FactIndex, IndexFingerprintMismatch
+        from nonebot_plugin_acp.memory.index import FactIndex, IndexFingerprintMismatch
 
         index = self._seed()
         index.close()
@@ -452,7 +452,7 @@ class RealIndexIntegrationTests(_RealModelCase):
         self.assertNotIn("f1", remaining)
 
     def test_query_with_wrong_vector_size_fails_closed(self):
-        from nonebot_plugin_harness_acp.memory.index import IndexStateError
+        from nonebot_plugin_acp.memory.index import IndexStateError
 
         index = self._seed()
         with self.assertRaises(IndexStateError):

@@ -7,9 +7,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp import mcp
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger, StaleGenerationError
-from nonebot_plugin_harness_acp.tasks import storage_vacuum
+from nonebot_plugin_acp import mcp
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger, StaleGenerationError
+from nonebot_plugin_acp.tasks import storage_vacuum
 
 
 class VacuumLedgerTests(unittest.IsolatedAsyncioTestCase):
@@ -26,7 +26,7 @@ class VacuumLedgerTests(unittest.IsolatedAsyncioTestCase):
         try:
             ledger.fence_scope_generation(scope, fence_generation=2)
             old = time.time() - 172800
-            with patch('nonebot_plugin_harness_acp.core.delivery_ledger.time.time', return_value=old):
+            with patch('nonebot_plugin_acp.core.delivery_ledger.time.time', return_value=old):
                 for name in ('ack', 'claimed', 'unknown'):
                     register(ledger, name)
                     ledger.publish_delivery(delivery_id=name, session_id='native', admission_id=None,

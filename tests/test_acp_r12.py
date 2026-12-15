@@ -6,17 +6,17 @@ from unittest.mock import patch
 
 from tests.test_acp_v2_wire import answer, handshake, peer, update
 from tests.test_acp_v1_stdio import PEER
-from nonebot_plugin_harness_acp.config import Config
-from nonebot_plugin_harness_acp.core.acp import host as host_module
-from nonebot_plugin_harness_acp.core.acp import prompt_blocks
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.core import prompt_builder
+from nonebot_plugin_acp.config import Config
+from nonebot_plugin_acp.core.acp import host as host_module
+from nonebot_plugin_acp.core.acp import prompt_blocks
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core import prompt_builder
 import json
 import sys
 
 SCOPE = dict(adapter='milky', is_private=True, user_id='42', group_id=None, bot_self_id='99',
              delivery_generation=0, source_event_id=None, expect_structured=False)
-KEY = 'io.nonebot.harness-acp/turnContext'
+KEY = 'io.nonebot.acp/turnContext'
 FRAME = 'data:image/png;base64,AAAA'
 POLICY = [{'type': 'text', 'text': 'fixture policy'}]
 

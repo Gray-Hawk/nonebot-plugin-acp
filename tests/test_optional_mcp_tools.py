@@ -23,33 +23,33 @@ os.environ["AGENT_PLUGIN_CUSTOM_DIR"] = str(_ROOT / "cfg")
 (_ROOT / "cfg").mkdir(exist_ok=True)
 
 from tests import _bootstrap  # noqa: F401,E402
-from nonebot_plugin_harness_acp.core.mcp_tools import (  # noqa: E402
+from nonebot_plugin_acp.core.mcp_tools import (  # noqa: E402
     NBMCP_AUTO_ALLOW_TOOL_NAMES,
     NBMCP_CORE_TOOL_NAMES,
     NBMCP_NETWORK_OPTIONAL_TOOLS,
     NBMCP_TOOL_NAMES,
     expand_optional_tools,
 )
-from nonebot_plugin_harness_acp.core.mcp_tools_config import (  # noqa: E402
+from nonebot_plugin_acp.core.mcp_tools_config import (  # noqa: E402
     McpToolsConfig,
     parse_mcp_tools_config,
 )
-from nonebot_plugin_harness_acp.core.routing import CallerScope  # noqa: E402
-from nonebot_plugin_harness_acp.mcp import server  # noqa: E402
-from nonebot_plugin_harness_acp.mcp.tools.anime_media import (  # noqa: E402
+from nonebot_plugin_acp.core.routing import CallerScope  # noqa: E402
+from nonebot_plugin_acp.mcp import server  # noqa: E402
+from nonebot_plugin_acp.mcp.tools.anime_media import (  # noqa: E402
     BooruSearchInput,
     ReverseImageSearchInput,
     booru_search_impl,
     reverse_image_search_impl,
 )
-from nonebot_plugin_harness_acp.mcp.tools.vision_utils import (  # noqa: E402
+from nonebot_plugin_acp.mcp.tools.vision_utils import (  # noqa: E402
     DecodeQrCodeInput,
     InspectImageRegionInput,
     _SessionCropRateLimiter,
     decode_qr_code_impl,
     inspect_image_region_impl,
 )
-from nonebot_plugin_harness_acp.mcp.tools.web_read import (  # noqa: E402
+from nonebot_plugin_acp.mcp.tools.web_read import (  # noqa: E402
     WebFetchInput,
     validate_public_http_url,
     web_fetch_impl,
@@ -574,7 +574,7 @@ class AnimeMediaTests(unittest.IsolatedAsyncioTestCase):
 
     def test_read_mcp_secret_falls_back_to_nonebot_driver_config(self) -> None:
         from types import SimpleNamespace
-        from nonebot_plugin_harness_acp.mcp.tools.anime_media import _read_mcp_secret
+        from nonebot_plugin_acp.mcp.tools.anime_media import _read_mcp_secret
 
         fake_driver = SimpleNamespace(config=SimpleNamespace(agent_mcp_gelbooru_api_key="from-nb-dotenv"))
         with patch.dict(os.environ, {}, clear=False):

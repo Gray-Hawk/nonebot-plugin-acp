@@ -169,7 +169,7 @@ class StandardLoopback(unittest.IsolatedAsyncioTestCase):
         upstream()  # Don't compile the meta-schema inside the WebSocket handler.
 
     async def test_actual_client_frames_against_pinned_upstream_payload_schema(self):
-        from nonebot_plugin_harness_acp.core.acp.v2 import V2Client
+        from nonebot_plugin_acp.core.acp.v2 import V2Client
 
         exchange = Exchange(StandardWire())
         observations = []

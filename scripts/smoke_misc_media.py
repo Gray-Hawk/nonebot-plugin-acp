@@ -39,19 +39,19 @@ os.environ["AGENT_ACP_URL"] = "ws://127.0.0.1:1/acp"
 
 nonebot.init()
 
-assert nonebot.load_plugin("nonebot_plugin_harness_acp") is not None
-import nonebot_plugin_harness_acp  # noqa: E402
-from nonebot_plugin_harness_acp.core import media_whitelist as mw  # noqa: E402
-from nonebot_plugin_harness_acp.core import image_inline as ii  # noqa: E402
-from nonebot_plugin_harness_acp.core import misc_config as misc  # noqa: E402
-from nonebot_plugin_harness_acp.core import media_config as media  # noqa: E402
-from nonebot_plugin_harness_acp.core import prompt_builder as pb  # noqa: E402
-from nonebot_plugin_harness_acp.core.media_config import (  # noqa: E402
+assert nonebot.load_plugin("nonebot_plugin_acp") is not None
+import nonebot_plugin_acp  # noqa: E402
+from nonebot_plugin_acp.core import media_whitelist as mw  # noqa: E402
+from nonebot_plugin_acp.core import image_inline as ii  # noqa: E402
+from nonebot_plugin_acp.core import misc_config as misc  # noqa: E402
+from nonebot_plugin_acp.core import media_config as media  # noqa: E402
+from nonebot_plugin_acp.core import prompt_builder as pb  # noqa: E402
+from nonebot_plugin_acp.core.media_config import (  # noqa: E402
     MediaConfig,
     load_media_config,
     parse_media_config,
 )
-from nonebot_plugin_harness_acp.core.misc_config import (  # noqa: E402
+from nonebot_plugin_acp.core.misc_config import (  # noqa: E402
     MiscConfig,
     load_misc_config,
     parse_misc_config,
@@ -72,7 +72,7 @@ def skip(name: str, detail: str = "") -> None:
     SKIPS.append(name)
 
 
-SRC = Path(nonebot_plugin_harness_acp.__file__).parent
+SRC = Path(nonebot_plugin_acp.__file__).parent
 
 
 def src_has_no(relpath: str, token: str) -> bool:

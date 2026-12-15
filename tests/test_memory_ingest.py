@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.ingest import (  # noqa: E402
+from nonebot_plugin_acp.memory.ingest import (  # noqa: E402
     IngestError,
     MemoryIngestor,
     SummaryPage,
@@ -24,8 +24,8 @@ from nonebot_plugin_harness_acp.memory.ingest import (  # noqa: E402
     filter_dry_run,
     structural_filter,
 )
-from nonebot_plugin_harness_acp.memory.models import JobKind, JobStatus  # noqa: E402
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.models import JobKind, JobStatus  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 SCOPE = "qqtpc:group:1001"
 SESSION = "acp-sess-1"

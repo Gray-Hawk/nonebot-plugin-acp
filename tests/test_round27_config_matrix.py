@@ -11,11 +11,11 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.config import Config
-from nonebot_plugin_harness_acp.core.chat_config import ChatConfig, parse_chat_config
-from nonebot_plugin_harness_acp.core.media_config import MediaConfig, parse_media_config
-from nonebot_plugin_harness_acp.core.misc_config import MiscConfig, parse_misc_config, bot_name_prefix
-from nonebot_plugin_harness_acp.core import prompt_builder
+from nonebot_plugin_acp.config import Config
+from nonebot_plugin_acp.core.chat_config import ChatConfig, parse_chat_config
+from nonebot_plugin_acp.core.media_config import MediaConfig, parse_media_config
+from nonebot_plugin_acp.core.misc_config import MiscConfig, parse_misc_config, bot_name_prefix
+from nonebot_plugin_acp.core import prompt_builder
 
 
 class ChatConfigMatrix(unittest.TestCase):
@@ -55,7 +55,7 @@ class ChatConfigMatrix(unittest.TestCase):
         default = parse_chat_config({})
         self.assertEqual(default.ignore_prefix, {'.'})
         # 入口规则真的读这份快照：默认 "." 开头被忽略，清空后放行。
-        from nonebot_plugin_harness_acp.handlers import message_ingress
+        from nonebot_plugin_acp.handlers import message_ingress
         event = SimpleNamespace(get_plaintext=lambda: '.查一下天气')
         with patch.object(message_ingress, 'load_chat_config', return_value=default):
             self.assertFalse(_run(message_ingress._ignore_rule(event)))
@@ -101,11 +101,23 @@ class ChatConfigMatrix(unittest.TestCase):
         self.assertEqual(parse_chat_config({'rate_limit_emoji_id': 12}).rate_limit_emoji_id, 12)
 
     def test_idle_action_switches_off_by_default_and_on_when_any_is_set(self):
-        """session_idle_reset_sec / auto_compress / cache_keepalive / proactive 全 0 = 不注册任何动作。"""
-        from nonebot_plugin_harness_acp.core.chat_config import idle_actions_enabled
-        self.assertFalse(idle_actions_enabled(ChatConfig()))
+        """session_idle_reset_sec 默认 7200、auto_compress 默认 900；三项全 0 才关闭闲置动作。"""
+        from nonebot_plugin_acp.core.chat_config import idle_actions_enabled
+        default_cfg = ChatConfig()
+        self.assertEqual(default_cfg.session_idle_reset_sec, 7200)
+        self.assertEqual(default_cfg.session_auto_compress_sec, 900)
+        self.assertEqual(default_cfg.session_cache_keepalive_sec, 0)
+        self.assertTrue(idle_actions_enabled(default_cfg))
+        all_off = parse_chat_config({
+            'session_idle_reset_sec': 0,
+            'session_auto_compress_sec': 0,
+            'session_cache_keepalive_sec': 0,
+        })
+        self.assertFalse(idle_actions_enabled(all_off))
         for key in ('session_idle_reset_sec', 'session_auto_compress_sec', 'session_cache_keepalive_sec'):
-            cfg = parse_chat_config({key: 30})
+            base = {'session_idle_reset_sec': 0, 'session_auto_compress_sec': 0, 'session_cache_keepalive_sec': 0}
+            base[key] = 30
+            cfg = parse_chat_config(base)
             self.assertEqual(getattr(cfg, key), 30)
             self.assertTrue(idle_actions_enabled(cfg), key)
         # proactive_interval_sec 是独立的巡查任务，不进 idle_action_scanner 的注册表。
@@ -113,7 +125,7 @@ class ChatConfigMatrix(unittest.TestCase):
 
     def test_rate_limit_emoji_id_is_reserved(self):
         """预留键：只进快照，仓库里没有消费方（源码证据 = 本断言）。"""
-        root = Path(__file__).resolve().parents[1] / 'nonebot_plugin_harness_acp'
+        root = Path(__file__).resolve().parents[1] / 'nonebot_plugin_acp'
         hits = [path for path in root.rglob('*.py')
                 if 'rate_limit_emoji_id' in path.read_text(encoding='utf-8')
                 and path.name not in ('chat_config.py', 'config_templates.py')]

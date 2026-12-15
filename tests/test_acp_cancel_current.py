@@ -4,7 +4,7 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.acp.candidate import Candidate, _Turn
+from nonebot_plugin_acp.core.acp.candidate import Candidate, _Turn
 
 
 class CancelCurrentTest(IsolatedAsyncioTestCase):

@@ -32,10 +32,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.index import FactIndex  # noqa: E402
-from nonebot_plugin_harness_acp.memory.models import FactDraft, FactSource  # noqa: E402
-from nonebot_plugin_harness_acp.memory.service import MemoryService, MemoryServiceConfig  # noqa: E402
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.index import FactIndex  # noqa: E402
+from nonebot_plugin_acp.memory.models import FactDraft, FactSource  # noqa: E402
+from nonebot_plugin_acp.memory.service import MemoryService, MemoryServiceConfig  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 try:  # 真实 Edge 是可选依赖：宿主 venv 没有它时整类跳过
     import qdrant_edge  # noqa: F401
@@ -553,7 +553,7 @@ class DegradedSignalTests(EdgeServiceCase):
 
     async def test_native_write_failure_is_never_a_silent_success(self) -> None:
         """原生写入/删除失败必须留下可查痕迹，不能“看起来成功”。"""
-        from nonebot_plugin_harness_acp.memory.models import JobKind
+        from nonebot_plugin_acp.memory.models import JobKind
 
         service = self.make_service()
         await service.start()
@@ -603,7 +603,7 @@ class EmbeddingBoundaryTests(EdgeServiceCase):
             return None
 
     async def test_local_inference_runs_on_its_own_worker_thread(self) -> None:
-        from nonebot_plugin_harness_acp.memory.embedding import EmbeddingWorker
+        from nonebot_plugin_acp.memory.embedding import EmbeddingWorker
 
         backend = self._Backend()
         worker = EmbeddingWorker(backend, timeout_seconds=5.0, dim=DIM)

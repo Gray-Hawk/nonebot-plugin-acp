@@ -29,9 +29,9 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 try:  # 包内正常导入
-    from nonebot_plugin_harness_acp.memory.query import FTS_MAX_TERMS
-    from nonebot_plugin_harness_acp.memory.query import coverage as _shared_coverage
-    from nonebot_plugin_harness_acp.memory.query import fts_match_expression, fts_terms
+    from nonebot_plugin_acp.memory.query import FTS_MAX_TERMS
+    from nonebot_plugin_acp.memory.query import coverage as _shared_coverage
+    from nonebot_plugin_acp.memory.query import fts_match_expression, fts_terms
 except Exception:  # noqa: BLE001 - 按路径单独加载时没有可导入的父包
     import importlib.util as _importlib_util
     _QUERY_PATH = Path(__file__).resolve().with_name("query.py")
@@ -1843,15 +1843,15 @@ class MemoryStackStrategy(RetrievalStrategy):
         import asyncio
         import tempfile
 
-        from nonebot_plugin_harness_acp.memory.embedding import (  # noqa: PLC0415 - 依赖隔离
+        from nonebot_plugin_acp.memory.embedding import (  # noqa: PLC0415 - 依赖隔离
             DEFAULT_MODEL_NAME,
             EmbeddingWorker,
             FastEmbedBackend,
             model_fingerprint,
         )
-        from nonebot_plugin_harness_acp.memory.index import FactIndex  # noqa: PLC0415 - qdrant 懒加载
-        from nonebot_plugin_harness_acp.memory.models import FactDraft, FactSource  # noqa: PLC0415
-        from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: PLC0415
+        from nonebot_plugin_acp.memory.index import FactIndex  # noqa: PLC0415 - qdrant 懒加载
+        from nonebot_plugin_acp.memory.models import FactDraft, FactSource  # noqa: PLC0415
+        from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: PLC0415
 
         if self._store is not None:
             self.close()
@@ -2177,7 +2177,7 @@ PENDING_INTEGRATION = (
 def _online_recall_policy() -> dict[str, Any] | None:
     """读取线上 ``RecallPolicy``，不加载底层索引或 NoneBot。"""
     try:
-        from nonebot_plugin_harness_acp.memory.recall import ABSOLUTE_RELEVANCE_FLOOR, RecallPolicy
+        from nonebot_plugin_acp.memory.recall import ABSOLUTE_RELEVANCE_FLOOR, RecallPolicy
 
         policy = RecallPolicy()
         return {

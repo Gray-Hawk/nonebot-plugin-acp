@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.chat_config import ChatConfig, parse_chat_config
-from nonebot_plugin_harness_acp.core.config_store import ConfigSnapshotStore
-from nonebot_plugin_harness_acp.core.config_templates import CHAT_CONFIG_TEMPLATE, load_yaml
+from nonebot_plugin_acp.core.chat_config import ChatConfig, parse_chat_config
+from nonebot_plugin_acp.core.config_store import ConfigSnapshotStore
+from nonebot_plugin_acp.core.config_templates import CHAT_CONFIG_TEMPLATE, load_yaml
 
 OLD_DEBOUNCE_KEYS = (
     "reply_debounce_private_sec",

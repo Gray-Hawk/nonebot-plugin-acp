@@ -13,13 +13,13 @@ from nonebot.adapters.milky.event import FriendNudgeEvent, GroupMemberIncreaseEv
 from nonebot.adapters.milky.model.message import IncomingMessage
 from nonebot.adapters.onebot.v11 import GroupIncreaseNoticeEvent, PokeNotifyEvent
 from nonebot.adapters.onebot.v11.event import Reply as OneBotReply
-from nonebot_plugin_harness_acp.core import platform_compat, qqtpc_api
-from nonebot_plugin_harness_acp import mcp
-from nonebot_plugin_harness_acp.core.active_session import AnchorRecord, Participant
-from nonebot_plugin_harness_acp.core.inflight import InflightRegistry, make_inflight_key
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-from nonebot_plugin_harness_acp.handlers import message, message_ingress, message_perception, message_turns, notices
+from nonebot_plugin_acp.core import platform_compat, qqtpc_api
+from nonebot_plugin_acp import mcp
+from nonebot_plugin_acp.core.active_session import AnchorRecord, Participant
+from nonebot_plugin_acp.core.inflight import InflightRegistry, make_inflight_key
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.handlers import message, message_ingress, message_perception, message_turns, notices
 
 
 def native_friend_reply(sender=PEER):

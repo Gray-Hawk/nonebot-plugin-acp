@@ -9,20 +9,20 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.acp.candidate import Candidate, CandidateRefusal
-from nonebot_plugin_harness_acp.core.chat_config import parse_chat_config
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.core.inflight import InflightRegistry, PendingRoute, make_inflight_key
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore
-from nonebot_plugin_harness_acp.handlers import commands, message_relay as relay, message_turns as turns
-from nonebot_plugin_harness_acp.memory.ingest import MemoryIngestor
-from nonebot_plugin_harness_acp.memory.service import MemoryService, MemoryServiceConfig
-from nonebot_plugin_harness_acp.memory.store import MemoryStore
-from nonebot_plugin_harness_acp.tasks.idle_actions import IdleActionScanner, T1_MEMORY_PREFLUSH_SEC
+from nonebot_plugin_acp.core.acp.candidate import Candidate, CandidateRefusal
+from nonebot_plugin_acp.core.chat_config import parse_chat_config
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core.inflight import InflightRegistry, PendingRoute, make_inflight_key
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.message_store import MessageStore
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore
+from nonebot_plugin_acp.handlers import commands, message_relay as relay, message_turns as turns
+from nonebot_plugin_acp.memory.ingest import MemoryIngestor
+from nonebot_plugin_acp.memory.service import MemoryService, MemoryServiceConfig
+from nonebot_plugin_acp.memory.store import MemoryStore
+from nonebot_plugin_acp.tasks.idle_actions import IdleActionScanner, T1_MEMORY_PREFLUSH_SEC
 
 
 def _make_msg(
@@ -464,7 +464,7 @@ class MemoryBatchAndGateTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(svc.get_scope_cursor_row_id("qqtpc:private:10001"), 505)
 
     async def test_agy_usage_drop_auto_compaction_perception_and_immediate_flush(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio.client import (
+        from nonebot_plugin_acp.core.acp.adapters.agy_stdio.client import (
             AgySession,
             AgyStdioClient,
             AgyTurn,

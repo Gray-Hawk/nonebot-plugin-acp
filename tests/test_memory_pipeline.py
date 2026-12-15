@@ -18,11 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.embedding import EmbeddingWorker  # noqa: E402
-from nonebot_plugin_harness_acp.memory.index import FactIndex  # noqa: E402
-from nonebot_plugin_harness_acp.memory.models import FactDraft, FactKind, FactSource  # noqa: E402
-from nonebot_plugin_harness_acp.memory.recall import RecallPolicy, recall  # noqa: E402
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.embedding import EmbeddingWorker  # noqa: E402
+from nonebot_plugin_acp.memory.index import FactIndex  # noqa: E402
+from nonebot_plugin_acp.memory.models import FactDraft, FactKind, FactSource  # noqa: E402
+from nonebot_plugin_acp.memory.recall import RecallPolicy, recall  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 try:  # 真实嵌入式 Qdrant
     import qdrant_edge  # noqa: F401

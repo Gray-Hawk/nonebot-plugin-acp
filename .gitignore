@@ -54,3 +54,8 @@ staging/
 /private-evals/
 /coverage.xml
 .coverage*
+
+# Harness companion plugin build artifacts
+harness_plugins/dsh-acp-v2-nb/node_modules/
+harness_plugins/dsh-acp-v2-nb/lib/
+*.tgz

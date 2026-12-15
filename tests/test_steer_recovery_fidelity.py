@@ -37,8 +37,8 @@ RENDERED = "[有人@我] [m:1] [普通用户] [id=10001 user=临时昵称]:\n看
 
 def _human(*, mid=None, content="看这里", group=GROUP, user=UID, nickname="临时昵称",
            at=()):
-    from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-    from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
+    from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+    from nonebot_plugin_acp.core.message_origin import MessageOrigin
 
     return BufferedMessage(
         ts=1, adapter=ADAPTER, group_id=group, user_id=user, nickname=nickname,
@@ -59,7 +59,7 @@ class RecoveryFactsTests(unittest.TestCase):
         self.custom = Path(self._tmp.name)
 
     def test_store_returns_none_for_unknown_message(self) -> None:
-        from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
+        from nonebot_plugin_acp.core.storage.message_store import MessageStore
         store = MessageStore(self.custom / "facts.db")
         self.addCleanup(store.close)
         self.assertIsNone(store.get_message_facts(123456))
@@ -72,7 +72,7 @@ class IdentityTableBoundaryTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.custom = Path(self._tmp.name)
-        from nonebot_plugin_harness_acp.core import identity
+        from nonebot_plugin_acp.core import identity
 
         self.identity = identity
         identity._cache.clear()
@@ -85,7 +85,7 @@ class IdentityTableBoundaryTests(unittest.TestCase):
         return root
 
     def test_missing_user_in_existing_table_does_not_borrow_other_dir(self) -> None:
-        from nonebot_plugin_harness_acp.handlers import message_turns as mt
+        from nonebot_plugin_acp.handlers import message_turns as mt
 
         previous = self._write(self.custom / "previous", "10001,旧目录名字,,,\n")
         configured = self._write(self.custom / "configured", "20002,当前目录别的用户,,,\n")
@@ -98,7 +98,7 @@ class IdentityTableBoundaryTests(unittest.TestCase):
             )
 
     def test_current_table_wins_when_it_has_the_user(self) -> None:
-        from nonebot_plugin_harness_acp.handlers import message_turns as mt
+        from nonebot_plugin_acp.handlers import message_turns as mt
 
         previous = self._write(self.custom / "previous", "10001,旧目录名字,,,\n")
         configured = self._write(self.custom / "configured", "10001,当前正主名,,,\n")
@@ -107,7 +107,7 @@ class IdentityTableBoundaryTests(unittest.TestCase):
             self.assertEqual(mt._speaker_name_resolver(ADAPTER)(UID), "当前正主名")
 
     def test_absent_table_still_uses_loaded_same_table(self) -> None:
-        from nonebot_plugin_harness_acp.handlers import message_turns as mt
+        from nonebot_plugin_acp.handlers import message_turns as mt
 
         previous = self._write(self.custom / "previous", "10001,旧目录名字,,,\n")
         empty_configured = self.custom / "configured"

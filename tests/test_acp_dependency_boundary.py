@@ -62,7 +62,7 @@ class ACPDependencyBoundaryTests(unittest.TestCase):
         forbidden = _RUNS_MODULES | {'runs_delivery_ledger', 'runs_text', 'runs_terminal',
                                      'runs_companion', 'runs_delivery_config'}
         paths = [p.relative_to(ROOT).as_posix()
-                 for directory in ('core', 'tasks') for p in (ROOT / 'nonebot_plugin_harness_acp' / directory).rglob('*.py')
+                 for directory in ('core', 'tasks') for p in (ROOT / 'nonebot_plugin_acp' / directory).rglob('*.py')
                  if p.stem in forbidden]
         self.assertEqual(sorted(paths), [])
 
@@ -70,8 +70,8 @@ class ACPDependencyBoundaryTests(unittest.TestCase):
         from unittest.mock import patch
 
         from tests import _bootstrap  # noqa: F401
-        from nonebot_plugin_harness_acp import config
-        from nonebot_plugin_harness_acp.core.acp import prompt_blocks
+        from nonebot_plugin_acp import config
+        from nonebot_plugin_acp.core.acp import prompt_blocks
 
         for backend, options in [('standard', {'agent_acp_url': 'ws://127.0.0.1:1234/acp'}),
                                  ('standard_stdio', {'agent_acp_argv': ['/example/bin/agent', 'acp']})]:
@@ -85,7 +85,7 @@ class ACPDependencyBoundaryTests(unittest.TestCase):
 
     def test_acp_does_not_reference_legacy_execution(self):
         violations = []
-        for path in sorted([*(ROOT / "nonebot_plugin_harness_acp" / 'core/acp').rglob('*.py'), *(ROOT / "nonebot_plugin_harness_acp" / 'memory').rglob('*.py')]):
+        for path in sorted([*(ROOT / "nonebot_plugin_acp" / 'core/acp').rglob('*.py'), *(ROOT / "nonebot_plugin_acp" / 'memory').rglob('*.py')]):
             tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
             violations.extend(f'{path.relative_to(ROOT)}:{line}: {name}'
                               for line, name in forbidden_identifiers(tree))

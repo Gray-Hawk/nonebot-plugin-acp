@@ -24,7 +24,7 @@ sys.path.insert(0, str(_REPO_ROOT))
 
 import yaml  # noqa: E402
 
-from nonebot_plugin_harness_acp.core import config_templates as ct  # noqa: E402
+from nonebot_plugin_acp.core import config_templates as ct  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -39,7 +39,7 @@ def check(name: str, cond: bool, detail: str = "") -> None:
 # 1. 核对公开范本与启动别名
 # --------------------------------------------------------------------------- #
 
-config_src = (_REPO_ROOT / "nonebot_plugin_harness_acp" / "config.py").read_text(encoding="utf-8")
+config_src = (_REPO_ROOT / "nonebot_plugin_acp" / "config.py").read_text(encoding="utf-8")
 config_aliases = {alias.upper() for alias in re.findall(r'alias="(agent_[a-z0-9_]+)"', config_src)}
 missing_aliases = set(ct.TARGET_BY_FILE[".env"]) - config_aliases
 check("范本的启动键都可被 Config 读取", config_aliases == set(ct.TARGET_BY_FILE[".env"]), f"缺 {sorted(missing_aliases)}")

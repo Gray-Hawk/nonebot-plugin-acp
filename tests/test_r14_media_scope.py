@@ -10,15 +10,15 @@ from types import SimpleNamespace
 from PIL import Image
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
-from nonebot_plugin_harness_acp.mcp.tools.get_message_files import (
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.message_store import MessageStore
+from nonebot_plugin_acp.mcp.tools.get_message_files import (
     FileRef, GetMessageFilesInput, get_message_files_impl,
 )
-from nonebot_plugin_harness_acp.mcp.tools.get_message_images import (
+from nonebot_plugin_acp.mcp.tools.get_message_images import (
     GetMessageImagesInput, get_message_images_impl,
 )
 

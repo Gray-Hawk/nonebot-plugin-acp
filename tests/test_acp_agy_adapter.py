@@ -22,27 +22,27 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.config import Config, acp_backend, section_reply_enabled
-from nonebot_plugin_harness_acp.core import config_templates
-from nonebot_plugin_harness_acp.core.acp import candidate as candidate_module
-from nonebot_plugin_harness_acp.core.acp import host as host_module
-from nonebot_plugin_harness_acp.core.acp import internal_task
-from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio import client as client_module
-from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio import sandbox
-from nonebot_plugin_harness_acp.core.acp.candidate import (
+from nonebot_plugin_acp.config import Config, acp_backend, section_reply_enabled
+from nonebot_plugin_acp.core import config_templates
+from nonebot_plugin_acp.core.acp import candidate as candidate_module
+from nonebot_plugin_acp.core.acp import host as host_module
+from nonebot_plugin_acp.core.acp import internal_task
+from nonebot_plugin_acp.core.acp.adapters.agy_stdio import client as client_module
+from nonebot_plugin_acp.core.acp.adapters.agy_stdio import sandbox
+from nonebot_plugin_acp.core.acp.candidate import (
     Candidate, CandidateFailed, CandidateInterrupted, CandidateRefusal,
 )
-from nonebot_plugin_harness_acp.core.acp.rpc import ACPError, ACPRequestError
-from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio import (
+from nonebot_plugin_acp.core.acp.rpc import ACPError, ACPRequestError
+from nonebot_plugin_acp.core.acp.adapters.agy_stdio import (
     CAP_MODEL_SELECT, CAP_NATIVE_COMPACT, CAP_STEER,
     CAP_SYSTEM_PROMPT_APPEND, AgySession, AgyStdioClient, AgyTurn,
 )
-from nonebot_plugin_harness_acp.core.reply_sections import (
+from nonebot_plugin_acp.core.reply_sections import (
     SectionStreamSplitter, TextUnitsError, split_text_units, take_closed_units,
 )
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore
 
 PEER = Path(__file__).parent / 'fixtures' / 'agy_v1_peer.py'
 PNG = ('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8A'
@@ -634,7 +634,7 @@ class AdapterWireTests(AgyAdapterCase):
 
     async def test_disconnect_revokes_mcp_credential_immediately(self):
         """BLOCKER-3：子进程崩溃后旧 MCP 凭据立即失效，不等下一次聊天。"""
-        from nonebot_plugin_harness_acp.core.session import session_manager as global_manager
+        from nonebot_plugin_acp.core.session import session_manager as global_manager
         route = ('milky', True, '1', None)
         key = global_manager.get_session_key(*route)
         credential = global_manager.issue_acp_mcp(key, route,
@@ -667,7 +667,7 @@ class HostTests(AgyAdapterCase):
         self.store_manager()
 
     def host(self, scenario=None, **options):
-        from nonebot_plugin_harness_acp.core.acp.host import ProductionHost
+        from nonebot_plugin_acp.core.acp.host import ProductionHost
         config = self.configure(scenario, **options)
         host = ProductionHost(config)
         self.addAsyncCleanup(host.close)
@@ -697,7 +697,7 @@ class HostTests(AgyAdapterCase):
         return manager
 
     async def test_standard_backends_are_untouched(self):
-        from nonebot_plugin_harness_acp.core.acp.host import ProductionHost
+        from nonebot_plugin_acp.core.acp.host import ProductionHost
         with tempfile.TemporaryDirectory() as tmp:
             stdio = Config(agent_acp_backend='standard_stdio',
                            agent_acp_argv=[sys.executable, '-B', str(PEER), 'minimal', str(Path(tmp) / 't')],
@@ -719,7 +719,7 @@ class HostTests(AgyAdapterCase):
             stdio = Config(agent_acp_backend='standard_stdio',
                            agent_acp_argv=[sys.executable, '-B', str(PEER), 'minimal', str(trace)],
                            agent_acp_cwd=tmp, agent_api_timeout=2)
-            from nonebot_plugin_harness_acp.core.acp.host import ProductionHost
+            from nonebot_plugin_acp.core.acp.host import ProductionHost
             host = ProductionHost(stdio)
             self.addAsyncCleanup(host.close)
             units = []
@@ -1163,8 +1163,8 @@ class HostTests(AgyAdapterCase):
         self.assertIn('registered', done[-1]['params']['update']['rawOutput'])
 
     async def test_host_control_tool_is_accepted_for_agy_interface(self):
-        from nonebot_plugin_harness_acp.core.routing import CallerScope
-        from nonebot_plugin_harness_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
+        from nonebot_plugin_acp.core.routing import CallerScope
+        from nonebot_plugin_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
         route = ('milky', True, '1', None)
         key = self.manager.get_session_key(*route)
         credential = self.manager.issue_acp_mcp(key, route, 0, '9')
@@ -1202,7 +1202,7 @@ class PersistenceTests(AgyAdapterCase):
         return manager, store
 
     def host(self, scenario=None, **options):
-        from nonebot_plugin_harness_acp.core.acp.host import ProductionHost
+        from nonebot_plugin_acp.core.acp.host import ProductionHost
         config = self.configure(scenario, **options)
         host = ProductionHost(config)
         self.addAsyncCleanup(host.close)
@@ -1317,7 +1317,7 @@ class PersistenceTests(AgyAdapterCase):
 class UncertaintyTests(AgyAdapterCase):
     async def test_uncertain_blocks_same_live_process_until_clear(self):
         """存活子进程内发生超时：继续锁定直到 /clear，绝不并发撞车或重放。"""
-        from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio import connection_factory
+        from nonebot_plugin_acp.core.acp.adapters.agy_stdio import connection_factory
         config = self.configure('timeout', timeout=1)
         connect = connection_factory(config.agent_acp_argv, config.agent_acp_cwd,
                                      {'HOME': str(self.workspace / 'home')})
@@ -1340,7 +1340,7 @@ class UncertaintyTests(AgyAdapterCase):
 
     async def test_dead_process_reconnect_allows_new_message_resume_without_replay(self):
         """旧子进程确认退出并重建后：绝不重放旧消息，但允许下一条新消息 resume 续聊。"""
-        from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio import connection_factory
+        from nonebot_plugin_acp.core.acp.adapters.agy_stdio import connection_factory
         config = self.configure('crash-first', timeout=2)
         connect = connection_factory(config.agent_acp_argv, config.agent_acp_cwd,
                                      {'HOME': str(self.workspace / 'home')})
@@ -1423,7 +1423,7 @@ class TextUnitTests(unittest.TestCase):
         self.assertEqual(split_text_units('§\nA3\n§§\nSTEER_OK\n§'), ['A3\n§§\nSTEER_OK'])
 
     def test_matches_host_reply_sections_exactly(self):
-        from nonebot_plugin_harness_acp.core import reply_sections
+        from nonebot_plugin_acp.core import reply_sections
         samples = [
             '§\nA\n§\n§\nB\n§', '§\nA\n§\n游离\n§\nB\n§', '§\nA\n§\n游离',
             '§\nA\n§\n§\n§\nB\n§', '游离\n§\nA\n§', '§\nA', '§§', '§ §',
@@ -1528,7 +1528,7 @@ class ExtractionTests(AgyAdapterCase):
         return self.configure(scenario, **options)
 
     async def test_run_text_task_parses_json_through_model_extractor(self):
-        from nonebot_plugin_harness_acp.memory.extract import ModelFactExtractor
+        from nonebot_plugin_acp.memory.extract import ModelFactExtractor
         config = self.config('json')
         reply = await internal_task.run_text_task(config, '摘要内容', 5)
         extractor = ModelFactExtractor(runner=_reply(reply))
@@ -1541,7 +1541,7 @@ class ExtractionTests(AgyAdapterCase):
         self.assertNotIn('--agent', ' '.join(sys.argv))
 
     async def test_run_text_task_rejects_invalid_json_reply(self):
-        from nonebot_plugin_harness_acp.memory.extract import ExtractInvalidReply, ModelFactExtractor
+        from nonebot_plugin_acp.memory.extract import ExtractInvalidReply, ModelFactExtractor
         config = self.config('json-prose')
         reply = await internal_task.run_text_task(config, '摘要内容', 5)
         extractor = ModelFactExtractor(runner=_reply(reply))
@@ -1646,7 +1646,7 @@ class ConfigGateTests(unittest.TestCase):
 
     def test_nbmcp_tool_whitelist_matches_server_definitions(self):
         """工具白名单与 ``mcp/server.py`` 里真实 ``@mcp.tool()`` 函数名一致。"""
-        from nonebot_plugin_harness_acp.core.mcp_tools import NBMCP_TOOL_NAMES
+        from nonebot_plugin_acp.core.mcp_tools import NBMCP_TOOL_NAMES
         source = Path(host_module.__file__).parents[2] / 'mcp' / 'server.py'
         tree = ast.parse(source.read_text(encoding='utf-8'))
         decorated = set()

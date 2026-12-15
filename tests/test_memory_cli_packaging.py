@@ -119,7 +119,7 @@ class WheelBuildTests(unittest.TestCase):
             ]
             self.assertEqual(len(entry_points), 1, names)
             text = archive.read(entry_points[0]).decode("utf-8")
-        self.assertIn("agent-memory = nonebot_plugin_harness_acp.cli:main", text)
+        self.assertIn("agent-memory = nonebot_plugin_acp.cli:main", text)
         for required in (
             f"{PACKAGE_DIR_NAME}/cli.py",
             f"{PACKAGE_DIR_NAME}/memory/admin.py",
@@ -196,7 +196,7 @@ class WheelBuildTests(unittest.TestCase):
             "probe_entry.py",
             [
                 "import contextlib, io, sys",
-                "from nonebot_plugin_harness_acp import cli",
+                "from nonebot_plugin_acp import cli",
                 "with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):",
                 "    code = cli.main(['--help'])",
 

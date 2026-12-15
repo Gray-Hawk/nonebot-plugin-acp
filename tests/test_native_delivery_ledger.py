@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tests._ledger_assertions import list_components
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger, StaleGenerationError
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger, StaleGenerationError
 
 
 class NativeDeliveryLedgerTests(unittest.TestCase):

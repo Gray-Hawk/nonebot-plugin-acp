@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "nonebot-plugin-harness-acp"
+name = "nonebot-plugin-acp"
 version = "0.1.0rc1"
 description = "NoneBot 插件：通过 ACP 桥接聊天平台与 Agent"
 readme = "README.md"
@@ -29,25 +29,26 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Gray-Hawk/nonebot-plugin-harness-acp"
-Repository = "https://github.com/Gray-Hawk/nonebot-plugin-harness-acp"
+Homepage = "https://github.com/Gray-Hawk/nonebot-plugin-acp"
+Repository = "https://github.com/Gray-Hawk/nonebot-plugin-acp"
 
 [project.optional-dependencies]
 acp-stdio = ["agent-client-protocol>=1.1.0,<2", "jsonschema>=4.18,<5"]
 memory = ["qdrant-edge-py>=0.9.0,<1", "fastembed>=0.4"]
 
 [project.scripts]
-agent-memory = "nonebot_plugin_harness_acp.cli:main"
+agent-memory = "nonebot_plugin_acp.cli:main"
+nb-acp = "nonebot_plugin_acp.setup_cli:main"
 
 [tool.nonebot]
-plugins = ["nonebot_plugin_harness_acp"]
+plugins = ["nonebot_plugin_acp"]
 
 [tool.setuptools]
 include-package-data = false
 
 [tool.setuptools.packages.find]
 namespaces = true
-include = ["nonebot_plugin_harness_acp", "nonebot_plugin_harness_acp.*"]
+include = ["nonebot_plugin_acp", "nonebot_plugin_acp.*"]
 
 [tool.setuptools.package-data]
-nonebot_plugin_harness_acp = ["skill/SKILL.md"]
+nonebot_plugin_acp = ["skill/SKILL.md"]

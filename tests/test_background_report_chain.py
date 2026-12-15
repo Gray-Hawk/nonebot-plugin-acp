@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from tests._ledger_assertions import latest_delivery, list_components
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
 
 SESSION = 'acp-qqtpc+group+42-g2'
 
@@ -29,7 +29,7 @@ class NativeDeliveryWatermarkTests(unittest.TestCase):
 
     def test_latest_uses_registration_order_and_sequence_survives_prune(self):
         ledger = DeliveryLedger(self.path)
-        clock = 'nonebot_plugin_harness_acp.core.delivery_ledger.time.time'
+        clock = 'nonebot_plugin_acp.core.delivery_ledger.time.time'
         try:
             with patch(clock, return_value=200):
                 self.begin(ledger, 'older')

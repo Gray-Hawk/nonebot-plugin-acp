@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from nonebot_plugin_harness_acp.memory.index import FactIndex, IndexFingerprintMismatch, IndexStateError
+from nonebot_plugin_acp.memory.index import FactIndex, IndexFingerprintMismatch, IndexStateError
 
 try:  # 真实 Qdrant Edge 是可选依赖：宿主 venv 没有它时跳过，不污染主套件
     import qdrant_edge  # noqa: F401

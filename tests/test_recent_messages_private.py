@@ -46,8 +46,8 @@ def _msg(
     stickers: tuple[str, ...] = (),
     files: tuple[dict, ...] = (),
 ):
-    from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-    from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
+    from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+    from nonebot_plugin_acp.core.message_origin import MessageOrigin
 
     return BufferedMessage(
         ts=ts,
@@ -67,8 +67,8 @@ def _msg(
 
 class RecentMessagesHarness(unittest.TestCase):
     def setUp(self) -> None:
-        from nonebot_plugin_harness_acp.core.message_buffer import MessageBuffer
-        from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
+        from nonebot_plugin_acp.core.message_buffer import MessageBuffer
+        from nonebot_plugin_acp.core.storage.message_store import MessageStore
 
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -78,7 +78,7 @@ class RecentMessagesHarness(unittest.TestCase):
         self.cfg = SimpleNamespace(mcp_recent_limit_max=50)
 
     def _input(self, **kwargs):
-        from nonebot_plugin_harness_acp.mcp.tools.get_recent_messages import (
+        from nonebot_plugin_acp.mcp.tools.get_recent_messages import (
             GetRecentMessagesInput,
         )
 
@@ -86,15 +86,15 @@ class RecentMessagesHarness(unittest.TestCase):
         return GetRecentMessagesInput(**kwargs)
 
     def _run(self, **kwargs):
-        from nonebot_plugin_harness_acp.core.routing import CallerScope
-        from nonebot_plugin_harness_acp.mcp.tools.get_recent_messages import (
+        from nonebot_plugin_acp.core.routing import CallerScope
+        from nonebot_plugin_acp.mcp.tools.get_recent_messages import (
             get_recent_messages_impl,
         )
 
         scope = kwargs.pop("scope", CallerScope.dev())
         inp = self._input(**kwargs)
         with patch(
-            "nonebot_plugin_harness_acp.mcp.tools.get_recent_messages.load_chat_config",
+            "nonebot_plugin_acp.mcp.tools.get_recent_messages.load_chat_config",
             lambda: self.cfg,
         ):
             return asyncio.run(
@@ -125,9 +125,9 @@ class GroupPathRegressionTests(RecentMessagesHarness):
 
 class PrivatePathTests(RecentMessagesHarness):
     def test_authenticated_private_scope_denial_is_not_reported_as_an_unknown_caller(self):
-        from nonebot_plugin_harness_acp.core.routing import CallerScope
-        from nonebot_plugin_harness_acp.core.session import SessionManager
-        from nonebot_plugin_harness_acp.mcp import auth
+        from nonebot_plugin_acp.core.routing import CallerScope
+        from nonebot_plugin_acp.core.session import SessionManager
+        from nonebot_plugin_acp.mcp import auth
 
         sessions = SessionManager()
         route = ('milky', True, OWNER, None)
@@ -241,7 +241,7 @@ class InputContractTests(RecentMessagesHarness):
         self.assertEqual(self._input(group_id=GROUP, limit=100).limit, 100)
 
     def test_mcp_tool_schema_exposes_both_targets(self) -> None:
-        from nonebot_plugin_harness_acp.mcp import server
+        from nonebot_plugin_acp.mcp import server
 
         real_factory = server.FastMCP
         holder: dict = {}

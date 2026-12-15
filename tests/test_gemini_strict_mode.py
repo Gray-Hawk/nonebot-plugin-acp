@@ -29,15 +29,15 @@ from nonebot.exception import SkippedException
 from nonebot.matcher import Matcher
 from nonebot_plugin_alconna import UniMessage
 
-from nonebot_plugin_harness_acp import mcp, utils
-from nonebot_plugin_harness_acp.core import chat_config
-from nonebot_plugin_harness_acp.core.chat_config import ChatConfig, parse_chat_config
-from nonebot_plugin_harness_acp.core.config_templates import CHAT_CONFIG_TEMPLATE, TEMPLATES
-from nonebot_plugin_harness_acp.core import prompt_builder as pb
-from nonebot_plugin_harness_acp.core.acp import prompt_blocks
-from nonebot_plugin_harness_acp.core.user_lists import UserLists
-from nonebot_plugin_harness_acp.handlers import commands, message, notices
-from nonebot_plugin_harness_acp.tasks import idle_actions, proactive_activation
+from nonebot_plugin_acp import mcp, utils
+from nonebot_plugin_acp.core import chat_config
+from nonebot_plugin_acp.core.chat_config import ChatConfig, parse_chat_config
+from nonebot_plugin_acp.core.config_templates import CHAT_CONFIG_TEMPLATE, TEMPLATES
+from nonebot_plugin_acp.core import prompt_builder as pb
+from nonebot_plugin_acp.core.acp import prompt_blocks
+from nonebot_plugin_acp.core.user_lists import UserLists
+from nonebot_plugin_acp.handlers import commands, message, notices
+from nonebot_plugin_acp.tasks import idle_actions, proactive_activation
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -445,10 +445,10 @@ class StrictBackgroundTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(clear_startup_snapshot)
 
     async def _proactive_tick(self, *, strict):
-        from nonebot_plugin_harness_acp.core.bot_registry import BotRegistry
-        from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-        from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-        from nonebot_plugin_harness_acp.handlers import message_relay
+        from nonebot_plugin_acp.core.bot_registry import BotRegistry
+        from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+        from nonebot_plugin_acp.core.message_origin import MessageOrigin
+        from nonebot_plugin_acp.handlers import message_relay
 
         chat_cfg = parse_chat_config({'gemini_strict_mode': strict, 'proactive_interval_sec': 1})
         clear_startup_snapshot()
@@ -526,7 +526,7 @@ class StrictAcpPromptTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(clear_startup_snapshot)
 
     async def test_new_and_resume_receive_the_same_strict_system_prompt(self):
-        from nonebot_plugin_harness_acp.core.acp import V2Client
+        from nonebot_plugin_acp.core.acp import V2Client
 
         entries = [
             SimpleNamespace(id='happy_1', kind='开心', note='开心笑'),

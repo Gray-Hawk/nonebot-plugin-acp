@@ -12,7 +12,7 @@ from nonebot.adapters.onebot.v11 import Adapter
 nonebot.init()
 driver = nonebot.get_driver()
 driver.register_adapter(Adapter)
-plugin = nonebot.load_plugin('nonebot_plugin_harness_acp')
+plugin = nonebot.load_plugin('nonebot_plugin_acp')
 assert plugin is not None
 from nonebot_plugin_apscheduler import scheduler
 async def main():

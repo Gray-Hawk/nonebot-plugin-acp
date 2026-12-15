@@ -18,9 +18,9 @@ from nonebot.adapters.onebot.v11 import GroupMessageEvent as OneBotEvent
 from nonebot.internal.driver import Response
 from nonebot_plugin_alconna import Image, Reference, UniMessage
 
-from nonebot_plugin_harness_acp.core import qqtpc_api
-from nonebot_plugin_harness_acp.core.chat_config import parse_chat_config
-from nonebot_plugin_harness_acp.handlers import message_media as media
+from nonebot_plugin_acp.core import qqtpc_api
+from nonebot_plugin_acp.core.chat_config import parse_chat_config
+from nonebot_plugin_acp.handlers import message_media as media
 
 SELF = 1000000101
 PEER = 1000000111

@@ -37,8 +37,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:  # pragma: no cover - 直接运行脚本时的导入路径
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.acp_sources import source_catalog  # noqa: E402
-from nonebot_plugin_harness_acp.memory.qq_history import (  # noqa: E402
+from nonebot_plugin_acp.memory.acp_sources import source_catalog  # noqa: E402
+from nonebot_plugin_acp.memory.qq_history import (  # noqa: E402
     DEFAULT_WINDOW_CHARS,
     DEFAULT_WINDOW_ROWS,
     QQTPC_ADAPTERS,
@@ -261,8 +261,8 @@ def _default_runner_factory(model: str = "", timeout: float = 45.0) -> Callable[
         nonebot.get_driver()
     except ValueError:
         nonebot.init()
-    from nonebot_plugin_harness_acp.config import plugin_config  # noqa: PLC0415
-    from nonebot_plugin_harness_acp.memory.extract import build_extract_runner  # noqa: PLC0415
+    from nonebot_plugin_acp.config import plugin_config  # noqa: PLC0415
+    from nonebot_plugin_acp.memory.extract import build_extract_runner  # noqa: PLC0415
 
     if getattr(plugin_config, "agent_acp_backend", "") != "agy_stdio":
         return build_extract_runner
@@ -284,7 +284,7 @@ async def _apply_async(
     embedding: Any,
     extractor: Any,
 ) -> dict[str, Any]:
-    from nonebot_plugin_harness_acp.memory.service import MemoryService, MemoryServiceConfig
+    from nonebot_plugin_acp.memory.service import MemoryService, MemoryServiceConfig
 
     data_dir = Path(args.data_dir).expanduser()
     extract_timeout = float(args.extract_timeout)

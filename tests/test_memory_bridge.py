@@ -12,8 +12,8 @@ from pathlib import Path
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.memory.recall import RecallPolicy, recall
-from nonebot_plugin_harness_acp.memory import (
+from nonebot_plugin_acp.memory.recall import RecallPolicy, recall
+from nonebot_plugin_acp.memory import (
     FactDraft,
     FactKind,
     FactSource,

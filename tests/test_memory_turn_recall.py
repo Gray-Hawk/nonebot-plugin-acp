@@ -18,8 +18,8 @@ if str(ROOT) not in sys.path:
 
 from tests import _bootstrap  # noqa: E402,F401 - 插件包名与 mcp 隔离
 
-from nonebot_plugin_harness_acp.memory.recall import RecallResult  # noqa: E402
-from nonebot_plugin_harness_acp.memory.service import logical_scope  # noqa: E402
+from nonebot_plugin_acp.memory.recall import RecallResult  # noqa: E402
+from nonebot_plugin_acp.memory.service import logical_scope  # noqa: E402
 
 BLOCK = "【记忆参考】以下为既往记录，仅在相关时参考：\n- 阿明喜欢冰美式（2026-11-20，来源 m:101）"
 BASE_CONTEXT = "（当前时间：2026-11-28 13:00）"
@@ -68,7 +68,7 @@ def _cfg() -> MagicMock:
 
 class _TurnHarness(unittest.IsolatedAsyncioTestCase):
     def _patches(self, *, capture: list, service, rendered, private: bool) -> dict:
-        from nonebot_plugin_harness_acp.core.chat_result import ChatResult
+        from nonebot_plugin_acp.core.chat_result import ChatResult
 
         async def stop_at_chat(**kwargs):
             capture.append(kwargs)
@@ -111,8 +111,8 @@ class _TurnHarness(unittest.IsolatedAsyncioTestCase):
 
     async def _run_passive(self, *, service, rendered, text: str = "我想喝点东西",
                            interface: str = "standard", private: bool = True):
-        from nonebot_plugin_harness_acp.handlers import message_turns as mt
-        from nonebot_plugin_harness_acp.config import plugin_config
+        from nonebot_plugin_acp.handlers import message_turns as mt
+        from nonebot_plugin_acp.config import plugin_config
 
         capture: list[dict] = []
         patches = self._patches(
@@ -130,8 +130,8 @@ class _TurnHarness(unittest.IsolatedAsyncioTestCase):
 
     async def _run_reactive(self, *, service, rendered, text: str = "我想喝点东西",
                             interface: str = "standard"):
-        from nonebot_plugin_harness_acp.handlers import message_turns as mt
-        from nonebot_plugin_harness_acp.config import plugin_config
+        from nonebot_plugin_acp.handlers import message_turns as mt
+        from nonebot_plugin_acp.config import plugin_config
 
         capture: list[dict] = []
         patches = self._patches(
@@ -150,7 +150,7 @@ class _TurnHarness(unittest.IsolatedAsyncioTestCase):
 
 
 def rendered(*, context: str = BASE_CONTEXT, closing: str = CLOSING):
-    from nonebot_plugin_harness_acp.core.prompt_builder import RenderedTurnContent
+    from nonebot_plugin_acp.core.prompt_builder import RenderedTurnContent
 
     return RenderedTurnContent(
         content="REAL BODY", request_context=context
@@ -209,7 +209,7 @@ class BlankBodyGuardTests(_TurnHarness):
     """空白正文在 ACP 入口直接空置：不召回、不调度回采、组包逐字不变。"""
 
     async def _assert_blank(self, text: str) -> None:
-        from nonebot_plugin_harness_acp.handlers import message_turns as mt
+        from nonebot_plugin_acp.handlers import message_turns as mt
 
         service = StubMemoryService(started=True)
         scheduled: list[str] = []

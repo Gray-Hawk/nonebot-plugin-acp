@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.embedding import EmbeddingError  # noqa: E402
-from nonebot_plugin_harness_acp.memory.models import (  # noqa: E402
+from nonebot_plugin_acp.memory.embedding import EmbeddingError  # noqa: E402
+from nonebot_plugin_acp.memory.models import (  # noqa: E402
     FactDraft,
     FactKind,
     FactSource,
@@ -29,14 +29,14 @@ from nonebot_plugin_harness_acp.memory.models import (  # noqa: E402
     JobStatus,
     SummaryStatus,
 )
-from nonebot_plugin_harness_acp.memory.recall import RecallResult  # noqa: E402
-from nonebot_plugin_harness_acp.memory.service import (  # noqa: E402
+from nonebot_plugin_acp.memory.recall import RecallResult  # noqa: E402
+from nonebot_plugin_acp.memory.service import (  # noqa: E402
     MemoryServiceError,
     MemoryService,
     MemoryServiceConfig,
     logical_scope,
 )
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 SCOPE = "qqtpc:group:1001"
 OTHER_SCOPE = "qqtpc:group:2002"
@@ -405,7 +405,7 @@ class FakeSource:
         self.calls: list[int] = []
 
     async def fetch(self, *, session_key: str, after_id: int, limit: int):
-        from nonebot_plugin_harness_acp.memory.ingest import SummaryPage, SummaryPageItem
+        from nonebot_plugin_acp.memory.ingest import SummaryPage, SummaryPageItem
 
         self.calls.append(after_id)
         rows = [item for item in self.items if item.row_id > after_id]
@@ -418,7 +418,7 @@ class FakeSource:
 
 
 def page_item(row_id: int, content: str):
-    from nonebot_plugin_harness_acp.memory.ingest import SummaryPageItem
+    from nonebot_plugin_acp.memory.ingest import SummaryPageItem
 
     return SummaryPageItem(
         row_id=row_id, session_id="acp-sess-1", content=content,
@@ -510,7 +510,7 @@ class IngestWiringTests(ServiceCase):
 
 class FakeExtractorAvailabilityTests(ServiceCase):
     async def test_idle_writer_wakes_for_a_failed_jobs_deadline(self):
-        from nonebot_plugin_harness_acp.memory import store as store_module
+        from nonebot_plugin_acp.memory import store as store_module
 
         clock = [100.0]
         retried = asyncio.Event()
@@ -667,7 +667,7 @@ class EmbeddingCacheDirTests(ServiceCase):
 
     async def test_default_embedding_cache_dir_used_when_unset(self) -> None:
         from unittest.mock import patch
-        from nonebot_plugin_harness_acp.memory import service as service_mod
+        from nonebot_plugin_acp.memory import service as service_mod
 
         fallback = self.root / "default-fastembed"
         with patch.object(service_mod, "default_embedding_cache_dir", return_value=fallback):
@@ -692,7 +692,7 @@ class EmbeddingCacheDirTests(ServiceCase):
         import os
         import builtins
         from unittest.mock import patch
-        from nonebot_plugin_harness_acp.memory.service import default_embedding_cache_dir
+        from nonebot_plugin_acp.memory.service import default_embedding_cache_dir
 
         real_import = builtins.__import__
 
@@ -705,7 +705,7 @@ class EmbeddingCacheDirTests(ServiceCase):
         with patch.dict(os.environ, {"XDG_CACHE_HOME": str(xdg_cache)}, clear=False):
             with patch.object(builtins, "__import__", side_effect=block_localstore):
                 resolved = default_embedding_cache_dir()
-        self.assertEqual(resolved, xdg_cache / "nonebot2" / "nonebot_plugin_harness_acp" / "fastembed")
+        self.assertEqual(resolved, xdg_cache / "nonebot2" / "nonebot_plugin_acp" / "fastembed")
 
 
 if __name__ == "__main__":

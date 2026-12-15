@@ -12,14 +12,14 @@ from unittest.mock import AsyncMock, patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.config import Config, resolve_aux_model
-from nonebot_plugin_harness_acp.core import approval_policy as ap
-from nonebot_plugin_harness_acp.core.acp import candidate as candidate_module
-from nonebot_plugin_harness_acp.core.acp import internal_task
-from nonebot_plugin_harness_acp.core.acp.candidate import Candidate, _permission_preview
-from nonebot_plugin_harness_acp.core.user_lists import UserLists
-from nonebot_plugin_harness_acp.handlers import message_feedback as feedback_module
-from nonebot_plugin_harness_acp.memory.service import config_from_plugin_config
+from nonebot_plugin_acp.config import Config, resolve_aux_model
+from nonebot_plugin_acp.core import approval_policy as ap
+from nonebot_plugin_acp.core.acp import candidate as candidate_module
+from nonebot_plugin_acp.core.acp import internal_task
+from nonebot_plugin_acp.core.acp.candidate import Candidate, _permission_preview
+from nonebot_plugin_acp.core.user_lists import UserLists
+from nonebot_plugin_acp.handlers import message_feedback as feedback_module
+from nonebot_plugin_acp.memory.service import config_from_plugin_config
 
 
 def _tool_params(*, name: str, kind: str = "", raw_input: dict | None = None, title: str = "") -> dict:
@@ -80,7 +80,7 @@ class TestAuxModelAndConfig(unittest.TestCase):
         self.assertIn("路径: /tmp/outside/ext.txt", fpreview)
 
     def test_permission_preview_supports_dsh_workdir_description_and_safe_fallback(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp.session import Session
+        from nonebot_plugin_acp.core.acp.session import Session
 
         sess = Session()
         sess.patch_tool_preview({
@@ -151,7 +151,7 @@ class TestLayeredApprovalPolicy(unittest.IsolatedAsyncioTestCase):
     async def test_l1_master_private_auto_approve_and_destructive_guard(self) -> None:
         cfg = ap.ApprovalPolicyConfig()
         l2_called = AsyncMock()
-        with patch("nonebot_plugin_harness_acp.utils.load_user_lists", return_value=self.lists):
+        with patch("nonebot_plugin_acp.utils.load_user_lists", return_value=self.lists):
             act, _ = await ap.evaluate_permission(
                 session_key="k-master",
                 adapter_name="milky",
@@ -199,7 +199,7 @@ class TestLayeredApprovalPolicy(unittest.IsolatedAsyncioTestCase):
             _tool_params(name="read_file", kind="read", raw_input={"Path": "/proc/1/environ"}),
         ]
         with (
-            patch("nonebot_plugin_harness_acp.utils.load_user_lists", return_value=self.lists),
+            patch("nonebot_plugin_acp.utils.load_user_lists", return_value=self.lists),
             patch.object(ap, "media_allowed_roots", return_value=[self.scratch.resolve()]),
         ):
             for params in hard_cases:
@@ -227,7 +227,7 @@ class TestLayeredApprovalPolicy(unittest.IsolatedAsyncioTestCase):
         out_py = self.scratch / "evil.py"
 
         with (
-            patch("nonebot_plugin_harness_acp.utils.load_user_lists", return_value=self.lists),
+            patch("nonebot_plugin_acp.utils.load_user_lists", return_value=self.lists),
             patch.object(ap, "media_allowed_roots", return_value=[self.scratch.resolve()]),
         ):
             # 白名单目录普通只读：L1 秒放
@@ -294,7 +294,7 @@ class TestLayeredApprovalPolicy(unittest.IsolatedAsyncioTestCase):
             raw_input={"CommandLine": "curl -sL https://example.com/a.jpg -o /tmp/a.jpg"},
         )
         with (
-            patch("nonebot_plugin_harness_acp.utils.load_user_lists", return_value=self.lists),
+            patch("nonebot_plugin_acp.utils.load_user_lists", return_value=self.lists),
             patch.object(ap, "load_user_lists", return_value=self.lists),
         ):
             act, reason = await ap.evaluate_permission(
@@ -435,7 +435,7 @@ class TestCandidateFourChoicesAndMasterOnlyNotify(unittest.IsolatedAsyncioTestCa
         params = _tool_params(name="run_command", kind="execute", raw_input={"CommandLine": "ls /var"})
         lists = UserLists(admin_users={"milky:100001"}, master_users={"milky:100001"})
 
-        with patch("nonebot_plugin_harness_acp.utils.load_user_lists", return_value=lists):
+        with patch("nonebot_plugin_acp.utils.load_user_lists", return_value=lists):
             # 第 1 次：弹 L3 四档选项，人工选 session（24h 放行）→ 对端收到 allow_once
             t1 = asyncio.create_task(cand._permission_for_turn(turn, 0, "sid-1", params))
             while not notices:
@@ -484,7 +484,7 @@ class TestCandidateFourChoicesAndMasterOnlyNotify(unittest.IsolatedAsyncioTestCa
         self.assertEqual(captured, [{"milky:100001"}])
 
     async def test_session_patch_tool_preview_preserves_agy_fields_for_l1(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp.session import Session
+        from nonebot_plugin_acp.core.acp.session import Session
         sess = Session()
         patched = sess.patch_tool_preview({
             "toolCallId": "call_1",
@@ -505,7 +505,7 @@ class TestCandidateFourChoicesAndMasterOnlyNotify(unittest.IsolatedAsyncioTestCa
         }
         l2_mock = AsyncMock()
         lists = UserLists(admin_users={"milky:100001"}, master_users={"milky:100001"})
-        with patch("nonebot_plugin_harness_acp.utils.load_user_lists", return_value=lists):
+        with patch("nonebot_plugin_acp.utils.load_user_lists", return_value=lists):
             act, reason = await ap.evaluate_permission(
                 session_key="sess-g-sudo",
                 adapter_name="milky",
@@ -522,8 +522,8 @@ class TestCandidateFourChoicesAndMasterOnlyNotify(unittest.IsolatedAsyncioTestCa
         l2_mock.assert_not_awaited()
 
     async def test_short_approval_notice_parser_and_batch_commands(self) -> None:
-        from nonebot_plugin_harness_acp.core import approvals, misc_config
-        from nonebot_plugin_harness_acp.handlers import commands as cmd_mod
+        from nonebot_plugin_acp.core import approvals, misc_config
+        from nonebot_plugin_acp.handlers import commands as cmd_mod
 
         self.assertFalse(hasattr(cmd_mod, "approve_command"))
         self.assertFalse(hasattr(cmd_mod, "handle_approve"))

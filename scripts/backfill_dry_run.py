@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:  # pragma: no cover - 直接运行脚本时的导入路径
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.ingest import structural_filter  # noqa: E402 - 复用线上结构过滤
+from nonebot_plugin_acp.memory.ingest import structural_filter  # noqa: E402 - 复用线上结构过滤
 
 CST = timezone(timedelta(hours=8))
 COPY_NAME = "backfill-copy.db"

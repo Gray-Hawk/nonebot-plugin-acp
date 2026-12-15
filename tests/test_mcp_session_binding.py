@@ -5,13 +5,13 @@ from tempfile import TemporaryDirectory
 
 import httpx
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.active_session import ActiveSessionManager
-from nonebot_plugin_harness_acp.core.bot_registry import BotRegistry
-from nonebot_plugin_harness_acp.core.message_buffer import MessageBuffer
-from nonebot_plugin_harness_acp.core.session import session_manager
-from nonebot_plugin_harness_acp.core.storage.image_cache import ImageCache
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
-from nonebot_plugin_harness_acp.mcp.server import build_mcp_app
+from nonebot_plugin_acp.core.active_session import ActiveSessionManager
+from nonebot_plugin_acp.core.bot_registry import BotRegistry
+from nonebot_plugin_acp.core.message_buffer import MessageBuffer
+from nonebot_plugin_acp.core.session import session_manager
+from nonebot_plugin_acp.core.storage.image_cache import ImageCache
+from nonebot_plugin_acp.core.storage.message_store import MessageStore
+from nonebot_plugin_acp.mcp.server import build_mcp_app
 
 
 class McpSessionBindingTests(unittest.IsolatedAsyncioTestCase):

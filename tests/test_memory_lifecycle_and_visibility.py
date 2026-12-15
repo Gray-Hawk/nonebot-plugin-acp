@@ -36,9 +36,9 @@ if str(ROOT) not in sys.path:
 
 from tests import _bootstrap  # noqa: F401,E402
 
-from nonebot_plugin_harness_acp.core.delivery_ledger import make_scope_key  # noqa: E402
-from nonebot_plugin_harness_acp.handlers import message_turns as turns  # noqa: E402
-from nonebot_plugin_harness_acp.memory import (  # noqa: E402
+from nonebot_plugin_acp.core.delivery_ledger import make_scope_key  # noqa: E402
+from nonebot_plugin_acp.handlers import message_turns as turns  # noqa: E402
+from nonebot_plugin_acp.memory import (  # noqa: E402
     FactDraft,
     FactKind,
     FactSource,
@@ -48,13 +48,13 @@ from nonebot_plugin_harness_acp.memory import (  # noqa: E402
     MemoryStore,
     sha256_text,
 )
-from nonebot_plugin_harness_acp.memory.extract import (  # noqa: E402
+from nonebot_plugin_acp.memory.extract import (  # noqa: E402
     ExtractionContext,
     parse_extraction,
 )
-from nonebot_plugin_harness_acp.memory.index import FactIndex  # noqa: E402
-from nonebot_plugin_harness_acp.memory.recall import recall  # noqa: E402
-from nonebot_plugin_harness_acp.memory.service import (  # noqa: E402
+from nonebot_plugin_acp.memory.index import FactIndex  # noqa: E402
+from nonebot_plugin_acp.memory.recall import recall  # noqa: E402
+from nonebot_plugin_acp.memory.service import (  # noqa: E402
     MemoryService,
     MemoryServiceConfig,
 )
@@ -263,7 +263,7 @@ class IndexableCapacityConsistencyTests(unittest.TestCase):
     """重建口径的上限必须与容量硬上限同一量级，否则重建会静默少写。"""
 
     def test_defaults_match_hard_capacity(self) -> None:
-        from nonebot_plugin_harness_acp.memory.store import MAX_INDEXABLE_FACTS
+        from nonebot_plugin_acp.memory.store import MAX_INDEXABLE_FACTS
 
         config = MemoryServiceConfig()
         self.assertEqual(MAX_INDEXABLE_FACTS, 5000)
@@ -586,7 +586,7 @@ class CapacityCleanupTests(_StoreCase):
             soft_cleanup_threshold=2, hard_capacity_limit=6, protected_stale_days=365
         )
         with patch(
-            "nonebot_plugin_harness_acp.core.user_lists.load_user_lists",
+            "nonebot_plugin_acp.core.user_lists.load_user_lists",
             return_value=fake_lists,
         ):
             report = asyncio.run(service.run_capacity_cleanup(now=now))

@@ -11,9 +11,9 @@ from unittest.mock import Mock, patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin, MessageSource
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin, MessageSource
+from nonebot_plugin_acp.core.storage.message_store import MessageStore
 
 _GROUP_SCOPE = {"adapter": "milky", "group_id": "g", "owner_user_id": None}
 
@@ -90,11 +90,11 @@ class InputAuthorityTests(unittest.TestCase):
                 self.assertEqual(self.reader.committed_human_inputs(ids, **_GROUP_SCOPE), {})
 
     def test_same_event_uses_committed_id_despite_identical_history_and_changed_body(self) -> None:
-        from nonebot_plugin_harness_acp import mcp
-        from nonebot_plugin_harness_acp.core.acp.authority import message_id
-        from nonebot_plugin_harness_acp.core.message_buffer import MessageBuffer
-        from nonebot_plugin_harness_acp.handlers import message_perception as perception
-        from nonebot_plugin_harness_acp.handlers.message_relay import _handle_passive_path
+        from nonebot_plugin_acp import mcp
+        from nonebot_plugin_acp.core.acp.authority import message_id
+        from nonebot_plugin_acp.core.message_buffer import MessageBuffer
+        from nonebot_plugin_acp.handlers import message_perception as perception
+        from nonebot_plugin_acp.handlers.message_relay import _handle_passive_path
 
         alconna = perception.alconna
         target = SimpleNamespace(id="g", private=False)
@@ -128,7 +128,7 @@ class InputAuthorityTests(unittest.TestCase):
         self.assertEqual(message_id(self.reader, rows, **_GROUP_SCOPE), "m:2")
 
     def test_batch_key_preserves_input_order_including_committed_human_replay(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp.authority import message_id
+        from nonebot_plugin_acp.core.acp.authority import message_id
 
         first = self._append()
         second = self._append(user_id="other-author")
@@ -137,7 +137,7 @@ class InputAuthorityTests(unittest.TestCase):
         self.assertEqual(message_id(self.reader, [replay, second], **_GROUP_SCOPE), "m:1,2")
 
     def test_batch_rejects_unverified_fragments_instead_of_returning_a_partial_key(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp.authority import message_id
+        from nonebot_plugin_acp.core.acp.authority import message_id
 
         row = self._append()
         other = self._append()
@@ -172,7 +172,7 @@ class InputAuthorityTests(unittest.TestCase):
                 self.assertIsNone(message_id(self.reader, [row, bad_row], **_GROUP_SCOPE))
 
     def test_private_authority_uses_owner_scope_from_store(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp.authority import message_id
+        from nonebot_plugin_acp.core.acp.authority import message_id
 
         row = self._append(group_id=None, private_owner_id="owner")
         # Relay constructs this fragment without the persisted owner field.
@@ -183,7 +183,7 @@ class InputAuthorityTests(unittest.TestCase):
         self.assertIsNone(message_id(self.reader, [fragment], owner_user_id=None, **scope))
 
     def test_empty_input_or_unavailable_store_yields_no_authority(self) -> None:
-        from nonebot_plugin_harness_acp.core.acp.authority import message_id
+        from nonebot_plugin_acp.core.acp.authority import message_id
 
         row = self._append()
         self.assertIsNone(message_id(self.reader, [], **_GROUP_SCOPE))

@@ -3,9 +3,9 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core import prompt_builder as pb
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.core import prompt_builder as pb
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
 
 
 def row(mid, text, group=None):

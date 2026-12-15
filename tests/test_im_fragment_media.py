@@ -15,18 +15,18 @@ sys.path.insert(0, str(ROOT))
 
 from tests import _bootstrap  # noqa: E402,F401
 
-from nonebot_plugin_harness_acp.core.inflight import (  # noqa: E402
+from nonebot_plugin_acp.core.inflight import (  # noqa: E402
     InflightRegistry,
     PendingEntry,
     make_inflight_key,
 )
-from nonebot_plugin_harness_acp.core.message_buffer import (  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import (  # noqa: E402
     BufferedMessage,
     build_media_address_index,
     iter_message_media,
     media_label,
 )
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin  # noqa: E402
+from nonebot_plugin_acp.core.message_origin import MessageOrigin  # noqa: E402
 
 ADAPTER = "onebotv11"
 GROUP_ID = "g1"
@@ -49,7 +49,7 @@ class MediaTypingTests(unittest.TestCase):
     """触发 fragment 的 own／quote／forward 分型与感知入库保持同序同 idx。"""
 
     def _fragment(self):
-        from nonebot_plugin_harness_acp.handlers import message as message_mod
+        from nonebot_plugin_acp.handlers import message as message_mod
 
         with patch.object(message_mod, "_peek_event_db_id", lambda *a, **k: 501):
             return message_mod._build_current_fragment(
@@ -78,7 +78,7 @@ class MediaTypingTests(unittest.TestCase):
         self.assertIn("[转发图 m:501#3]", line)
 
     def test_media_failure_note_uses_committed_media_index(self) -> None:
-        from nonebot_plugin_harness_acp.handlers.message_media import _absent_media_note
+        from nonebot_plugin_acp.handlers.message_media import _absent_media_note
 
         fragment = self._fragment()
         labels = build_media_address_index([fragment])

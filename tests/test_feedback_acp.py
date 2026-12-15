@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core import approvals, feedback_rules, task_notes
-from nonebot_plugin_harness_acp.core.prompt_builder import build_passive_user_content
+from nonebot_plugin_acp.core import approvals, feedback_rules, task_notes
+from nonebot_plugin_acp.core.prompt_builder import build_passive_user_content
 
 
 
@@ -50,7 +50,7 @@ class NoteProjectionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(task_notes.pop_plugin_notes(disabled), [])
 
     async def test_doc_quote_feedback_queues_one_note_for_the_next_prompt(self):
-        from nonebot_plugin_harness_acp.handlers import message_feedback
+        from nonebot_plugin_acp.handlers import message_feedback
 
         key = ('onebotv11', 'group:acp-note-test')
         other = ('onebotv11', 'group:other-note-test')
@@ -74,7 +74,7 @@ class NoteProjectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(task_notes.pop_plugin_notes(key))
 
     async def test_only_deferred_feedback_records_a_relay(self):
-        from nonebot_plugin_harness_acp.handlers import message_feedback
+        from nonebot_plugin_acp.handlers import message_feedback
 
         rule = feedback_rules.FeedbackRule(
             name='receipt', regex=None, where='reply', action='relay',

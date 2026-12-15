@@ -12,13 +12,13 @@ from tests._ledger_assertions import list_components
 from tests import _bootstrap  # noqa: F401
 from tests._acp_scopes import attached_scope
 from tests.test_acp_v2_wire import answer, handshake, peer, update
-from nonebot_plugin_harness_acp import config, mcp
-from nonebot_plugin_harness_acp.core import approvals, control_intent
-from nonebot_plugin_harness_acp.core import acp_client as client
-from nonebot_plugin_harness_acp.core.inflight import make_inflight_key
+from nonebot_plugin_acp import config, mcp
+from nonebot_plugin_acp.core import approvals, control_intent
+from nonebot_plugin_acp.core import acp_client as client
+from nonebot_plugin_acp.core.inflight import make_inflight_key
 
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger, make_scope_key
-from nonebot_plugin_harness_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger, make_scope_key
+from nonebot_plugin_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
 
 
 def native_deliveries(path, ledger):
@@ -34,9 +34,9 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
             await close()
 
     async def test_compat_mode_selects_the_standard_content_route_at_the_public_boundary(self):
-        from nonebot_plugin_harness_acp.core.acp.host import ProductionHost
+        from nonebot_plugin_acp.core.acp.host import ProductionHost
 
-        key = 'io.nonebot.harness-acp/turnContext'
+        key = 'io.nonebot.acp/turnContext'
         dynamic = {'recentReferences': 'm:12#0', 'taskNotes': 'note-token', 'pinnedTasks': 'anchor-token'}
         cases = (
             ({}, None, None, ('m:23', 'm:12#0', 'note-token', 'anchor-token')),
@@ -108,7 +108,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
             http.assert_not_called()
 
     def test_only_a_valid_exact_route_receipt_carries_control_values(self):
-        from nonebot_plugin_harness_acp.core.acp.host import _accept_control_receipt, _Request
+        from nonebot_plugin_acp.core.acp.host import _accept_control_receipt, _Request
 
         key = make_inflight_key('onebotv11', False, '42', '7')
         request = _Request(key)

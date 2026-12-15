@@ -24,15 +24,15 @@ from unittest.mock import AsyncMock, patch
 from tests import _bootstrap  # noqa: F401
 from tests.test_qqtpc_outbound import accepted, wire_peer
 
-from nonebot_plugin_harness_acp import config
-from nonebot_plugin_harness_acp.core import media_whitelist, outbound
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.mcp import server
-from nonebot_plugin_harness_acp.mcp.tools import push_message as push
-from nonebot_plugin_harness_acp.mcp.tools import send_file as sf
+from nonebot_plugin_acp import config
+from nonebot_plugin_acp.core import media_whitelist, outbound
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.mcp import server
+from nonebot_plugin_acp.mcp.tools import push_message as push
+from nonebot_plugin_acp.mcp.tools import send_file as sf
 
-PRIVATE_PEER = "1581124503"
-GROUP = "462540549"
+PRIVATE_PEER = "1000000111"
+GROUP = "2000000101"
 
 
 def _build_app():
@@ -99,7 +99,7 @@ async def _send(inp, *, bot, alive: bool = True, private_route=None,
     patches = [
         patch.object(push, "get_bot", new=lambda _sid: bot),
         patch(
-            "nonebot_plugin_harness_acp.core.user_lists.private_allowed",
+            "nonebot_plugin_acp.core.user_lists.private_allowed",
             return_value=private_allowed,
         ),
     ]
@@ -146,7 +146,7 @@ class SendFileUploadTests(unittest.IsolatedAsyncioTestCase):
         """原失败示例同类文件（私聊 .md，约 18KB）真实走 upload_private_file。"""
         with TemporaryDirectory() as tmp:
             scratch = self._use_allowlist(Path(tmp))
-            path = scratch / "WARNO打分逻辑拆解.md"
+            path = scratch / "示例中文报告.md"
             path.write_text("# 打分逻辑\n" + "公式" * 6000, encoding="utf-8")
             self.assertGreater(path.stat().st_size, 17_000)
             bot, frames = wire_peer("milky", accepted({"file_id": "file-ref"}))
@@ -169,7 +169,7 @@ class SendFileUploadTests(unittest.IsolatedAsyncioTestCase):
                 "action": "upload_private_file",
                 "params": {
                     "file_uri": path.as_uri(),
-                    "file_name": "WARNO打分逻辑拆解.md",
+                    "file_name": "示例中文报告.md",
                     "user_id": int(PRIVATE_PEER),
                 },
             }])
@@ -297,7 +297,7 @@ class SendFileUploadTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_in_turn_upload_is_not_blocked_by_push_message_inflight_guard(self) -> None:
         """文件上传不是聊天正文：生产失败发生在轮内，send_file 不得复制 push_message 的轮内拒绝。"""
-        from nonebot_plugin_harness_acp import mcp
+        from nonebot_plugin_acp import mcp
 
         with TemporaryDirectory() as tmp:
             scratch = self._use_allowlist(Path(tmp))
@@ -353,7 +353,7 @@ class SendFileUploadTests(unittest.IsolatedAsyncioTestCase):
             scratch = self._use_allowlist(Path(tmp))
             path = scratch / "report.md"
             path.write_text("body", encoding="utf-8")
-            bot = SimpleNamespace(self_id="3762153200")
+            bot = SimpleNamespace(self_id="1000000102")
             self.enterContext(
                 patch.object(
                     outbound.qqtpc_api,
@@ -369,7 +369,7 @@ class SendFileUploadTests(unittest.IsolatedAsyncioTestCase):
                 private_route=(
                     bot,
                     SimpleNamespace(private=True, id=PRIVATE_PEER),
-                    "3762153200",
+                    "1000000102",
                 ),
             )
             self.assertFalse(result.ok)
@@ -467,10 +467,10 @@ class PushMessageFileHintTests(unittest.IsolatedAsyncioTestCase):
     """push_message 收到本地路径时，把非图片文件明确指向 send_file。"""
 
     async def _call(self, image_urls):
-        from nonebot_plugin_harness_acp import mcp
-        from nonebot_plugin_harness_acp.mcp.tools import push_message as push
+        from nonebot_plugin_acp import mcp
+        from nonebot_plugin_acp.mcp.tools import push_message as push
 
-        bot = SimpleNamespace(self_id="3762153200")
+        bot = SimpleNamespace(self_id="1000000102")
         target = SimpleNamespace(private=True, id=PRIVATE_PEER)
         receipt = SimpleNamespace(msg_ids=["1"], primary_qq_message_id="1")
         inp = push.PushMessageInput(
@@ -478,12 +478,12 @@ class PushMessageFileHintTests(unittest.IsolatedAsyncioTestCase):
         )
         with patch.object(mcp, "inflight", None), \
              patch(
-                 "nonebot_plugin_harness_acp.core.user_lists.private_allowed",
+                 "nonebot_plugin_acp.core.user_lists.private_allowed",
                  return_value=True,
              ), \
              patch.object(
                  push, "_resolve_private_push",
-                 return_value=(bot, target, "3762153200"),
+                 return_value=(bot, target, "1000000102"),
              ), \
              patch.object(
                  push, "send_text_with_media", new=AsyncMock(return_value=receipt)
@@ -493,17 +493,17 @@ class PushMessageFileHintTests(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_non_image_local_path_warning_points_to_send_file(self) -> None:
-        result = await self._call(["/home/feiyu/.dsh/nb-workspace/warno_unpack/WARNO打分逻辑拆解.md"])
+        result = await self._call(["/tmp/demo-workspace/report/示例中文报告.md"])
         self.assertTrue(result.ok)
         self.assertEqual(
             result.skipped_images,
-            ["/home/feiyu/.dsh/nb-workspace/warno_unpack/WARNO打分逻辑拆解.md"],
+            ["/tmp/demo-workspace/report/示例中文报告.md"],
         )
         self.assertIn("send_file", result.warning)
         self.assertIn("non-image", result.warning)
 
     async def test_image_local_path_keeps_image_channel_hint(self) -> None:
-        result = await self._call(["/home/feiyu/.dsh/nb-workspace/chart.png"])
+        result = await self._call(["/tmp/demo-workspace/chart.png"])
         self.assertTrue(result.ok)
         self.assertIn("MEDIA:", result.warning)
         self.assertNotIn("send_file", result.warning)
@@ -513,16 +513,16 @@ class PrivateRateLimitTests(unittest.TestCase):
     """文件交付与回复通道同权：不消耗「主动发消息」的令牌桶。"""
 
     def test_send_file_bypasses_proactive_rate_limit_but_push_message_does_not(self) -> None:
-        from nonebot_plugin_harness_acp.handlers import message_relay
+        from nonebot_plugin_acp.handlers import message_relay
 
-        bot = SimpleNamespace(self_id="3762153200")
+        bot = SimpleNamespace(self_id="1000000102")
         target = SimpleNamespace(private=True, id=PRIVATE_PEER)
         with patch.object(message_relay, "_wake_rate_limited", return_value="限频中"), \
              patch.object(message_relay, "_resolve_wake_route", return_value=(bot, target)):
             self.assertEqual(push._resolve_private_push("milky", PRIVATE_PEER), "限频中")
             self.assertEqual(
                 push._resolve_private_push("milky", PRIVATE_PEER, rate_limited=False),
-                (bot, target, "3762153200"),
+                (bot, target, "1000000102"),
             )
 
 

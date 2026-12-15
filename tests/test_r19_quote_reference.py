@@ -24,13 +24,13 @@ from tests import _bootstrap  # noqa: F401
 from tests._acp_scopes import attached_scope
 from tests.test_prompt_latest_budget import _render_system
 
-from nonebot_plugin_harness_acp.core import prompt_builder as pb
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage, MessageBuffer
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin, MessageSource
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore
-from nonebot_plugin_harness_acp.mcp.tools.get_recent_messages import (
+from nonebot_plugin_acp.core import prompt_builder as pb
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage, MessageBuffer
+from nonebot_plugin_acp.core.message_origin import MessageOrigin, MessageSource
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.message_store import MessageStore
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore
+from nonebot_plugin_acp.mcp.tools.get_recent_messages import (
     GetRecentMessagesInput,
     get_recent_messages_impl,
 )

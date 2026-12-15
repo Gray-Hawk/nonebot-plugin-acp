@@ -25,13 +25,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests import _bootstrap  # noqa: E402,F401
 
-from nonebot_plugin_harness_acp.core.message_buffer import (  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import (  # noqa: E402
     BufferedMessage,
     MessageBuffer,
 )
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin, MessageSource  # noqa: E402
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore  # noqa: E402
-from nonebot_plugin_harness_acp.core import reply_resolution as reply_resolver  # noqa: E402
+from nonebot_plugin_acp.core.message_origin import MessageOrigin, MessageSource  # noqa: E402
+from nonebot_plugin_acp.core.storage.message_store import MessageStore  # noqa: E402
+from nonebot_plugin_acp.core import reply_resolution as reply_resolver  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -445,7 +445,7 @@ check("BufferedMessage.qq_message_id 默认 None", qid(mk("onebotv11", "1", "2",
 # 从入站重放对象中取平台回执号并传到 BufferedMessage。
 import ast  # noqa: E402
 
-_perception = Path(__file__).resolve().parent.parent / "nonebot_plugin_harness_acp" / "handlers" / "message_perception.py"
+_perception = Path(__file__).resolve().parent.parent / "nonebot_plugin_acp" / "handlers" / "message_perception.py"
 _tree = ast.parse(_perception.read_text(encoding="utf-8"))
 _reads_event_id = False
 _passes_qq = False
@@ -462,7 +462,7 @@ for rel in (
     "handlers/message_turns.py",
     "mcp/tools/push_message.py",
 ):
-    tree = ast.parse((Path(__file__).resolve().parent.parent / "nonebot_plugin_harness_acp" / rel).read_text(encoding="utf-8"))
+    tree = ast.parse((Path(__file__).resolve().parent.parent / "nonebot_plugin_acp" / rel).read_text(encoding="utf-8"))
     passes_owner = any(
         isinstance(node, ast.Call)
         and getattr(node.func, "id", "") == "BufferedMessage"

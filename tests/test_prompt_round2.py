@@ -22,9 +22,9 @@ sys.path.insert(0, str(ROOT))
 
 from tests import _bootstrap  # noqa: E402,F401
 
-from nonebot_plugin_harness_acp.config import plugin_config  # noqa: E402
-from nonebot_plugin_harness_acp.core import prompt_builder  # noqa: E402
-from nonebot_plugin_harness_acp.core.acp import prompt_blocks
+from nonebot_plugin_acp.config import plugin_config  # noqa: E402
+from nonebot_plugin_acp.core import prompt_builder  # noqa: E402
+from nonebot_plugin_acp.core.acp import prompt_blocks
 
 RETIRED = ("topic_hint", "should_reply", "reply_text")
 # `background_task` 只认退役字段本身（后面不能跟 s），工具名 get_background_tasks 不算。
@@ -119,7 +119,7 @@ class PlainTextPromptResidueTests(unittest.TestCase):
 
 class SkillDocPlainTextTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.text = (ROOT / "nonebot_plugin_harness_acp" / "skill" / "SKILL.md").read_text(encoding="utf-8")
+        self.text = (ROOT / "nonebot_plugin_acp" / "skill" / "SKILL.md").read_text(encoding="utf-8")
 
     def test_no_retired_contract_language(self) -> None:
         for phrase in ("two-line", "submit_decision", "topic_hint"):

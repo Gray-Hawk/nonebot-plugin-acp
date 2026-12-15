@@ -11,10 +11,10 @@ from nonebot.exception import SkippedException
 from nonebot.matcher import Matcher
 from nonebot_plugin_alconna import Image, UniMessage
 
-from nonebot_plugin_harness_acp.core import chat_config
-from nonebot_plugin_harness_acp.core.active_session import ActiveSessionManager
-from nonebot_plugin_harness_acp.core.chat_config import parse_chat_config
-from nonebot_plugin_harness_acp.handlers import message
+from nonebot_plugin_acp.core import chat_config
+from nonebot_plugin_acp.core.active_session import ActiveSessionManager
+from nonebot_plugin_acp.core.chat_config import parse_chat_config
+from nonebot_plugin_acp.handlers import message
 
 
 class DebounceEntryTests(unittest.IsolatedAsyncioTestCase):

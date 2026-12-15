@@ -5,9 +5,9 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 from tests.test_acp_v2_wire import answer, handshake, peer, update
-from nonebot_plugin_harness_acp.core import approvals
-from nonebot_plugin_harness_acp.core.acp import ACPDisconnected, ACPError
-from nonebot_plugin_harness_acp.core.acp.candidate import Candidate, _Turn
+from nonebot_plugin_acp.core import approvals
+from nonebot_plugin_acp.core.acp import ACPDisconnected, ACPError
+from nonebot_plugin_acp.core.acp.candidate import Candidate, _Turn
 
 OPTIONS = [
     {'kind': 'allow_once', 'optionId': 'yes', 'name': 'Allow once'},

@@ -1,6 +1,6 @@
 """Synthetic credentials for tests that inject a standard tool result directly."""
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.core.session import SessionManager
 
 
 def attached_scope(adapter='onebotv11', group='7', user='42'):

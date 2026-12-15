@@ -17,7 +17,7 @@ from typing import Any
 from tests import _bootstrap  # noqa: F401
 
 from nonebot import logger
-from nonebot_plugin_harness_acp.memory import (
+from nonebot_plugin_acp.memory import (
     FactDraft,
     FactKind,
     FactSource,

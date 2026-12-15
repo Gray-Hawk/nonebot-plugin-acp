@@ -11,11 +11,11 @@ sys.path.insert(0, str(ROOT))
 
 from tests import _bootstrap  # noqa: E402,F401
 
-from nonebot_plugin_harness_acp.core import prompt_builder as pb  # noqa: E402
+from nonebot_plugin_acp.core import prompt_builder as pb  # noqa: E402
 from scripts import _prompt_probe as prompt_probe
-from nonebot_plugin_harness_acp.core import user_lists  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_origin import (  # noqa: E402
+from nonebot_plugin_acp.core import user_lists  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage  # noqa: E402
+from nonebot_plugin_acp.core.message_origin import (  # noqa: E402
     MessageOrigin,
     MessageSource,
 )

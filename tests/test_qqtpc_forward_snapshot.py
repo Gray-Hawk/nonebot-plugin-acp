@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from tests import test_milky_file_transfer as transfer
 from tests.test_qqtpc_inbound_media import FORWARD_ID, VIDEO_URL, _seg
-from nonebot_plugin_harness_acp.handlers import message_media, message_perception
+from nonebot_plugin_acp.handlers import message_media, message_perception
 
 
 class SnapshotControls(IsolatedAsyncioTestCase):

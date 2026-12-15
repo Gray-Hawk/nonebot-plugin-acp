@@ -19,11 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.qq_history import (  # noqa: E402
+from nonebot_plugin_acp.memory.qq_history import (  # noqa: E402
     QqHistoryReader,
     QqHistorySource,
 )
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 try:
     import qdrant_edge  # noqa: F401
@@ -160,7 +160,7 @@ class SentinelExtractor:
 @unittest.skipUnless(_HAS_EDGE, "qdrant-edge-py 未安装：请在工作树 .venv-memory 下运行本文件")
 class RealIndexBackfillTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        from nonebot_plugin_harness_acp.memory.service import MemoryService, MemoryServiceConfig
+        from nonebot_plugin_acp.memory.service import MemoryService, MemoryServiceConfig
 
         self._tmp = TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -179,7 +179,7 @@ class RealIndexBackfillTests(unittest.IsolatedAsyncioTestCase):
             extractor=SentinelExtractor(),
         )
         self.reader = QqHistoryReader(self.ledger)
-        from nonebot_plugin_harness_acp.memory.acp_sources import source_catalog
+        from nonebot_plugin_acp.memory.acp_sources import source_catalog
 
         await self.service.start(
             source_resolver=lambda refs, scope: source_catalog(self.reader, refs, scope)

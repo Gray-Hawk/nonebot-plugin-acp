@@ -14,20 +14,20 @@ from unittest.mock import AsyncMock, patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.core import fault_breaker as fb
-from nonebot_plugin_harness_acp.core.acp import host as host_module
-from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio import (
+from nonebot_plugin_acp.core import fault_breaker as fb
+from nonebot_plugin_acp.core.acp import host as host_module
+from nonebot_plugin_acp.core.acp.adapters.agy_stdio import (
     AgySession,
     AgyStdioClient,
     AgyTurn,
 )
-from nonebot_plugin_harness_acp.core.acp.rpc import ACPRequestError
-from nonebot_plugin_harness_acp.core.chat_result import ChatResult
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.core.misc_config import MiscConfig
-from nonebot_plugin_harness_acp.core.user_lists import UserLists
-from nonebot_plugin_harness_acp.handlers import commands as commands_module
-from nonebot_plugin_harness_acp.handlers import message_turns as turns_module
+from nonebot_plugin_acp.core.acp.rpc import ACPRequestError
+from nonebot_plugin_acp.core.chat_result import ChatResult
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core.misc_config import MiscConfig
+from nonebot_plugin_acp.core.user_lists import UserLists
+from nonebot_plugin_acp.handlers import commands as commands_module
+from nonebot_plugin_acp.handlers import message_turns as turns_module
 
 
 _FAKE_PEER_SCRIPT = r"""#!{python}
@@ -416,7 +416,7 @@ class TestFaultBreakerAndMasterAlerts(unittest.IsolatedAsyncioTestCase):
         )
 
         with (
-            patch("nonebot_plugin_harness_acp.utils.load_user_lists", return_value=lists),
+            patch("nonebot_plugin_acp.utils.load_user_lists", return_value=lists),
             patch.object(turns_module, "_current_delivery_generation", return_value=7),
             patch.object(turns_module, "send_text_with_media", side_effect=fake_send_text),
         ):
@@ -502,7 +502,7 @@ class TestFaultBreakerAndMasterAlerts(unittest.IsolatedAsyncioTestCase):
 
         # 非主人私聊成功不解除熔断；显式主人私聊成功自动解除并发送提醒
         with (
-            patch("nonebot_plugin_harness_acp.utils.load_user_lists", return_value=lists),
+            patch("nonebot_plugin_acp.utils.load_user_lists", return_value=lists),
             patch.object(turns_module, "_current_delivery_generation", return_value=5),
             patch.object(turns_module, "send_text_with_media", side_effect=fake_send_text),
         ):
@@ -606,12 +606,12 @@ class TestAgyMultiStepTextBreak(unittest.TestCase):
     """回归：AGY 同轮多步（工具／后台唤醒思考／steer）之间补边界换行，防止粘坏行首 §。"""
 
     def _make_client_with_turn(self):
-        from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio.client import (
+        from nonebot_plugin_acp.core.acp.adapters.agy_stdio.client import (
             AgySession,
             AgyStdioClient,
             AgyTurn,
         )
-        from nonebot_plugin_harness_acp.core.reply_sections import SectionStreamSplitter
+        from nonebot_plugin_acp.core.reply_sections import SectionStreamSplitter
 
         emitted: list[str] = []
         splitter = SectionStreamSplitter(lambda u: emitted.append(u["body"]))
@@ -639,7 +639,7 @@ class TestAgyMultiStepTextBreak(unittest.TestCase):
         })
 
     def test_step_switch_inserts_newline_so_next_envelope_is_not_swallowed(self) -> None:
-        from nonebot_plugin_harness_acp.core.reply_sections import split_text_units
+        from nonebot_plugin_acp.core.reply_sections import split_text_units
 
         client, sid, turn, splitter, emitted = self._make_client_with_turn()
         # Step 1：先发一条合法受理信封，再跟一句无尾换行的游离过渡话
@@ -656,7 +656,7 @@ class TestAgyMultiStepTextBreak(unittest.TestCase):
         self.assertEqual(split_text_units("".join(turn.text)), ["已受理", "最终验收报告"])
 
     def test_consecutive_envelopes_without_trailing_newline_across_tool_do_not_glue(self) -> None:
-        from nonebot_plugin_harness_acp.core.reply_sections import split_text_units
+        from nonebot_plugin_acp.core.reply_sections import split_text_units
 
         client, sid, turn, splitter, emitted = self._make_client_with_turn()
         self._emit(client, sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "§\n第一条\n§"}})

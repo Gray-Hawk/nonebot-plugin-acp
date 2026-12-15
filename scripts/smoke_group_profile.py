@@ -16,11 +16,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests import _bootstrap  # noqa: E402,F401
 
-from nonebot_plugin_harness_acp import config as cfg  # noqa: E402
-from nonebot_plugin_harness_acp.core import group_profile as gp  # noqa: E402
-from nonebot_plugin_harness_acp.core import prompt_builder as pb  # noqa: E402
-from nonebot_plugin_harness_acp.core.acp import prompt_blocks
-from nonebot_plugin_harness_acp.core import misc_config  # noqa: E402
+from nonebot_plugin_acp import config as cfg  # noqa: E402
+from nonebot_plugin_acp.core import group_profile as gp  # noqa: E402
+from nonebot_plugin_acp.core import prompt_builder as pb  # noqa: E402
+from nonebot_plugin_acp.core.acp import prompt_blocks
+from nonebot_plugin_acp.core import misc_config  # noqa: E402
 
 FAILS = []
 
@@ -51,7 +51,7 @@ misc_config._store.commit(misc_config.MiscConfig(group_profile_enabled=False))
 check("记忆开关关闭返回 None", gp.build_group_profile_block("onebotv11", "2000000001") is None)
 misc_config._store.commit(misc_config.MiscConfig(group_profile_enabled=True))
 p = cfg.resolve_custom_dir()
-check("空配置回落 localstore 数据目录", p is not None and "nonebot_plugin_harness_acp" in str(p), str(p))
+check("空配置回落 localstore 数据目录", p is not None and "nonebot_plugin_acp" in str(p), str(p))
 base_reactive = "\n\n".join(block["text"] for block in prompt_blocks.reactive())
 check("reactive 无块时输出不变", "\n\n".join(block["text"] for block in prompt_blocks.reactive(profile_block=None)) == base_reactive)
 base_passive = "\n\n".join(block["text"] for block in prompt_blocks.passive(adapter="onebotv11", is_private=False, user_id="1", group_id="2000000001"))

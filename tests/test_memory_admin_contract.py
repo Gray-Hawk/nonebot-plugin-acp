@@ -23,10 +23,10 @@ try:
 except Exception:  # noqa: BLE001
     _HAS_HTTP = False
 
-from nonebot_plugin_harness_acp.memory.admin import AdminServer  # noqa: E402
-from nonebot_plugin_harness_acp.memory.models import FactDraft, FactKind, FactSource  # noqa: E402
-from nonebot_plugin_harness_acp.memory.service import MemoryService, MemoryServiceConfig  # noqa: E402
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.admin import AdminServer  # noqa: E402
+from nonebot_plugin_acp.memory.models import FactDraft, FactKind, FactSource  # noqa: E402
+from nonebot_plugin_acp.memory.service import MemoryService, MemoryServiceConfig  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 SCOPE = "qqtpc:group:1001"
 

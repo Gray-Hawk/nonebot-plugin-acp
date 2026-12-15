@@ -4,8 +4,8 @@ import inspect
 import unittest
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.config_templates import CHAT_CONFIG_TEMPLATE, load_yaml
-from nonebot_plugin_harness_acp.handlers.message import _debounce_arrive, _debounce_states
+from nonebot_plugin_acp.core.config_templates import CHAT_CONFIG_TEMPLATE, load_yaml
+from nonebot_plugin_acp.handlers.message import _debounce_arrive, _debounce_states
 
 
 class GroupDebounceTests(unittest.TestCase):

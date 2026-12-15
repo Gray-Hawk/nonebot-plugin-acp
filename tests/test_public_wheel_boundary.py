@@ -20,7 +20,7 @@ REQUIRED = {
 NOISE = ('.env', 'runtime.log', 'state.db', 'state.db-wal', 'state.sqlite-shm',
          'state.db-journal', '.git/config', 'worktree/.git', '.cache/model.bin',
          'outputs/frame.jsonl', 'EVIDENCE/report.md', '__pycache__/fake.pyc',
-         'tests/test_sentinel.py', 'scripts/helper.py', 'gateway_plugins/runtime.py',
+         'tests/test_sentinel.py', 'scripts/helper.py', 'harness_plugins/runtime.py',
          'turn_tests/test_sentinel.py', 'verify.py', 'unreviewed.py',
          'core/acp/adapters/unreviewed/__init__.py', 'core/acp/push_projection.py')
 

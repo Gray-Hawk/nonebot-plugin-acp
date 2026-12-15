@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-from nonebot_plugin_harness_acp.memory.embedding import EmbeddingError, EmbeddingWorker, model_fingerprint
+from nonebot_plugin_acp.memory.embedding import EmbeddingError, EmbeddingWorker, model_fingerprint
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -98,7 +98,7 @@ class EmbeddingTests(unittest.TestCase):
         """
         script = (
             "import sys\n"
-            "from nonebot_plugin_harness_acp.memory.embedding import FastEmbedBackend\n"
+            "from nonebot_plugin_acp.memory.embedding import FastEmbedBackend\n"
             "backend = FastEmbedBackend(model_name='fake/never-loaded')\n"
             "assert backend.loaded is False, 'construction must not load a model'\n"
             "assert 'fastembed' not in sys.modules, 'construction must not import fastembed'\n"

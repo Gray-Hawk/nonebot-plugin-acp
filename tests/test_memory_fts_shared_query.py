@@ -16,7 +16,7 @@ from typing import Any
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.memory import (
+from nonebot_plugin_acp.memory import (
     FactDraft,
     FactKind,
     FactSource,
@@ -24,7 +24,7 @@ from nonebot_plugin_harness_acp.memory import (
     MemoryStore,
 )
 from scripts.memory_evaluation import SqliteFtsStrategy
-from nonebot_plugin_harness_acp.memory.query import (
+from nonebot_plugin_acp.memory.query import (
     FTS_MAX_TERMS,
     fts_match_expression,
     fts_terms,

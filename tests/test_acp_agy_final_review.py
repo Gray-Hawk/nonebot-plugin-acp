@@ -29,19 +29,19 @@ from tests.test_acp_agy_adapter import (  # noqa: F401  (bootstrap helpers)
     AgyAdapterCase, MCP, MCP_TOOLS, PEER, _Credential, client_frames, read_frames, wait_trace,
 )
 
-from nonebot_plugin_harness_acp.config import Config
-from nonebot_plugin_harness_acp.core import control_intent
-from nonebot_plugin_harness_acp.core.acp import candidate as candidate_module
-from nonebot_plugin_harness_acp.core.acp import host as host_module
-from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio import client as client_module
-from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio import AgyStdioClient
-from nonebot_plugin_harness_acp.core.acp.candidate import (
+from nonebot_plugin_acp.config import Config
+from nonebot_plugin_acp.core import control_intent
+from nonebot_plugin_acp.core.acp import candidate as candidate_module
+from nonebot_plugin_acp.core.acp import host as host_module
+from nonebot_plugin_acp.core.acp.adapters.agy_stdio import client as client_module
+from nonebot_plugin_acp.core.acp.adapters.agy_stdio import AgyStdioClient
+from nonebot_plugin_acp.core.acp.candidate import (
     Candidate, CandidateInterrupted, CandidateRefusal,
 )
-from nonebot_plugin_harness_acp.core.acp.rpc import ACPError, ACPRequestError
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore
+from nonebot_plugin_acp.core.acp.rpc import ACPError, ACPRequestError
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore
 
 ROUTE = ('milky', True, '1', None)
 
@@ -77,7 +77,7 @@ class _HostHarness(AgyAdapterCase):
         return manager
 
     def host(self, scenario=None, **options):
-        from nonebot_plugin_harness_acp.core.acp.host import ProductionHost
+        from nonebot_plugin_acp.core.acp.host import ProductionHost
         config = self.configure(scenario, **options)
         host = ProductionHost(config)
         self.addAsyncCleanup(host.close)

@@ -15,24 +15,24 @@ from tests import _bootstrap  # noqa: F401
 from tests.test_acp_production_host import native_deliveries
 from tests.test_acp_permission_retirement import request_permission
 from tests.test_acp_v2_wire import answer, handshake, peer, update
-from nonebot_plugin_harness_acp import config, mcp
-from nonebot_plugin_harness_acp.core import approvals, task_notes
-from nonebot_plugin_harness_acp.core.fault_breaker import group_fault_breaker
-from nonebot_plugin_harness_acp.core.bg_tasks import _bg_tasks
-from nonebot_plugin_harness_acp.core import acp_client as client
-from nonebot_plugin_harness_acp.core.chat_config import ChatConfig
-from nonebot_plugin_harness_acp.core.active_session import ActiveSessionManager
-from nonebot_plugin_harness_acp.core.feedback_rules import FeedbackRule
-from nonebot_plugin_harness_acp.core.inflight import InflightRegistry, make_inflight_key
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage, MessageBuffer
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin, MessageSource
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
-from nonebot_plugin_harness_acp.handlers import commands, message_feedback as feedback
-from nonebot_plugin_harness_acp.handlers import message_relay as relay, message_turns as turns
-from nonebot_plugin_harness_acp.mcp import server as mcp_server
-from nonebot_plugin_harness_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
+from nonebot_plugin_acp import config, mcp
+from nonebot_plugin_acp.core import approvals, task_notes
+from nonebot_plugin_acp.core.fault_breaker import group_fault_breaker
+from nonebot_plugin_acp.core.bg_tasks import _bg_tasks
+from nonebot_plugin_acp.core import acp_client as client
+from nonebot_plugin_acp.core.chat_config import ChatConfig
+from nonebot_plugin_acp.core.active_session import ActiveSessionManager
+from nonebot_plugin_acp.core.feedback_rules import FeedbackRule
+from nonebot_plugin_acp.core.inflight import InflightRegistry, make_inflight_key
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage, MessageBuffer
+from nonebot_plugin_acp.core.message_origin import MessageOrigin, MessageSource
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core.storage.message_store import MessageStore
+from nonebot_plugin_acp.handlers import commands, message_feedback as feedback
+from nonebot_plugin_acp.handlers import message_relay as relay, message_turns as turns
+from nonebot_plugin_acp.mcp import server as mcp_server
+from nonebot_plugin_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
 
 
 async def closed(ws):
@@ -105,11 +105,11 @@ class HostHandlerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_system_triggers_and_human_control_on_both_projection_lanes(self):
         from nonebot.adapters.onebot.v11 import GroupIncreaseNoticeEvent, PokeNotifyEvent
-        from nonebot_plugin_harness_acp.core.bot_registry import BotRegistry
-        from nonebot_plugin_harness_acp.handlers import notices
-        from nonebot_plugin_harness_acp.tasks import proactive_activation as patrol
+        from nonebot_plugin_acp.core.bot_registry import BotRegistry
+        from nonebot_plugin_acp.handlers import notices
+        from nonebot_plugin_acp.tasks import proactive_activation as patrol
 
-        key = 'io.nonebot.harness-acp/turnContext'
+        key = 'io.nonebot.acp/turnContext'
         cases = ((MessageSource.PATROL, '', '请自行判断是否值得发言'),
                  (MessageSource.NOTICE_POKE, '', '戳了你一下'),
                  (MessageSource.NOTICE_JOIN, '', '加入了群'),
@@ -275,7 +275,7 @@ class HostHandlerTests(unittest.IsolatedAsyncioTestCase):
                 self.stack.enter_context(patch.object(commands.alconna.UniMessage, 'send',
                     AsyncMock(return_value=SimpleNamespace(msg_ids=[]))))
             if control == 'clear':
-                from nonebot_plugin_harness_acp.core.session import SessionManager
+                from nonebot_plugin_acp.core.session import SessionManager
                 sessions = SessionManager()
                 sessions.bind_delivery_ledger(self.tracker)
                 self.stack.enter_context(patch.object(turns, 'session_manager', sessions))

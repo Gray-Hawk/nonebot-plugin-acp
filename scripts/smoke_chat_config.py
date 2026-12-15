@@ -31,17 +31,17 @@ os.environ["AGENT_ACP_URL"] = "ws://127.0.0.1:1/acp"
 
 nonebot.init()
 
-assert nonebot.load_plugin("nonebot_plugin_harness_acp") is not None
-import nonebot_plugin_harness_acp  # noqa: E402
+assert nonebot.load_plugin("nonebot_plugin_acp") is not None
+import nonebot_plugin_acp  # noqa: E402
 
-from nonebot_plugin_harness_acp.core import chat_config as cc  # noqa: E402
-from nonebot_plugin_harness_acp.core import user_lists as ul  # noqa: E402
-from nonebot_plugin_harness_acp.core.chat_config import (  # noqa: E402
+from nonebot_plugin_acp.core import chat_config as cc  # noqa: E402
+from nonebot_plugin_acp.core import user_lists as ul  # noqa: E402
+from nonebot_plugin_acp.core.chat_config import (  # noqa: E402
     ChatConfig,
     load_chat_config,
     parse_chat_config,
 )
-from nonebot_plugin_harness_acp.handlers import message as msg  # noqa: E402
+from nonebot_plugin_acp.handlers import message as msg  # noqa: E402
 
 FAILS = []
 SKIPS = []
@@ -58,7 +58,7 @@ def skip(name: str, detail: str = "") -> None:
     SKIPS.append(name)
 
 
-SRC = Path(nonebot_plugin_harness_acp.__file__).parent
+SRC = Path(nonebot_plugin_acp.__file__).parent
 
 
 def src_has_no(relpath: str, token: str) -> bool:
@@ -133,7 +133,7 @@ check("bot延迟: 签名只收 user_id(无 adapter_name)", list(_sig.parameters)
 try:
     from nonebot_plugin_apscheduler import scheduler as _sch
 
-    from nonebot_plugin_harness_acp.tasks.proactive_activation import register_proactive_activation
+    from nonebot_plugin_acp.tasks.proactive_activation import register_proactive_activation
 
 
     _before = len(_sch.get_jobs())

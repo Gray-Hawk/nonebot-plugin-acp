@@ -27,24 +27,24 @@ from tests import _bootstrap  # noqa: E402,F401
 
 import nonebot_plugin_alconna as alconna  # noqa: E402
 
-from nonebot_plugin_harness_acp import mcp  # noqa: E402
-from nonebot_plugin_harness_acp.core.file_config import FileConfig  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_buffer import (  # noqa: E402
+from nonebot_plugin_acp import mcp  # noqa: E402
+from nonebot_plugin_acp.core.file_config import FileConfig  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import (  # noqa: E402
     BufferedMessage,
     MessageBuffer,
 )
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin  # noqa: E402
-from nonebot_plugin_harness_acp.core.routing import CallerScope  # noqa: E402
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore  # noqa: E402
-from nonebot_plugin_harness_acp.handlers import message_media as media  # noqa: E402
-from nonebot_plugin_harness_acp.handlers import message_perception as perception  # noqa: E402
-from nonebot_plugin_harness_acp.handlers.message_media import (  # noqa: E402
+from nonebot_plugin_acp.core.message_origin import MessageOrigin  # noqa: E402
+from nonebot_plugin_acp.core.routing import CallerScope  # noqa: E402
+from nonebot_plugin_acp.core.storage.message_store import MessageStore  # noqa: E402
+from nonebot_plugin_acp.handlers import message_media as media  # noqa: E402
+from nonebot_plugin_acp.handlers import message_perception as perception  # noqa: E402
+from nonebot_plugin_acp.handlers.message_media import (  # noqa: E402
     _collect_file_placeholders,
     _collect_nontext_placeholders,
     _extract_file_entries,
     _extract_forward_full,
 )
-from nonebot_plugin_harness_acp.mcp.tools.get_message_files import (  # noqa: E402
+from nonebot_plugin_acp.mcp.tools.get_message_files import (  # noqa: E402
     FileRef,
     GetMessageFilesInput,
     get_message_files_impl,

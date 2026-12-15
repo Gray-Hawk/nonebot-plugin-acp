@@ -4,9 +4,9 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests import _bootstrap  # noqa: E402,F401
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin, MessageSource  # noqa: E402
-from nonebot_plugin_harness_acp.core.prompt_builder import build_reactive_user_content  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage  # noqa: E402
+from nonebot_plugin_acp.core.message_origin import MessageOrigin, MessageSource  # noqa: E402
+from nonebot_plugin_acp.core.prompt_builder import build_reactive_user_content  # noqa: E402
 
 
 def main():

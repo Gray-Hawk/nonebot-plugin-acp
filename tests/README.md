@@ -22,7 +22,7 @@ RELEASE_BUILD_PYTHON=/path/to/build-venv/bin/python \
 /path/to/test-venv/bin/python -B -m unittest discover -s tests -t . -v
 ```
 
-测试目录与冒烟脚本中的号码、账号名、引用消息及凭据均为合成数据，切勿替换为真实 IM 样本。Schema 测试集仅校验选定的 Preview 协议帧，不构成 ACP TCK 认证。网关相关测试请见 [网关外挂测试](../gateway_plugins/README.md#隔离测试)。
+测试目录与冒烟脚本中的号码、账号名、引用消息及凭据均为合成数据，切勿替换为真实 IM 样本。Schema 测试集仅校验选定的 Preview 协议帧，不构成 ACP TCK 认证。网关相关测试请见 [网关外挂测试](../harness_plugins/README.md#隔离测试)。
 
 在同一隔离环境运行 `python -B -m unittest -v tests.test_milky_file_transfer tests.test_video_file_ref` 可同时检查文件、视频与双协议重投，不需要连接真实 QQ 或 CDN。文件用例覆盖入库与 `m:id#fN` 呈递、同序号会话隔离、重投去重、通知先后次序、重开数据库后按原接收 bot 刷新 URL、权限拒绝及下载字节的 SHA-256。
 

@@ -29,8 +29,8 @@ from nonebot.adapters.onebot.v11 import Adapter as OneBotV11Adapter
 from nonebot.adapters.onebot.v11 import Bot as OneBotV11Bot
 from nonebot.adapters.onebot.v11.exception import ActionFailed, NetworkError
 
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.mcp.tools import poke_user as pu
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.mcp.tools import poke_user as pu
 
 ADAPTER = "onebotv11"
 GROUP = "54321"
@@ -78,7 +78,7 @@ def _run(inp: pu.PokeUserInput, *, bot, alive: bool = True,
     caller = CallerScope.dev() if scope == "default" else scope
     patches = [patch.object(pu, "get_bot", new=lambda _sid: bot)]
     if private_route is not None:
-        from nonebot_plugin_harness_acp.handlers import message_relay
+        from nonebot_plugin_acp.handlers import message_relay
 
         patches.append(
             patch.object(message_relay, "_resolve_wake_route", new=lambda *a, **k: private_route)
@@ -165,7 +165,7 @@ class PrivatePokeTests(unittest.TestCase):
 
     def test_private_poke_uses_user_id_only(self) -> None:
         bot = _Bot()
-        with patch("nonebot_plugin_harness_acp.core.user_lists.private_allowed",
+        with patch("nonebot_plugin_acp.core.user_lists.private_allowed",
                    return_value=True):
             result = _run(
                 pu.PokeUserInput(adapter=ADAPTER, user_id="10001"), bot=bot,
@@ -176,7 +176,7 @@ class PrivatePokeTests(unittest.TestCase):
 
     def test_private_target_outside_allowlist_is_rejected(self) -> None:
         bot = _Bot()
-        with patch("nonebot_plugin_harness_acp.core.user_lists.private_allowed",
+        with patch("nonebot_plugin_acp.core.user_lists.private_allowed",
                    return_value=False):
             result = _run(
                 pu.PokeUserInput(adapter=ADAPTER, user_id="10001"), bot=bot,
@@ -188,7 +188,7 @@ class PrivatePokeTests(unittest.TestCase):
 
     def test_private_route_failure_is_reported(self) -> None:
         bot = _Bot()
-        with patch("nonebot_plugin_harness_acp.core.user_lists.private_allowed",
+        with patch("nonebot_plugin_acp.core.user_lists.private_allowed",
                    return_value=True):
             result = _run(
                 pu.PokeUserInput(adapter=ADAPTER, user_id="10001"), bot=bot,

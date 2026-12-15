@@ -5,12 +5,12 @@ import unittest
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp.core.inflight import (
+from nonebot_plugin_acp.core.inflight import (
     InflightRegistry,
     make_inflight_key,
 )
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
 
 ADAPTER = "onebotv11"
 GROUP_ID = "g1"

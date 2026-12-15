@@ -23,15 +23,15 @@ from tests import _bootstrap  # noqa: F401
 
 import nonebot_plugin_alconna as alconna  # noqa: E402
 
-from nonebot_plugin_harness_acp.core.message_buffer import (  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import (  # noqa: E402
     BufferedMessage,
     MessageBuffer,
     iter_message_media,
     render_media_summary,
 )
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin  # noqa: E402
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore  # noqa: E402
-from nonebot_plugin_harness_acp.handlers import message_media as media  # noqa: E402
+from nonebot_plugin_acp.core.message_origin import MessageOrigin  # noqa: E402
+from nonebot_plugin_acp.core.storage.message_store import MessageStore  # noqa: E402
+from nonebot_plugin_acp.handlers import message_media as media  # noqa: E402
 
 STICKER_URL = "https://example.invalid/quote-sticker.png"
 IMAGE_URL = "https://example.invalid/quote-image.png"

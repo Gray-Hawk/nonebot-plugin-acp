@@ -22,15 +22,15 @@ from tests import test_acp_terminal_delivery as e2
 
 
 from tests._acp_scopes import attached_scope
-from nonebot_plugin_harness_acp.core.reply_sections import decisions_from_text
-from nonebot_plugin_harness_acp.core.active_session import ActiveSessionManager
-from nonebot_plugin_harness_acp.core.acp_client import ChatResult
-from nonebot_plugin_harness_acp.core.inflight import InflightRegistry, PendingRoute, make_inflight_key
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.handlers import message_relay as relay
-from nonebot_plugin_harness_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
+from nonebot_plugin_acp.core.reply_sections import decisions_from_text
+from nonebot_plugin_acp.core.active_session import ActiveSessionManager
+from nonebot_plugin_acp.core.acp_client import ChatResult
+from nonebot_plugin_acp.core.inflight import InflightRegistry, PendingRoute, make_inflight_key
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.handlers import message_relay as relay
+from nonebot_plugin_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
 
 KEY = make_inflight_key("onebotv11", False, "u1", "g1")
 

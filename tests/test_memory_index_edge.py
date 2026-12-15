@@ -27,7 +27,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from nonebot_plugin_harness_acp.memory.index import FactIndex, FactIndexError, IndexFingerprintMismatch, IndexStateError
+from nonebot_plugin_acp.memory.index import FactIndex, FactIndexError, IndexFingerprintMismatch, IndexStateError
 
 try:  # 真实 Edge 是可选依赖：宿主 venv 没有它时跳过，不污染主套件
     import qdrant_edge  # noqa: F401
@@ -533,7 +533,7 @@ class EdgeKernelTests(unittest.TestCase):
             self.index.upsert(fact("bad", valid_from=object()), [1.0, 0.0, 0.0])
 
     def test_missing_edge_dependency_is_reported_clearly(self):
-        from nonebot_plugin_harness_acp.memory import index as index_module
+        from nonebot_plugin_acp.memory import index as index_module
 
         with mock.patch.object(index_module, "_EDGE_MODULE", None), mock.patch.dict(
             sys.modules, {"qdrant_edge": None}

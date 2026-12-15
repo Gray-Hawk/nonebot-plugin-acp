@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import test_acp_host_handlers as fixture
-from nonebot_plugin_harness_acp.core.chat_config import parse_chat_config
+from nonebot_plugin_acp.core.chat_config import parse_chat_config
 
 
 class SegmentTests(unittest.IsolatedAsyncioTestCase):
@@ -68,7 +68,7 @@ class SegmentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_native_command_uses_same_pacer(self):
         turns = fixture.turns
-        from nonebot_plugin_harness_acp.core.session import SessionManager
+        from nonebot_plugin_acp.core.session import SessionManager
 
         route = ('onebotv11', True, '42', None)
         manager = SessionManager()

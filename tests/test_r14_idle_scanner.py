@@ -7,11 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.chat_config import idle_actions_enabled, parse_chat_config
-from nonebot_plugin_harness_acp.core.inflight import InflightRegistry, make_inflight_key
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore
-from nonebot_plugin_harness_acp.tasks import idle_actions as idle
+from nonebot_plugin_acp.core.chat_config import idle_actions_enabled, parse_chat_config
+from nonebot_plugin_acp.core.inflight import InflightRegistry, make_inflight_key
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore
+from nonebot_plugin_acp.tasks import idle_actions as idle
 
 GROUP = ('qq', False, '', '7')
 PRIVATE = ('qq', True, '42', None)

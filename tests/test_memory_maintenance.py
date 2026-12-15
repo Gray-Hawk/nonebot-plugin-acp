@@ -43,17 +43,17 @@ _NEED_REAL = unittest.skipUnless(
     "真实模型未启用：需要 MEMORY_REAL_EMBEDDING=1 且 MEMORY_MODEL_CACHE=<已缓存模型目录>",
 )
 
-from nonebot_plugin_harness_acp.memory import cli as memory_cli  # noqa: E402
-from nonebot_plugin_harness_acp.memory import maintenance as mt  # noqa: E402
-from nonebot_plugin_harness_acp.memory.embedding import EmbeddingError, model_fingerprint  # noqa: E402
-from nonebot_plugin_harness_acp.memory.index import FactIndex, IndexStateError  # noqa: E402
-from nonebot_plugin_harness_acp.memory.models import FactDraft, FactKind, FactSource, FactStatus  # noqa: E402
-from nonebot_plugin_harness_acp.memory.service import (  # noqa: E402
+from nonebot_plugin_acp.memory import cli as memory_cli  # noqa: E402
+from nonebot_plugin_acp.memory import maintenance as mt  # noqa: E402
+from nonebot_plugin_acp.memory.embedding import EmbeddingError, model_fingerprint  # noqa: E402
+from nonebot_plugin_acp.memory.index import FactIndex, IndexStateError  # noqa: E402
+from nonebot_plugin_acp.memory.models import FactDraft, FactKind, FactSource, FactStatus  # noqa: E402
+from nonebot_plugin_acp.memory.service import (  # noqa: E402
     MemoryService,
     MemoryServiceConfig,
     MemoryServiceError,
 )
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 try:  # 真实 Edge 是可选依赖：宿主 venv 没有它时跳过，不污染主套件
     import qdrant_edge  # noqa: F401
@@ -1189,7 +1189,7 @@ class RealEmbeddingMaintenanceTests(MaintenanceCase):
         import asyncio
         from importlib import import_module
 
-        embedding_module = import_module("nonebot_plugin_harness_acp.memory.embedding")
+        embedding_module = import_module("nonebot_plugin_acp.memory.embedding")
         cache = _REAL_CACHE_PATH
         assert cache is not None
         saved = {key: os.environ.get(key) for key in ("HF_HUB_OFFLINE", "HF_HOME")}
@@ -1257,7 +1257,7 @@ class AdminRouteTests(unittest.TestCase):
         except Exception as exc:  # noqa: BLE001 - 与既有 admin 套件同一环境限制
             self.skipTest(f"管理面依赖不可用：{type(exc).__name__}")
         spec = importlib.util.spec_from_file_location(
-            "agent_admin_maintenance", ROOT / "nonebot_plugin_harness_acp" / "memory" / "admin.py"
+            "agent_admin_maintenance", ROOT / "nonebot_plugin_acp" / "memory" / "admin.py"
         )
         if spec is None or spec.loader is None:  # pragma: no cover - 环境异常
             self.skipTest("无法加载 memory/admin.py")

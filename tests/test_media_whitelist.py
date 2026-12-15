@@ -6,8 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp import config
-from nonebot_plugin_harness_acp.core import media_whitelist
+from nonebot_plugin_acp import config
+from nonebot_plugin_acp.core import media_whitelist
 
 
 class MediaWhitelistTests(unittest.TestCase):

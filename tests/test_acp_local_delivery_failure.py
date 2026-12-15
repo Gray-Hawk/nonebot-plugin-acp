@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, patch
 
 from tests import test_acp_host_handlers as host
 from tests.test_attempt_token_stale_write import land_run
-from nonebot_plugin_harness_acp.core import outbound
-from nonebot_plugin_harness_acp.core.session import SessionManager
+from nonebot_plugin_acp.core import outbound
+from nonebot_plugin_acp.core.session import SessionManager
 
 
 class LocalDeliveryFailureTests(unittest.IsolatedAsyncioTestCase):

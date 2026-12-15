@@ -11,9 +11,9 @@ from dotenv import dotenv_values
 import yaml
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.config import Config
-from nonebot_plugin_harness_acp.core import config_templates, feedback_rules, rate_bucket, user_lists
-from nonebot_plugin_harness_acp.core.config_templates import render_env_output
+from nonebot_plugin_acp.config import Config
+from nonebot_plugin_acp.core import config_templates, feedback_rules, rate_bucket, user_lists
+from nonebot_plugin_acp.core.config_templates import render_env_output
 
 ROOT = Path(__file__).resolve().parents[1]
 

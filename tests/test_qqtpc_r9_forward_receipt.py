@@ -5,12 +5,12 @@ from unittest.mock import AsyncMock, patch
 from tests import test_milky_file_transfer as transfer
 from tests import test_qqtpc_inbound_media as native
 
-from nonebot_plugin_harness_acp.core import prompt_builder
+from nonebot_plugin_acp.core import prompt_builder
 from scripts import _prompt_probe as prompt_probe
-from nonebot_plugin_harness_acp.core.chat_config import parse_chat_config
-from nonebot_plugin_harness_acp.core.file_config import FileConfig
-from nonebot_plugin_harness_acp.core.message_buffer import iter_message_media
-from nonebot_plugin_harness_acp.handlers import message, message_media as media
+from nonebot_plugin_acp.core.chat_config import parse_chat_config
+from nonebot_plugin_acp.core.file_config import FileConfig
+from nonebot_plugin_acp.core.message_buffer import iter_message_media
+from nonebot_plugin_acp.handlers import message, message_media as media
 
 seg = native._seg
 GROUP = 1000000121
@@ -60,9 +60,9 @@ class ForwardReceipt(IsolatedAsyncioTestCase):
         self.api.side_effect = None
         quote = media._RepliedMedia(text='Quoted', image_urls=[QUOTE_IMAGE], sticker_urls=[QUOTE_STICKER])
         with (patch.object(media, 'load_file_config', return_value=FileConfig(max_files_per_message=2)),
-              patch('nonebot_plugin_harness_acp.handlers.message_perception._extract_replied_media', return_value=quote),
-              patch('nonebot_plugin_harness_acp.handlers.message_perception._extract_image_urls', return_value=[DIRECT_IMAGE]),
-              patch('nonebot_plugin_harness_acp.handlers.message_perception._extract_sticker_urls', return_value=[DIRECT_STICKER])):
+              patch('nonebot_plugin_acp.handlers.message_perception._extract_replied_media', return_value=quote),
+              patch('nonebot_plugin_acp.handlers.message_perception._extract_image_urls', return_value=[DIRECT_IMAGE]),
+              patch('nonebot_plugin_acp.handlers.message_perception._extract_sticker_urls', return_value=[DIRECT_STICKER])):
             await self.ingest(event, trigger=False)
         media._forward_full_cache.clear()
         self.api.side_effect = AssertionError('a committed forward must not be read again')

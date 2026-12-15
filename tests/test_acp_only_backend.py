@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, patch
 from pydantic import ValidationError
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp import config
-from nonebot_plugin_harness_acp.core import acp_client as client
+from nonebot_plugin_acp import config
+from nonebot_plugin_acp.core import acp_client as client
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,7 +49,7 @@ class ACPOnlyBackendTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('AGENT_ACP_BACKEND', result.parse_failed_reason)
 
     def test_startup_no_longer_registers_a_background_chat_job(self):
-        startup = ast.parse((ROOT / "nonebot_plugin_harness_acp" / '__init__.py').read_text(encoding='utf-8'))
+        startup = ast.parse((ROOT / "nonebot_plugin_acp" / '__init__.py').read_text(encoding='utf-8'))
         calls = {node.func.id for node in ast.walk(startup)
                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
         self.assertNotIn('register_background_report', calls)
@@ -57,10 +57,10 @@ class ACPOnlyBackendTests(unittest.IsolatedAsyncioTestCase):
                          'register_proactive_activation'} <= calls)
 
     def test_package_does_not_ship_automatic_notification_guard(self):
-        self.assertFalse((ROOT / 'gateway_plugins/queued-lane-interim-thin/plugin.yaml').exists())
+        self.assertFalse((ROOT / 'harness_plugins/queued-lane-interim-thin/plugin.yaml').exists())
 
     def test_message_sources_retain_nb_events_but_not_retired_wake(self):
-        from nonebot_plugin_harness_acp.core.message_origin import MessageSource
+        from nonebot_plugin_acp.core.message_origin import MessageSource
 
         sources = {source.value for source in MessageSource}
         self.assertTrue({'notice.poke', 'notice.join', 'patrol', 'feedback.relay'} <= sources)

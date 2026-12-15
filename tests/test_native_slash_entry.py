@@ -5,10 +5,10 @@ from unittest.mock import patch
 
 from tests import test_acp_v2_wire as wire
 from tests import test_milky_file_transfer as qq
-from nonebot_plugin_harness_acp.config import Config
-from nonebot_plugin_harness_acp.core import acp_client as client_module
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.handlers import message_turns
+from nonebot_plugin_acp.config import Config
+from nonebot_plugin_acp.core import acp_client as client_module
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.handlers import message_turns
 
 COMMAND = '/native-probe   Keep  --flag\nsecond line'
 SID = 'bound-command-session'

@@ -12,7 +12,7 @@ from nonebot.adapters.onebot.v11.exception import ActionFailed
 from nonebot.drivers import HTTPClientMixin, Response, URL
 from nonebot.exception import MockApiException
 from nonebot_plugin_alconna import Target
-from nonebot_plugin_harness_acp.core.qqtpc_outbound import (
+from nonebot_plugin_acp.core.qqtpc_outbound import (
     sticker_receipt,
 )
 

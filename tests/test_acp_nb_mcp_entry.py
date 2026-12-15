@@ -5,11 +5,11 @@ import sys
 import tempfile
 
 from tests import test_acp_v2_wire as wire
-from nonebot_plugin_harness_acp.config import Config
-from nonebot_plugin_harness_acp.core.acp.host import ProductionHost
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.core.session import session_manager
-from nonebot_plugin_harness_acp.mcp.auth import resolve_mcp_scope
+from nonebot_plugin_acp.config import Config
+from nonebot_plugin_acp.core.acp.host import ProductionHost
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core.session import session_manager
+from nonebot_plugin_acp.mcp.auth import resolve_mcp_scope
 from tests.test_acp_v1_stdio import PEER
 
 

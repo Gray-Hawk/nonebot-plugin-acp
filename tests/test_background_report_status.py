@@ -8,10 +8,10 @@ from contextlib import closing
 from pathlib import Path
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.running_tasks import DelegationRunningSource, KanbanRunningSource
-from nonebot_plugin_harness_acp.mcp.tools.background_status import (
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.running_tasks import DelegationRunningSource, KanbanRunningSource
+from nonebot_plugin_acp.mcp.tools.background_status import (
     GetBackgroundTasksInput,
     get_background_tasks_impl,
 )

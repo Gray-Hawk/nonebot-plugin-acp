@@ -21,7 +21,7 @@ os.environ.setdefault("AGENT_PLUGIN_CUSTOM_DIR", str(_ROOT / "cfg"))
 
 from tests import _bootstrap  # noqa: F401,E402
 
-from nonebot_plugin_harness_acp.mcp import server  # noqa: E402
+from nonebot_plugin_acp.mcp import server  # noqa: E402
 
 
 def _build():

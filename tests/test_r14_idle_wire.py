@@ -3,10 +3,10 @@ import unittest
 from uuid import uuid4
 
 from tests.test_acp_v2_wire import answer, handshake, peer, update
-from nonebot_plugin_harness_acp.core.acp.candidate import Candidate
-from nonebot_plugin_harness_acp.core.acp.rpc import ACPError
+from nonebot_plugin_acp.core.acp.candidate import Candidate
+from nonebot_plugin_acp.core.acp.rpc import ACPError
 
-META = 'io.nonebot.harness-acp/turnContext'
+META = 'io.nonebot.acp/turnContext'
 
 
 class IdleWireTests(unittest.IsolatedAsyncioTestCase):

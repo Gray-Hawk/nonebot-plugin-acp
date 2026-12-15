@@ -38,8 +38,8 @@ sys.path.insert(0, str(ROOT))
 
 from tests import _bootstrap  # noqa: E402,F401  按真实包名导入本工作树
 
-from nonebot_plugin_harness_acp.core.session import SESSION_DOMAIN_TRANSPORTS  # noqa: E402
-from nonebot_plugin_harness_acp.core.storage.session_key_store import (  # noqa: E402
+from nonebot_plugin_acp.core.session import SESSION_DOMAIN_TRANSPORTS  # noqa: E402
+from nonebot_plugin_acp.core.storage.session_key_store import (  # noqa: E402
     SessionDomainMigrationConflict,
     SessionKeyStore,
 )

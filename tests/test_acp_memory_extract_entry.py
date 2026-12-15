@@ -10,11 +10,11 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 from tests.test_acp_v2_wire import answer, handshake, peer, receive, update
-from nonebot_plugin_harness_acp import config
-from nonebot_plugin_harness_acp.config import Config
-from nonebot_plugin_harness_acp.memory.extract import build_extract_runner, ExtractTimeout, ExtractUnavailable
-from nonebot_plugin_harness_acp.memory.service import MemoryService, MemoryServiceConfig
-from nonebot_plugin_harness_acp.memory.ingest import SummaryPage, SummaryPageItem
+from nonebot_plugin_acp import config
+from nonebot_plugin_acp.config import Config
+from nonebot_plugin_acp.memory.extract import build_extract_runner, ExtractTimeout, ExtractUnavailable
+from nonebot_plugin_acp.memory.service import MemoryService, MemoryServiceConfig
+from nonebot_plugin_acp.memory.ingest import SummaryPage, SummaryPageItem
 from tests.test_memory_extract_runner import _Embedding, _Index
 
 SCOPE = 'qqtpc:group:7'
@@ -31,7 +31,7 @@ class SummarySource:
 class MemoryExtractEntryTests(unittest.IsolatedAsyncioTestCase):
     async def test_v1_preflight_skips_before_new_but_chat_still_works(self):
         from tests.test_acp_v1_stdio import PEER
-        from nonebot_plugin_harness_acp.core.acp.internal_task import standard_candidate
+        from nonebot_plugin_acp.core.acp.internal_task import standard_candidate
 
         for scenario, model, reason in (('minimal', '', 'extract_close_unsupported'),
                                         ('normal', 'fixture-model', 'extract_model_selection_unsupported')):
@@ -73,7 +73,7 @@ class MemoryExtractEntryTests(unittest.IsolatedAsyncioTestCase):
         async with peer(agent) as url:
             cfg = Config(agent_acp_backend='standard', agent_acp_url=url, agent_acp_cwd='/workspace')
             # Python 3.10 does not provide asyncio.timeout.
-            from nonebot_plugin_harness_acp.memory import extract
+            from nonebot_plugin_acp.memory import extract
             with patch.object(config, 'plugin_config', cfg), \
                     patch.object(extract, 'asyncio', SimpleNamespace(wait_for=asyncio.wait_for, TimeoutError=asyncio.TimeoutError)):
                 with self.assertRaises(ExtractTimeout):

@@ -8,20 +8,20 @@ from unittest.mock import AsyncMock, patch
 
 from tests import _bootstrap  # noqa: F401
 from tests.test_acp_v2_wire import handshake, peer, answer, update
-from nonebot_plugin_harness_acp.core.acp.v2 import V2Client
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.handlers import message_turns as turns
-from nonebot_plugin_harness_acp.memory.ingest import SummaryPage, SummaryPageItem
+from nonebot_plugin_acp.core.acp.v2 import V2Client
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.handlers import message_turns as turns
+from nonebot_plugin_acp.memory.ingest import SummaryPage, SummaryPageItem
 
 
 class MemoryWireTests(unittest.IsolatedAsyncioTestCase):
     async def test_standard_fallback_uses_committed_nb_rows_in_scope_not_rendered_echo(self):
         from types import SimpleNamespace
-        from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-        from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-        from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
-        from nonebot_plugin_harness_acp.memory.store import MemoryStore
-        from nonebot_plugin_harness_acp.memory.ingest import MemoryIngestor
+        from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+        from nonebot_plugin_acp.core.message_origin import MessageOrigin
+        from nonebot_plugin_acp.core.storage.message_store import MessageStore
+        from nonebot_plugin_acp.memory.store import MemoryStore
+        from nonebot_plugin_acp.memory.ingest import MemoryIngestor
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             with self.subTest(stage='source'):
@@ -62,9 +62,9 @@ class MemoryWireTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(store.stats().summaries, 1)
 
     async def test_database_catalog_rejects_quoted_nonexistent_message_id(self):
-        from nonebot_plugin_harness_acp.memory.extract import ExtractionPipeline
-        from nonebot_plugin_harness_acp.memory.models import FactDraft, FactSource
-        from nonebot_plugin_harness_acp.memory.store import MemoryStore
+        from nonebot_plugin_acp.memory.extract import ExtractionPipeline
+        from nonebot_plugin_acp.memory.models import FactDraft, FactSource
+        from nonebot_plugin_acp.memory.store import MemoryStore
         with tempfile.TemporaryDirectory() as tmp:
             store = MemoryStore(Path(tmp) / 'facts.sqlite')
             self.addCleanup(store.close)
@@ -84,7 +84,7 @@ class MemoryWireTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(store.get_fact(good.fact_id).superseded_by)
 
     async def test_completed_compaction_chunks_and_replay_are_exposed_only_after_success(self):
-        from nonebot_plugin_harness_acp.core.acp.v2 import _WebSocket
+        from nonebot_plugin_acp.core.acp.v2 import _WebSocket
         send0, receive0 = _WebSocket.send, _WebSocket.receive
 
         async def send(transport, text):
@@ -128,7 +128,7 @@ class MemoryWireTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_acp_source_fetch_cannot_write_after_clear(self):
 
-        from nonebot_plugin_harness_acp.memory.ingest import IngestError
+        from nonebot_plugin_acp.memory.ingest import IngestError
         with tempfile.TemporaryDirectory() as tmp:
             ledger = DeliveryLedger(Path(tmp)/'delivery.sqlite')
             self.addCleanup(ledger.close)

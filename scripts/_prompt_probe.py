@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from nonebot_plugin_harness_acp.core.prompt_builder import (  # noqa: F401
+from nonebot_plugin_acp.core.prompt_builder import (  # noqa: F401
     QuoteContext,
     _render_chat_line,
     _render_chat_region,

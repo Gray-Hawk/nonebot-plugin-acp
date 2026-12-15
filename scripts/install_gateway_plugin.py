@@ -56,7 +56,7 @@ def _compare(src: Path, dest: Path, rels: list[Path]) -> list[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Install a gateway user plugin from gateway_plugins/<name>/")
+    parser = argparse.ArgumentParser(description="Install a gateway user plugin from harness_plugins/<name>/")
     parser.add_argument("name", help="插件目录名")
     location = parser.add_mutually_exclusive_group(required=True)
     location.add_argument("--plugins-dir", type=Path, help="目标网关的外挂根目录")
@@ -65,7 +65,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="只比对不写盘；一致退出 0，不一致退出 1")
     args = parser.parse_args()
 
-    src = _repo_root() / "gateway_plugins" / args.name
+    src = _repo_root() / "harness_plugins" / args.name
     if not (src / "__init__.py").is_file():
         print(f"[install_gateway_plugin] source not found: {src}/__init__.py", file=sys.stderr)
         return 2

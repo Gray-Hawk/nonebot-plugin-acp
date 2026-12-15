@@ -17,9 +17,9 @@ from nonebot.adapters.milky import Adapter as MilkyAdapter, Bot as MilkyBot
 from nonebot.adapters.milky.config import ClientInfo
 from nonebot.drivers import Response
 from nonebot_plugin_alconna import Target
-from nonebot_plugin_harness_acp.core import outbound, platform_compat
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.handlers.message_feedback import _emoji_like_quiet
+from nonebot_plugin_acp.core import outbound, platform_compat
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.handlers.message_feedback import _emoji_like_quiet
 
 
 def wire_peer(tag, reply):
@@ -56,9 +56,9 @@ def accepted(data=None):
 
 class QQTPCOutboundTests(unittest.IsolatedAsyncioTestCase):
     async def test_native_receipt_is_not_addressable_from_another_transport(self):
-        from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-        from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-        from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
+        from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+        from nonebot_plugin_acp.core.message_origin import MessageOrigin
+        from nonebot_plugin_acp.core.storage.message_store import MessageStore
 
         with TemporaryDirectory() as directory:
             store = MessageStore(Path(directory) / 'messages.db')
@@ -162,7 +162,7 @@ class QQTPCOutboundTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(frames, [])
 
     async def test_local_file_upload_keeps_platform_arguments(self):
-        from nonebot_plugin_harness_acp.core import media_whitelist
+        from nonebot_plugin_acp.core import media_whitelist
         with TemporaryDirectory() as dir_name:
             path = Path(dir_name) / 'sample.zip'
             path.write_bytes(b'fixture')

@@ -5,8 +5,8 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 
 from tests._acp_live_fixture import LiveFixture, CallerScope, commands, mcp
-from nonebot_plugin_harness_acp.core.bot_registry import BotRegistry
-from nonebot_plugin_harness_acp.mcp.tools import push_message as push
+from nonebot_plugin_acp.core.bot_registry import BotRegistry
+from nonebot_plugin_acp.mcp.tools import push_message as push
 
 
 class PrivatePushGenerationTests(LiveFixture, IsolatedAsyncioTestCase):

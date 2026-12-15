@@ -9,18 +9,18 @@ from unittest.mock import AsyncMock, patch
 from tests import _bootstrap  # noqa: F401
 from tests.test_acp_v2_wire import answer, handshake, peer
 
-from nonebot_plugin_harness_acp.config import Config
-from nonebot_plugin_harness_acp.core import fault_breaker as fb
-from nonebot_plugin_harness_acp.core.acp.candidate import Candidate, CandidateRefusal, _Turn
-from nonebot_plugin_harness_acp.core.acp.session import (
+from nonebot_plugin_acp.config import Config
+from nonebot_plugin_acp.core import fault_breaker as fb
+from nonebot_plugin_acp.core.acp.candidate import Candidate, CandidateRefusal, _Turn
+from nonebot_plugin_acp.core.acp.session import (
     ModelSelectionError,
     Session,
     apply_session_model,
     resolve_model_config_value,
 )
-from nonebot_plugin_harness_acp.core.chat_result import ChatResult
-from nonebot_plugin_harness_acp.core.reply_sections import SectionStreamSplitter
-from nonebot_plugin_harness_acp.handlers import message_turns
+from nonebot_plugin_acp.core.chat_result import ChatResult
+from nonebot_plugin_acp.core.reply_sections import SectionStreamSplitter
+from nonebot_plugin_acp.handlers import message_turns
 
 
 class ModelConfigResolutionTests(unittest.TestCase):

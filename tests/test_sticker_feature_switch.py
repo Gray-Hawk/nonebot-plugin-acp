@@ -7,9 +7,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.core import misc_config, prompt_builder, sticker_library
-from nonebot_plugin_harness_acp.core.acp import prompt_blocks
-from nonebot_plugin_harness_acp.core.config_templates import MISC_CONFIG_TEMPLATE, load_yaml
+from nonebot_plugin_acp.core import misc_config, prompt_builder, sticker_library
+from nonebot_plugin_acp.core.acp import prompt_blocks
+from nonebot_plugin_acp.core.config_templates import MISC_CONFIG_TEMPLATE, load_yaml
 
 
 PNG = base64.b64decode(
@@ -46,7 +46,7 @@ class StickerFeatureSwitchTests(unittest.TestCase):
 
     def test_prompt_guidance_follows_switch_and_allows_sticker_only_reply(self) -> None:
         # ACP 回复允许仅携带贴纸。
-        from nonebot_plugin_harness_acp.config import plugin_config
+        from nonebot_plugin_acp.config import plugin_config
 
         old_iface = plugin_config.agent_acp_backend
         object.__setattr__(plugin_config, "agent_acp_backend", "standard")
@@ -83,7 +83,7 @@ class StickerFeatureSwitchTests(unittest.TestCase):
                     self.assertNotIn("表情=ID", prompt)
 
     def test_prompt_inlines_sticker_table_with_limit_and_hides_filenames(self) -> None:
-        from nonebot_plugin_harness_acp.config import plugin_config
+        from nonebot_plugin_acp.config import plugin_config
 
         old_iface = plugin_config.agent_acp_backend
         object.__setattr__(plugin_config, "agent_acp_backend", "standard")
@@ -159,7 +159,7 @@ class StickerFeatureSwitchTests(unittest.TestCase):
                 self.assertTrue(second)
                 self.assertIn("custom", index.read_text(encoding="utf-8"))
                 self.assertNotIn("speechless", index.read_text(encoding="utf-8"))
-        startup = (Path(__file__).resolve().parents[1] / "nonebot_plugin_harness_acp" / "__init__.py").read_text(encoding="utf-8")
+        startup = (Path(__file__).resolve().parents[1] / "nonebot_plugin_acp" / "__init__.py").read_text(encoding="utf-8")
         self.assertIn("init_sticker_feature()", startup)
         self.assertIn("ensure_sticker_library_template()", startup)
 
@@ -191,7 +191,7 @@ class StickerFeatureSwitchTests(unittest.TestCase):
             fake_logger.warning.assert_not_called()
 
     def test_sticker_reply_prefers_mcp_library_over_emoji(self) -> None:
-        from nonebot_plugin_harness_acp.core import prompt_protocol
+        from nonebot_plugin_acp.core import prompt_protocol
 
         for protocol_text in (
             prompt_protocol._PROTOCOL,

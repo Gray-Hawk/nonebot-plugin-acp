@@ -17,7 +17,7 @@ from tests import _bootstrap  # noqa: F401
 
 import nonebot_plugin_alconna as alconna  # noqa: E402
 
-from nonebot_plugin_harness_acp.core import outbound  # noqa: E402
+from nonebot_plugin_acp.core import outbound  # noqa: E402
 
 
 def _text_parts(dump: list[dict]) -> str:

@@ -20,9 +20,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "backfill_qq_history.py"
 
-from nonebot_plugin_harness_acp.memory.extract import ExtractUnavailable  # noqa: E402
-from nonebot_plugin_harness_acp.memory.models import JobKind  # noqa: E402
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.extract import ExtractUnavailable  # noqa: E402
+from nonebot_plugin_acp.memory.models import JobKind  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 OWNER = "9001"
 OTHER_OWNER = "9002"
@@ -540,8 +540,8 @@ class RunnerWiringTests(unittest.TestCase):
         with mock.patch.dict(
             sys.modules,
             {"nonebot": fake_nonebot,
-             "nonebot_plugin_harness_acp.config": config_module,
-             "nonebot_plugin_harness_acp.memory.extract": extract_module},
+             "nonebot_plugin_acp.config": config_module,
+             "nonebot_plugin_acp.memory.extract": extract_module},
         ):
             factory = self.module._default_runner_factory()
             self.assertEqual(events, ["init"])  # 只装配配置，不预先跑抽取
@@ -575,8 +575,8 @@ class RunnerWiringTests(unittest.TestCase):
         with mock.patch.dict(
             sys.modules,
             {"nonebot": fake_nonebot,
-             "nonebot_plugin_harness_acp.config": config_module,
-             "nonebot_plugin_harness_acp.memory.extract": extract_module},
+             "nonebot_plugin_acp.config": config_module,
+             "nonebot_plugin_acp.memory.extract": extract_module},
         ):
             factory = self.module._default_runner_factory()
             self.assertIs(factory, build_extract_runner)

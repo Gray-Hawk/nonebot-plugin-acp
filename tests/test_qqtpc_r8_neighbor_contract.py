@@ -17,16 +17,16 @@ from tests.test_qqtpc_outbound import land_run
 from nonebot.adapters.onebot.v11 import Adapter, Bot, GroupMessageEvent
 from nonebot.drivers import HTTPClientMixin, Response
 from nonebot_plugin_alconna import Target
-from nonebot_plugin_harness_acp import mcp
-from nonebot_plugin_harness_acp.core import outbound, prompt_builder
-from nonebot_plugin_harness_acp.core.active_session import AnchorRecord, Participant
-from nonebot_plugin_harness_acp.core.chat_config import parse_chat_config
-from nonebot_plugin_harness_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_harness_acp.core.file_config import FileConfig
-from nonebot_plugin_harness_acp.core.inflight import make_inflight_key
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-from nonebot_plugin_harness_acp.handlers import message, message_media as media, message_turns
+from nonebot_plugin_acp import mcp
+from nonebot_plugin_acp.core import outbound, prompt_builder
+from nonebot_plugin_acp.core.active_session import AnchorRecord, Participant
+from nonebot_plugin_acp.core.chat_config import parse_chat_config
+from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
+from nonebot_plugin_acp.core.file_config import FileConfig
+from nonebot_plugin_acp.core.inflight import make_inflight_key
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.handlers import message, message_media as media, message_turns
 
 seg = n._seg
 GROUP = str(f.GROUP)
@@ -216,11 +216,11 @@ class IngressNeighbors(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(make_inflight_key('onebotv11',False,str(peer),GROUP),make_inflight_key('milky',False,str(peer),GROUP))
         self.assertEqual(message_turns._quote_anchor_starter('onebotv11',GROUP,anchor_mid),str(peer))
         self.assertIsNone(message_turns._quote_anchor_starter('milky',GROUP,anchor_mid))
-        from nonebot_plugin_harness_acp.core.approvals import admin_user_ids
+        from nonebot_plugin_acp.core.approvals import admin_user_ids
         self.assertEqual(admin_user_ids({f'onebotv11:{peer}'},'milky'), [str(peer)])
         payload = dict(adapter_name='onebotv11', bot=ob, replied_msg_id=None, msg_text='first',
                        is_direct=True,addressed_to_bot=True,ephemeral=False,now_ms=1)
-        from nonebot_plugin_harness_acp.handlers.message_perception import _merge_fragment_payload
+        from nonebot_plugin_acp.handlers.message_perception import _merge_fragment_payload
         other = Bot(ob.adapter, str(f.SELF + 1))
         _merge_fragment_payload(payload,dict(payload,bot=other,replied_msg_id=anchor_mid,msg_text='other bot'))
         after_other = payload['replied_msg_id']

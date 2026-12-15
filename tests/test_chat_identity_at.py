@@ -27,15 +27,15 @@ from tests import _bootstrap  # noqa: E402,F401
 
 import nonebot_plugin_alconna as alconna  # noqa: E402
 
-from nonebot_plugin_harness_acp.core import prompt_builder as pb  # noqa: E402
+from nonebot_plugin_acp.core import prompt_builder as pb  # noqa: E402
 from scripts import _prompt_probe as prompt_probe
-from nonebot_plugin_harness_acp.core import user_lists  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage  # noqa: E402
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin  # noqa: E402
-from nonebot_plugin_harness_acp.handlers.message_media import (  # noqa: E402
+from nonebot_plugin_acp.core import user_lists  # noqa: E402
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage  # noqa: E402
+from nonebot_plugin_acp.core.message_origin import MessageOrigin  # noqa: E402
+from nonebot_plugin_acp.handlers.message_media import (  # noqa: E402
     _collect_at_targets,
 )
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore  # noqa: E402
+from nonebot_plugin_acp.core.storage.message_store import MessageStore  # noqa: E402
 
 SELF_ID = "999"
 ADAPTER = "onebotv11"
@@ -65,7 +65,7 @@ def bot_row(
 
 def system_row(label: str = "戳一戳") -> BufferedMessage:
     """合成系统行（无人类身份、无 m:id）。"""
-    from nonebot_plugin_harness_acp.core.message_origin import MessageSource
+    from nonebot_plugin_acp.core.message_origin import MessageSource
 
     return BufferedMessage(
         ts=1, adapter=ADAPTER, group_id=GROUP, user_id="0", nickname="",
@@ -157,7 +157,7 @@ class ChatIdentityAtTests(unittest.TestCase):
         )
 
     def test_master_subdivision_does_not_grant_command_authority(self) -> None:
-        from nonebot_plugin_harness_acp.handlers.commands import _is_admin
+        from nonebot_plugin_acp.handlers.commands import _is_admin
 
         self._commit(admin_users={"onebotv11:20001", "onebotv11:20002"},
                      master_users={"onebotv11:20001", "onebotv11:20003"})

@@ -12,12 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tests import _bootstrap  # noqa: E402,F401
 
-from nonebot_plugin_harness_acp.core import approvals, misc_config  # noqa: E402
-from nonebot_plugin_harness_acp.core.config_reload import reload_stores  # noqa: E402
-from nonebot_plugin_harness_acp.core.config_store import (  # noqa: E402
+from nonebot_plugin_acp.core import approvals, misc_config  # noqa: E402
+from nonebot_plugin_acp.core.config_reload import reload_stores  # noqa: E402
+from nonebot_plugin_acp.core.config_store import (  # noqa: E402
     ConfigSnapshotStore,
 )
-from nonebot_plugin_harness_acp.handlers import commands  # noqa: E402
+from nonebot_plugin_acp.handlers import commands  # noqa: E402
 
 
 TOKEN = "acp-" + "1" * 32
@@ -120,7 +120,7 @@ class ApprovalCommandDisplayTests(unittest.TestCase):
 
     def test_matcher_and_notice_share_one_startup_prefix_source(self) -> None:
         """handlers.commands 的注册前缀与审批通知读同一处,防止再次分叉。"""
-        source = (ROOT / "nonebot_plugin_harness_acp" / "handlers" / "commands.py").read_text(encoding="utf-8")
+        source = (ROOT / "nonebot_plugin_acp" / "handlers" / "commands.py").read_text(encoding="utf-8")
         assigned: list[ast.expr] = []
         imported = False
         for node in ast.parse(source).body:

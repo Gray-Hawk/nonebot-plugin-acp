@@ -27,8 +27,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-CLI_PATH = ROOT / "nonebot_plugin_harness_acp" / "memory" / "cli.py"
-ADMIN_PATH = ROOT / "nonebot_plugin_harness_acp" / "memory" / "admin.py"
+CLI_PATH = ROOT / "nonebot_plugin_acp" / "memory" / "cli.py"
+ADMIN_PATH = ROOT / "nonebot_plugin_acp" / "memory" / "admin.py"
 
 
 def _load(name: str, path: Path):
@@ -42,8 +42,8 @@ def _load(name: str, path: Path):
     return module
 
 
-cli = _load("nonebot_plugin_harness_acp.memory.cli", CLI_PATH)
-admin = _load("nonebot_plugin_harness_acp.memory.admin", ADMIN_PATH)
+cli = _load("nonebot_plugin_acp.memory.cli", CLI_PATH)
+admin = _load("nonebot_plugin_acp.memory.admin", ADMIN_PATH)
 fakes = _load("tests._memory_admin_fakes", ROOT / "tests" / "_memory_admin_fakes.py")
 RecordingMemoryAdminService = fakes.RecordingMemoryAdminService
 
@@ -152,8 +152,8 @@ class HelpAndLazyImportTests(unittest.TestCase):
                         "    code_status = module.main(['status', '--socket', '/nonexistent/admin.sock'])",
                         "after_status = set(sys.modules)",
                         "banned = ['qdrant_client', 'qdrant', 'fastembed', 'onnxruntime', 'numpy',",
-                        "          'nonebot', 'starlette', 'uvicorn', 'nonebot_plugin_harness_acp.memory.index',",
-                        "          'nonebot_plugin_harness_acp.memory.embedding', 'nonebot_plugin_harness_acp.memory.service', 'nonebot_plugin_harness_acp.memory.store']",
+                        "          'nonebot', 'starlette', 'uvicorn', 'nonebot_plugin_acp.memory.index',",
+                        "          'nonebot_plugin_acp.memory.embedding', 'nonebot_plugin_acp.memory.service', 'nonebot_plugin_acp.memory.store']",
                         "for name in banned:",
                         "    print(name, name in after_help, name in after_status)",
                         "print('exit', code_help, code_status)",
@@ -513,7 +513,7 @@ class SocketResolutionTests(unittest.TestCase):
         path = cli.default_socket_path({"XDG_DATA_HOME": "/tmp/xdg", "HOME": "/example/user-home"})
         self.assertEqual(
             path,
-            Path("/tmp/xdg/nonebot2/nonebot_plugin_harness_acp/memory/long_term/admin.sock"),
+            Path("/tmp/xdg/nonebot2/nonebot_plugin_acp/memory/long_term/admin.sock"),
         )
 
     def test_env_override(self):

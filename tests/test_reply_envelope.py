@@ -15,8 +15,8 @@ sys.path.insert(0, str(ROOT))
 
 from tests import _bootstrap  # noqa: E402,F401
 
-from nonebot_plugin_harness_acp.core import prompt_protocol as pp  # noqa: E402
-from nonebot_plugin_harness_acp.core import reply_sections as reply_sections  # noqa: E402
+from nonebot_plugin_acp.core import prompt_protocol as pp  # noqa: E402
+from nonebot_plugin_acp.core import reply_sections as reply_sections  # noqa: E402
 
 SEP = reply_sections.SEPARATOR
 

@@ -26,11 +26,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.embedding import model_fingerprint  # noqa: E402
-from nonebot_plugin_harness_acp.memory.index import FactIndex  # noqa: E402
-from nonebot_plugin_harness_acp.memory.models import FactDraft, FactSource  # noqa: E402
-from nonebot_plugin_harness_acp.memory.service import MemoryService, MemoryServiceConfig  # noqa: E402
-from nonebot_plugin_harness_acp.memory.store import MemoryStore  # noqa: E402
+from nonebot_plugin_acp.memory.embedding import model_fingerprint  # noqa: E402
+from nonebot_plugin_acp.memory.index import FactIndex  # noqa: E402
+from nonebot_plugin_acp.memory.models import FactDraft, FactSource  # noqa: E402
+from nonebot_plugin_acp.memory.service import MemoryService, MemoryServiceConfig  # noqa: E402
+from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
 try:  # 真实 Edge 是可选依赖：宿主 venv 没有它时整类跳过
     import qdrant_edge  # noqa: F401

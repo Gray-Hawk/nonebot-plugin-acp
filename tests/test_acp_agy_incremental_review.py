@@ -23,16 +23,16 @@ from tests import _bootstrap  # noqa: F401
 from tests.test_acp_agy_adapter import AgyAdapterCase, wait_trace  # noqa: F401
 from tests.test_acp_agy_final_review import ROUTE, _HostHarness
 
-from nonebot_plugin_harness_acp.core import control_intent
-from nonebot_plugin_harness_acp.core.acp import candidate as candidate_module
-from nonebot_plugin_harness_acp.core.acp import host as host_module
-from nonebot_plugin_harness_acp.core.acp.adapters.agy_stdio import client as client_module
-from nonebot_plugin_harness_acp.core.acp.candidate import CandidateInterrupted
-from nonebot_plugin_harness_acp.core.acp.rpc import ACPError
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage, MessageOrigin
-from nonebot_plugin_harness_acp.core.prompt_builder import split_unpushed_messages
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.core.storage.session_key_store import SessionKeyStore
+from nonebot_plugin_acp.core import control_intent
+from nonebot_plugin_acp.core.acp import candidate as candidate_module
+from nonebot_plugin_acp.core.acp import host as host_module
+from nonebot_plugin_acp.core.acp.adapters.agy_stdio import client as client_module
+from nonebot_plugin_acp.core.acp.candidate import CandidateInterrupted
+from nonebot_plugin_acp.core.acp.rpc import ACPError
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage, MessageOrigin
+from nonebot_plugin_acp.core.prompt_builder import split_unpushed_messages
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.core.storage.session_key_store import SessionKeyStore
 
 ADAPTER, PRIVATE, USER, GROUP = ROUTE
 

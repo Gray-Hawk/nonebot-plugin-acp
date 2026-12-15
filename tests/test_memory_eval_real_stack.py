@@ -294,7 +294,7 @@ class EvalPolicyAlignmentTests(unittest.TestCase):
     """EvalPolicy 的阈值必须与线上 RecallPolicy 对齐（禁止评测口径自说自话）。"""
 
     def test_policy_constants_match_recall_policy(self) -> None:
-        from nonebot_plugin_harness_acp.memory.recall import ABSOLUTE_RELEVANCE_FLOOR, RecallPolicy
+        from nonebot_plugin_acp.memory.recall import ABSOLUTE_RELEVANCE_FLOOR, RecallPolicy
 
         policy = EvalPolicy()
         online = RecallPolicy()

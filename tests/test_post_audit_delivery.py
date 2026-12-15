@@ -9,10 +9,10 @@ from tests import _acp_live_fixture as fixture
 from tests.test_acp_v2_wire import answer, handshake, peer, receive, update
 from tests.test_acp_host_handlers import closed
 from tests._acp_scopes import attached_scope
-from nonebot_plugin_harness_acp.core import control_intent, media_whitelist, task_notes
-from nonebot_plugin_harness_acp.core.feedback_rules import FeedbackRule
-from nonebot_plugin_harness_acp.handlers import message_feedback as feedback
-from nonebot_plugin_harness_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
+from nonebot_plugin_acp.core import control_intent, media_whitelist, task_notes
+from nonebot_plugin_acp.core.feedback_rules import FeedbackRule
+from nonebot_plugin_acp.handlers import message_feedback as feedback
+from nonebot_plugin_acp.mcp.tools.control import SubmitControlInput, submit_control_impl
 
 
 class PostClearDeliveryTests(fixture.LiveFixture, IsolatedAsyncioTestCase):

@@ -7,11 +7,11 @@
 
     python scripts/migrate_module_rename.py \\
         --old-package <site-packages>/<旧模块名> \\
-        --new-package <site-packages>/nonebot_plugin_harness_acp \\
+        --new-package <site-packages>/nonebot_plugin_acp \\
         --old-data ~/.local/share/nonebot2/<旧模块名> \\
-        --new-data ~/.local/share/nonebot2/nonebot_plugin_harness_acp \\
+        --new-data ~/.local/share/nonebot2/nonebot_plugin_acp \\
         --old-cache ~/.cache/nonebot2/<旧模块名> \\
-        --new-cache ~/.cache/nonebot2/nonebot_plugin_harness_acp
+        --new-cache ~/.cache/nonebot2/nonebot_plugin_acp
     # 加 --apply 才真正改名
 
 纪律：
@@ -47,8 +47,12 @@ EXIT_REFUSED = 2
 EXIT_FAILED_ROLLED_BACK = 3
 EXIT_ROLLBACK_INCOMPLETE = 4
 
-HISTORICAL_SOURCE_MODULES = ("nonebot_plugin_hermes", "nonebot_plugin_hermes_adapter")
-TARGET_MODULE = "nonebot_plugin_harness_acp"
+HISTORICAL_SOURCE_MODULES = (
+    "nonebot_plugin_hermes",
+    "nonebot_plugin_hermes_adapter",
+    "nonebot_plugin_harness_acp",
+)
+TARGET_MODULE = "nonebot_plugin_acp"
 
 _CHUNK = 1 << 20
 _META_SUFFIXES = (".dist-info", ".egg-info")

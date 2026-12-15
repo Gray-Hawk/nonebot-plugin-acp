@@ -7,9 +7,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
-from nonebot_plugin_harness_acp.config import plugin_config
-from nonebot_plugin_harness_acp.core import prompt_builder as pb
-from nonebot_plugin_harness_acp.core.acp import prompt_blocks
+from nonebot_plugin_acp.config import plugin_config
+from nonebot_plugin_acp.core import prompt_builder as pb
+from nonebot_plugin_acp.core.acp import prompt_blocks
 
 
 class FinalPromptTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class FinalPromptTests(unittest.TestCase):
         text = '\n'.join(block['text'] for block in parts if block['type'] == 'text')
         self.assertIn('第1/2帧，同一动图按时间顺序', text)
         self.assertNotIn('帧,', text)
-        tool = Path(__file__).resolve().parents[1] / "nonebot_plugin_harness_acp" / 'mcp/tools/get_message_images.py'
+        tool = Path(__file__).resolve().parents[1] / "nonebot_plugin_acp" / 'mcp/tools/get_message_images.py'
         self.assertNotIn('帧,同一动图按时间顺序', tool.read_text())
 
     def prompts(self, mode):

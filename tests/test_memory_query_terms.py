@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nonebot_plugin_harness_acp.memory.query import (  # noqa: E402
+from nonebot_plugin_acp.memory.query import (  # noqa: E402
     coverage,
     fts_match_expression,
     fts_terms,

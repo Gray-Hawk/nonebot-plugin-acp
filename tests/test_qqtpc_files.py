@@ -16,16 +16,16 @@ from nonebot.adapters.milky.config import ClientInfo
 from nonebot.adapters.onebot.v11 import Adapter as OneBotAdapter, Bot as OneBot
 from nonebot.adapters.onebot.v11.exception import ActionFailed
 
-from nonebot_plugin_harness_acp.core.message_buffer import BufferedMessage
-from nonebot_plugin_harness_acp.core.message_origin import MessageOrigin
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.core.storage.file_cache import FileCache
-from nonebot_plugin_harness_acp.core.storage.file_downloader import FileDownloader
-from nonebot_plugin_harness_acp.core.storage.message_store import MessageStore
-from nonebot_plugin_harness_acp.mcp.tools.get_message_files import (
+from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+from nonebot_plugin_acp.core.message_origin import MessageOrigin
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.core.storage.file_cache import FileCache
+from nonebot_plugin_acp.core.storage.file_downloader import FileDownloader
+from nonebot_plugin_acp.core.storage.message_store import MessageStore
+from nonebot_plugin_acp.mcp.tools.get_message_files import (
     FileRef, GetMessageFilesInput, get_message_files_impl,
 )
-from nonebot_plugin_harness_acp.mcp.tools.group_files import (
+from nonebot_plugin_acp.mcp.tools.group_files import (
     BrowseGroupFilesInput, DownloadGroupFileInput, browse_group_files_impl, download_group_file_impl,
 )
 

@@ -10,12 +10,12 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_harness_acp import mcp
+from nonebot_plugin_acp import mcp
 
-from nonebot_plugin_harness_acp.core.routing import CallerScope
-from nonebot_plugin_harness_acp.core.session import SessionManager
-from nonebot_plugin_harness_acp.mcp import server
-from nonebot_plugin_harness_acp.mcp.tools.background_status import (
+from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.core.session import SessionManager
+from nonebot_plugin_acp.mcp import server
+from nonebot_plugin_acp.mcp.tools.background_status import (
     GetBackgroundTasksInput,
     get_background_tasks_impl,
 )

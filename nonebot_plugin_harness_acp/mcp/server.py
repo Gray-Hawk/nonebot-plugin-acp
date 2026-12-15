@@ -791,17 +791,21 @@ def build_mcp_app(
         coord_mode: str = "norm1000",
         rotate: int = 0,
         frame: int = 0,
-        max_edge: int = 1600,
+        scale: float = 1.0,
+        max_edge: int = 2048,
     ) -> list:
-        """Crop, rotate and zoom regions of an image already stored in the current chat (read-only, local).
+        """Crop, rotate, zoom regions and read sanitized EXIF/header metadata of an image in the current chat (read-only, local).
 
-        Use this when small text, distant details, or sideways photos need closer inspection
-        without running shell scripts.
-        - `regions`: up to 4 boxes `[x1, y1, x2, y2]` in normalized 0..1000 coordinates
+        Use this instead of running shell/Python scripts when checking EXIF/header metadata,
+        small text, distant details, or sideways photos.
+        - `regions`: up to 12 boxes `[x1, y1, x2, y2]` in normalized 0..1000 coordinates
           (`coord_mode='norm1000'`, default) or original pixel coordinates (`coord_mode='pixel'`).
-          Omit to inspect the full frame (useful with `rotate` or `frame`).
+          Omit to inspect the full frame (useful with `rotate`, `frame`, or metadata inspection).
         - `rotate`: clockwise angle 0 / 90 / 180 / 270.
         - `frame`: 0-based frame index for animated images.
+        - `scale`: explicit Lanczos zoom factor 1.0..3.0 (clamped by `max_edge`, max 2048).
+        - Returns sanitized `metadata` (format, raw_size, file_bytes, safe info & EXIF without GPS/serials)
+          alongside high-quality 4:4:4 JPEG crops.
         - Strictly enforces chat CallerScope isolation; out-of-scope ids return not_found.
         """
         if "inspect_image_region" not in enabled_optional:
@@ -815,6 +819,7 @@ def build_mcp_app(
             coord_mode=coord_mode,
             rotate=rotate,
             frame=frame,
+            scale=scale,
             max_edge=max_edge,
         )
         blocks = await inspect_image_region_impl(
@@ -822,7 +827,7 @@ def build_mcp_app(
         )
         _log_tool_call(
             "inspect_image_region",
-            f"m:{message_id}#{idx} adapter={adapter} group={group_id} regions={len(regions or [])} rot={rotate}",
+            f"m:{message_id}#{idx} adapter={adapter} group={group_id} regions={len(regions or [])} rot={rotate} scale={scale}",
             f"blocks={len(blocks)}",
         )
         return blocks

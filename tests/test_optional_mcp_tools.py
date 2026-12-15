@@ -241,6 +241,107 @@ class VisionUtilsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(header["frame"], 2)
         self.assertEqual(header["total_frames"], 3)
 
+    async def test_inspect_metadata_exif_sanitization_scale_and_region_limit(self) -> None:
+        from PIL import PngImagePlugin
+        from pydantic import ValidationError
+
+        # 1) 构造含安全 EXIF 与敏感 EXIF（GPSInfo、BodySerialNumber、Artist）的 JPEG
+        exif = Image.Exif()
+        exif[0x010F] = "Canon"  # Make
+        exif[0x0110] = "EOS R5"  # Model
+        exif[0x0131] = "Adobe Photoshop"  # Software
+        exif[0x0132] = "2026:12:15 15:00:00"  # DateTime
+        exif[0x013B] = "Private Photographer"  # Artist -> 应被过滤
+        exif[0x8825] = {1: "N", 2: (39, 54, 0)}  # GPSInfo -> 应被过滤
+        exif[0xA431] = "SN-99999999"  # BodySerialNumber -> 应被过滤
+
+        jpg_buf = io.BytesIO()
+        Image.new("RGB", (1000, 800), (40, 120, 200)).save(jpg_buf, format="JPEG", exif=exif.tobytes())
+        jpg_bytes = jpg_buf.getvalue()
+
+        # 2) 构造含 AI 生成 parameters 文本块的 PNG
+        png_info = PngImagePlugin.PngInfo()
+        png_info.add_text("parameters", "masterpiece, best quality, Steps: 28")
+        png_info.add_text("ignored_private_blob", "should-not-appear")
+        png_buf = io.BytesIO()
+        Image.new("RGB", (600, 600), (90, 90, 90)).save(png_buf, format="PNG", pnginfo=png_info)
+        png_bytes = png_buf.getvalue()
+
+        store = _FakeStore(
+            targets={60: ("milky", "1001", "9001"), 61: ("milky", "1001", "9001")},
+            metas={
+                60: [{"idx": 0, "sha256": "sha_exif", "mime_type": "image/jpeg", "kind": "image"}],
+                61: [{"idx": 0, "sha256": "sha_pngmeta", "mime_type": "image/png", "kind": "image"}],
+            },
+        )
+        cache = _FakeCache({
+            "sha_exif": (jpg_bytes, "image/jpeg"),
+            "sha_pngmeta": (png_bytes, "image/png"),
+        })
+
+        # 显式 scale=2.0 + 单次 6 个区域（验证上限已从 4 放宽）
+        six_regions = [[i * 100, 0, i * 100 + 300, 400] for i in range(6)]
+        blocks = await inspect_image_region_impl(
+            InspectImageRegionInput(
+                adapter="milky",
+                message_id=60,
+                group_id="1001",
+                regions=six_regions,
+                coord_mode="norm1000",
+                scale=2.0,
+                max_edge=2048,
+            ),
+            store=store,
+            cache=cache,
+            scope=_group_scope("1001"),
+            limiter=_SessionCropRateLimiter(),
+        )
+        header = json.loads(blocks[0].text)
+        self.assertTrue(header["ok"])
+        self.assertEqual(header["scale"], 2.0)
+        self.assertEqual(len(header["crops"]), 6)
+        # 裁切原尺寸 300x320 -> scale=2.0 后应为 600x640
+        self.assertEqual(header["crops"][0]["pixel_box"], [0, 0, 300, 320])
+        self.assertEqual(header["crops"][0]["output_size"], [600, 640])
+
+        meta = header["metadata"]
+        self.assertEqual(meta["format"], "JPEG")
+        self.assertEqual(meta["raw_size"], [1000, 800])
+        self.assertEqual(meta["exif"]["Make"], "Canon")
+        self.assertEqual(meta["exif"]["Model"], "EOS R5")
+        self.assertEqual(meta["exif"]["Software"], "Adobe Photoshop")
+        self.assertNotIn("GPSInfo", meta["exif"])
+        self.assertNotIn("Artist", meta["exif"])
+        self.assertNotIn("BodySerialNumber", meta["exif"])
+
+        # 验证 PNG parameters 文本块保留且未知键过滤，同时验证 scale 封顶到 max_edge
+        blocks_png = await inspect_image_region_impl(
+            InspectImageRegionInput(
+                adapter="milky",
+                message_id=61,
+                group_id="1001",
+                scale=3.0,
+                max_edge=1000,
+            ),
+            store=store,
+            cache=cache,
+            scope=_group_scope("1001"),
+            limiter=_SessionCropRateLimiter(),
+        )
+        header_png = json.loads(blocks_png[0].text)
+        self.assertTrue(header_png["ok"])
+        self.assertEqual(header_png["crops"][0]["output_size"], [1000, 1000])
+        self.assertEqual(header_png["metadata"]["info"]["parameters"], "masterpiece, best quality, Steps: 28")
+        self.assertNotIn("ignored_private_blob", header_png["metadata"]["info"])
+
+        # 超过 12 个区域应触发模型校验失败
+        with self.assertRaises(ValidationError):
+            InspectImageRegionInput(
+                adapter="milky",
+                message_id=60,
+                regions=[[0, 0, 100, 100]] * 13,
+            )
+
     async def test_decode_qr_scope_and_local_zbar(self) -> None:
         png = _make_test_png((120, 120), (255, 255, 255))
         store = _FakeStore(

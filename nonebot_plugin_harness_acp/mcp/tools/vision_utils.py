@@ -25,14 +25,48 @@ from ...core.image_inline import _composite_rgb
 from ...core.routing import CallerScope
 from ...core.session import same_session_domain
 
-_MAX_REGIONS = 4
-_MAX_OUTPUT_EDGE = 1600
+_MAX_REGIONS = 12
+_MAX_OUTPUT_EDGE = 2048
 _MIN_OUTPUT_EDGE = 128
-_SINGLE_CROP_MAX_BYTES = 2 * 1024 * 1024
-_TOTAL_CROPS_MAX_BYTES = 8 * 1024 * 1024
+_MAX_SCALE = 3.0
+_SINGLE_CROP_MAX_BYTES = 4 * 1024 * 1024
+_TOTAL_CROPS_MAX_BYTES = 16 * 1024 * 1024
 _RATE_WINDOW_SEC = 60.0
-_RATE_MAX_CALLS = 12
+_RATE_MAX_CALLS = 30
 _ZBAR_TIMEOUT_SEC = 10.0
+
+# 隐私或超大二进制 EXIF 标签：坚决不回传，防止群聊原图泄露定位与设备序列号。
+_EXIF_BLOCKED_TAGS = frozenset({
+    "GPSInfo",
+    "MakerNote",
+    "BodySerialNumber",
+    "LensSerialNumber",
+    "CameraOwnerName",
+    "OwnerName",
+    "SerialNumber",
+    "Artist",
+    "HostComputer",
+    "XPAuthor",
+})
+_EXIF_IFD_TAG = 0x8769
+_EXIF_GPS_IFD_TAG = 0x8825
+_SAFE_INFO_KEYS = frozenset({
+    "dpi",
+    "jfif_version",
+    "progressive",
+    "gamma",
+    "software",
+    "parameters",
+    "prompt",
+    "workflow",
+    "comment",
+    "description",
+    "source",
+    "title",
+    "creation time",
+    "duration",
+    "loop",
+})
 
 
 class _SessionCropRateLimiter:
@@ -70,6 +104,7 @@ class InspectImageRegionInput(BaseModel):
     coord_mode: Literal["norm1000", "pixel"] = "norm1000"
     rotate: Literal[0, 90, 180, 270] = 0
     frame: int = Field(default=0, ge=0)
+    scale: float = Field(default=1.0, ge=1.0, le=_MAX_SCALE)
     max_edge: int = Field(default=_MAX_OUTPUT_EDGE, ge=_MIN_OUTPUT_EDGE, le=_MAX_OUTPUT_EDGE)
 
 
@@ -202,23 +237,111 @@ def _clamp_box(
     return ix1, iy1, ix2, iy2
 
 
-def _encode_crop_jpeg(crop_im, *, max_edge: int) -> tuple[bytes, int, int] | None:
+def _clean_meta_value(value: Any, *, max_len: int = 180) -> str | None:
+    if value is None or isinstance(value, (bytes, bytearray, memoryview)):
+        return None
+    if isinstance(value, (tuple, list)):
+        if len(value) > 8:
+            return None
+        text = ", ".join(str(v) for v in value)
+    else:
+        text = str(value)
+    text = text.replace("\x00", "").strip()
+    if not text:
+        return None
+    if len(text) > max_len:
+        return text[:max_len] + "…"
+    return text
+
+
+def _extract_image_metadata(raw_bytes: bytes) -> dict[str, Any]:
+    """抽取图片格式、尺寸与脱敏 EXIF／PNG 文本头摘要，自动过滤 GPS 与设备序列号。"""
+    from PIL import ExifTags, Image
+
+    meta: dict[str, Any] = {"file_bytes": len(raw_bytes)}
+    with Image.open(io.BytesIO(raw_bytes)) as im:
+        meta["format"] = im.format or ""
+        meta["mode"] = im.mode
+        meta["raw_size"] = [im.width, im.height]
+
+        info_summary: dict[str, str] = {}
+        for k, v in (im.info or {}).items():
+            key_str = str(k).strip()
+            if key_str.lower() not in _SAFE_INFO_KEYS:
+                continue
+            cleaned = _clean_meta_value(v, max_len=240)
+            if cleaned is not None:
+                info_summary[key_str] = cleaned
+            if len(info_summary) >= 16:
+                break
+        if info_summary:
+            meta["info"] = info_summary
+
+        exif_summary: dict[str, str] = {}
+        try:
+            exif = im.getexif()
+        except Exception:
+            exif = None
+
+        if exif:
+            def _collect_exif(mapping: Any) -> None:
+                for tag_id, val in mapping.items():
+                    if tag_id in (_EXIF_IFD_TAG, _EXIF_GPS_IFD_TAG):
+                        continue
+                    tag_name = str(ExifTags.TAGS.get(tag_id, tag_id))
+                    if (
+                        tag_name in _EXIF_BLOCKED_TAGS
+                        or tag_name.startswith("GPS")
+                        or "Serial" in tag_name
+                        or "Owner" in tag_name
+                    ):
+                        continue
+                    cleaned = _clean_meta_value(val, max_len=160)
+                    if cleaned is not None and tag_name not in exif_summary:
+                        exif_summary[tag_name] = cleaned
+                    if len(exif_summary) >= 24:
+                        return
+
+            _collect_exif(exif)
+            try:
+                sub_ifd = exif.get_ifd(_EXIF_IFD_TAG)
+            except Exception:
+                sub_ifd = None
+            if isinstance(sub_ifd, dict) and len(exif_summary) < 24:
+                _collect_exif(sub_ifd)
+
+        if exif_summary:
+            meta["exif"] = exif_summary
+
+    return meta
+
+
+def _encode_crop_jpeg(crop_im, *, max_edge: int, scale: float = 1.0) -> tuple[bytes, int, int] | None:
     from PIL import Image
 
     out_im = crop_im
     w, h = out_im.size
-    if max(w, h) > max_edge:
+    if scale > 1.0:
+        eff_scale = min(float(scale), max_edge / max(1, max(w, h)))
+        if eff_scale > 1.0:
+            new_size = (max(1, int(round(w * eff_scale))), max(1, int(round(h * eff_scale))))
+            out_im = out_im.resize(new_size, Image.LANCZOS)
+        elif max(w, h) > max_edge:
+            out_im = out_im.copy()
+            out_im.thumbnail((max_edge, max_edge), Image.LANCZOS)
+    elif max(w, h) > max_edge:
         out_im = out_im.copy()
         out_im.thumbnail((max_edge, max_edge), Image.LANCZOS)
     elif max(w, h) < 480:
         # 极小局部区域适度双三次放大，便于视觉模型清晰读小字。
-        scale = min(3.0, 640.0 / max(1, max(w, h)))
-        new_size = (max(1, int(round(w * scale))), max(1, int(round(h * scale))))
+        auto_scale = min(3.0, 640.0 / max(1, max(w, h)))
+        new_size = (max(1, int(round(w * auto_scale))), max(1, int(round(h * auto_scale))))
         out_im = out_im.resize(new_size, Image.BICUBIC)
 
-    for quality in (92, 82, 70):
+    # 优先 4:4:4 高质量 JPEG（subsampling=0），保留细字与边缘清晰度并避免无损 PNG 体积膨胀。
+    for quality, subsampling in ((92, 0), (85, 0), (76, 2)):
         buf = io.BytesIO()
-        out_im.save(buf, format="JPEG", quality=quality, optimize=True)
+        out_im.save(buf, format="JPEG", quality=quality, subsampling=subsampling, optimize=True)
         raw = buf.getvalue()
         if len(raw) <= _SINGLE_CROP_MAX_BYTES:
             return raw, out_im.size[0], out_im.size[1]
@@ -232,8 +355,10 @@ def _process_crops_sync(
     coord_mode: str,
     rotate: int,
     frame: int,
+    scale: float,
     max_edge: int,
 ) -> tuple[dict[str, Any], list[tuple[bytes, dict[str, Any]]]]:
+    metadata = _extract_image_metadata(raw_bytes)
     rgb, used_frame, total_frames = decode_frame_rgb(raw_bytes, frame=frame, rotate=rotate)
     width, height = rgb.size
     requested = regions if regions else [[0, 0, 1000, 1000] if coord_mode == "norm1000" else [0, 0, width, height]]
@@ -249,7 +374,7 @@ def _process_crops_sync(
             continue
         x1, y1, x2, y2 = clamped
         cropped = rgb.crop((x1, y1, x2, y2))
-        encoded = _encode_crop_jpeg(cropped, max_edge=max_edge)
+        encoded = _encode_crop_jpeg(cropped, max_edge=max_edge, scale=scale)
         if encoded is None:
             meta_list.append({"region_idx": ridx, "ok": False, "error": "encode_cap_exceeded"})
             continue
@@ -274,6 +399,8 @@ def _process_crops_sync(
         "frame": used_frame,
         "total_frames": total_frames,
         "rotate": rotate,
+        "scale": scale,
+        "metadata": metadata,
         "crops": meta_list,
     }
     return header, outputs
@@ -345,6 +472,7 @@ async def inspect_image_region_impl(
             coord_mode=inp.coord_mode,
             rotate=inp.rotate,
             frame=inp.frame,
+            scale=inp.scale,
             max_edge=inp.max_edge,
         )
     except Exception as exc:

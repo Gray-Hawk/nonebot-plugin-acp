@@ -1,10 +1,10 @@
-# harness_plugins — 对端 Harness 配套插件
+# 对端 Harness 配套插件（`harness_plugins/`）
 
-本目录存放跑在**对端 Agent Harness 进程内**的配套插件，与 NoneBot 主插件包（`nonebot-plugin-acp`）分开安装。仅对接原生支持标准 ACP 的后端时无需安装本目录中的任何插件；不修改任何对端上游核心文件。
+仓库根目录的 `harness_plugins/` 存放跑在**对端 Agent Harness 进程内**的配套插件，与 NoneBot 主插件包（`nonebot-plugin-acp`）分开安装。仅对接原生支持标准 ACP 的后端时无需安装本目录中的任何插件；不修改任何对端上游核心文件。
 
 ## hermes-acp-v2-nb（Hermes 网关配套插件）
 
-面向 Hermes 网关的 ACP v2 Preview 适配插件，通过标准 `/acp` 路由和官方 `pre_llm_call` 钩子承接 `io.nonebot.acp/turnContext` 动态上下文扩展与冷回放，同时保留旧私有方言端点以兼容历史客户端。详见 [`hermes-acp-v2-nb/README.md`](hermes-acp-v2-nb/README.md)。
+面向 Hermes 网关的 ACP v2 Preview 适配插件，通过标准 `/acp` 路由和官方 `pre_llm_call` 钩子承接 `io.nonebot.acp/turnContext` 动态上下文扩展与冷回放，同时保留旧私有方言端点以兼容历史客户端。包内技术细节见 [`harness_plugins/hermes-acp-v2-nb/README.md`](../harness_plugins/hermes-acp-v2-nb/README.md)。
 
 安装与校验（目标路径需显式指定，脚本不重启服务）：
 
@@ -17,7 +17,7 @@ python scripts/install_gateway_plugin.py hermes-acp-v2-nb --plugins-dir /path/to
 
 ## dsh-acp-v2-nb（DeepSeek Harness 配套插件）
 
-面向 DeepSeek Harness（DSH）的独立 Bundle 插件，在不修改 DSH 核心代码的前提下提供标准 ACP v2 Preview（stdio 与本地 WebSocket 双入口）以及 `io.nonebot.acp/turnContext` 上下文扩展。详见 [`dsh-acp-v2-nb/README.md`](dsh-acp-v2-nb/README.md)。
+面向 DeepSeek Harness（DSH）的独立 Bundle 插件，在不修改 DSH 核心代码的前提下提供标准 ACP v2 Preview（stdio 与本地 WebSocket 双入口）以及 `io.nonebot.acp/turnContext` 上下文扩展。包内安装与配置细节见 [`harness_plugins/dsh-acp-v2-nb/README.md`](../harness_plugins/dsh-acp-v2-nb/README.md)。
 
 构建与打包：
 

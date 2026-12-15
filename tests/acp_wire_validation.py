@@ -13,7 +13,7 @@ import re
 
 from jsonschema import Draft202012Validator
 
-# Public Preview fixtures are fetched separately; see tests/README.md.
+# Public Preview fixtures are fetched separately; see docs/TESTING.md.
 SIDES = {'client': 'agent', 'agent': 'client'}
 META_KEY = re.compile(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/[^\s/]+(?:/[^\s/]+)*')
 TRACE_KEYS = {'traceparent', 'tracestate', 'baggage'}

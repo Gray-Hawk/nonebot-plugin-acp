@@ -1,4 +1,4 @@
-"""Pinned public ACP v2 Preview verification; see tests/README.md."""
+"""Pinned public ACP v2 Preview verification; see docs/TESTING.md."""
 import asyncio
 from contextlib import asynccontextmanager
 import json

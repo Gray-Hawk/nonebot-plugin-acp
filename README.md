@@ -71,12 +71,12 @@ nonebot-plugin-acp = ["nonebot_plugin_acp"]
 
 本项目的完整配置细节、运维与排障已独立拆分，按需查阅：
 
-| 组件／文档 | 说明 |
+| 文档／组件 | 说明 |
 | --- | --- |
 | **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)** | **完整配置与运维手册**：三大后端 `.env` 范本、全量 YAML 键地图、**定时巡查与订阅风险详解**、三层审批、扩展 MCP 工具集、长期记忆与 `agent-memory`、冷迁移与排障 |
-| **[harness_plugins/README.md](harness_plugins/README.md)** | **对端 Harness 配套插件**：`hermes-acp-v2-nb`（Hermes 网关）与 `dsh-acp-v2-nb`（DeepSeek Harness） |
+| **[docs/HARNESS_PLUGINS.md](docs/HARNESS_PLUGINS.md)** | **对端 Harness 配套插件**：`hermes-acp-v2-nb`（Hermes 网关）与 `dsh-acp-v2-nb`（DeepSeek Harness）安装、构建与隔离测试 |
+| **[docs/TESTING.md](docs/TESTING.md)** | **离线测试指南**：全部使用合成数据与本机回环，不接触生产账号 |
 | `nonebot-plugin-acp-judge` | 可选独立附属插件：使用外部按量小模型 API 进行群聊智能旁听插话、出站外审与主动退窗 |
-| **[tests/README.md](tests/README.md)** | 离线测试说明（全部使用合成数据与本机回环，不接触生产账号） |
 
 ### 对端网关插件安装脚本
 
@@ -87,7 +87,7 @@ python scripts/install_gateway_plugin.py <plugin-name> --plugins-dir /path/to/ga
 python scripts/install_gateway_plugin.py <plugin-name> --dest /path/to/gateway/plugins/<plugin-name>
 ```
 
-附加 `--check` 可只做只读校验；DSH 配套插件 `dsh-acp-v2-nb` 的构建与安装见 [harness_plugins/dsh-acp-v2-nb/README.md](harness_plugins/dsh-acp-v2-nb/README.md)。
+附加 `--check` 可只做只读校验；各对端插件的详细构建、配置与隔离测试见 [docs/HARNESS_PLUGINS.md](docs/HARNESS_PLUGINS.md)。
 
 ## 特定订阅服务条款与合规使用声明
 

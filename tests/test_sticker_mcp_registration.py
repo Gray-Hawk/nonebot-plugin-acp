@@ -26,7 +26,7 @@ class StickerMcpRegistrationTests(unittest.TestCase):
     def tearDown(self) -> None:
         sticker_library._STICKER_FEATURE_ENABLED = False
 
-    def test_search_and_preview_are_registered(self) -> None:
+    def test_search_registered_and_preview_removed(self) -> None:
         real_factory = server.FastMCP
         holder = {}
 
@@ -44,8 +44,9 @@ class StickerMcpRegistrationTests(unittest.TestCase):
                 image_cache=None,
             )
         mcp = holder["mcp"]
-        self.assertIsNotNone(asyncio.run(mcp.get_tool("search_sticker_library")))
-        self.assertIsNotNone(asyncio.run(mcp.get_tool("preview_sticker")))
+        tools = {tool.name for tool in asyncio.run(mcp.list_tools())}
+        self.assertIn("search_sticker_library", tools)
+        self.assertNotIn("preview_sticker", tools)
 
     def test_disabled_switch_removes_search_and_preview(self) -> None:
         sticker_library._STICKER_FEATURE_ENABLED = False

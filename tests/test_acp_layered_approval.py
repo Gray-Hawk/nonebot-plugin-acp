@@ -79,6 +79,56 @@ class TestAuxModelAndConfig(unittest.TestCase):
         fpreview = _permission_preview(file_params, "")
         self.assertIn("路径: /tmp/outside/ext.txt", fpreview)
 
+    def test_permission_preview_supports_dsh_workdir_description_and_safe_fallback(self) -> None:
+        from nonebot_plugin_harness_acp.core.acp.session import Session
+
+        sess = Session()
+        sess.patch_tool_preview({
+            "toolCallId": "call-dsh-1",
+            "name": "bash",
+            "title": "bash",
+            "kind": "execute",
+            "rawInput": {
+                "command": "ls -la /tmp/work",
+                "workdir": "/tmp/dsh-work",
+                "description": "查看临时目录内容",
+                "api_token": "top-secret-xyz",
+            },
+        })
+        merged = sess.patch_tool_preview({"toolCallId": "call-dsh-1", "name": "bash"})
+        self.assertNotIn("api_token", merged.get("rawInput") or {})
+        params = {
+            "title": "Allow bash?",
+            "description": "命令超出只读白名单",
+            "subject": {"type": "tool_call", "toolCall": merged},
+        }
+        preview = _permission_preview(params, "")
+        self.assertIn("操作: ls -la /tmp/work", preview)
+        self.assertIn("工作目录: /tmp/dsh-work", preview)
+        self.assertIn("说明: 命令超出只读白名单", preview)
+        self.assertNotIn("top-secret-xyz", preview)
+
+        # 非标准工具：无 command/path 时给出脱敏摘要，不回退到空白详情，也不泄露敏感键
+        custom_sess = Session()
+        custom_patched = custom_sess.patch_tool_preview({
+            "toolCallId": "call-custom-1",
+            "name": "custom_fetch",
+            "title": "custom_fetch",
+            "rawInput": {
+                "endpoint": "https://example.com/status",
+                "timeout": 15,
+                "secret_key": "should-never-appear",
+            },
+        })
+        custom_preview = _permission_preview(
+            {"title": "Allow custom_fetch?", "subject": {"type": "tool_call", "toolCall": custom_patched}},
+            "",
+        )
+        self.assertIn("endpoint=https://example.com/status", custom_preview)
+        self.assertIn("timeout=15", custom_preview)
+        self.assertNotIn("Agent 未提供操作详情", custom_preview)
+        self.assertNotIn("should-never-appear", custom_preview)
+
 
 class TestLayeredApprovalPolicy(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:

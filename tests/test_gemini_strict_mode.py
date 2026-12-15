@@ -41,9 +41,9 @@ from nonebot_plugin_harness_acp.tasks import idle_actions, proactive_activation
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# 开工前从未改基线捕获的 passive／reactive 投影摘要（固定输入见 _baseline_blocks）。
-PASSIVE_BASELINE_SHA256 = 'a02d146a45aff0c68851ea5d1516e7f8472094e273609d0b8e0acbc6105a4797'
-REACTIVE_BASELINE_SHA256 = '6e030274aca69395ddd0b17b693c850bba9f7c6e26fb5e0d10b098115a224d71'
+# 更新为内联可用表情表后的 passive／reactive 投影摘要（固定输入见 _blocks）。
+PASSIVE_BASELINE_SHA256 = '593c5455bad337d6c154502d710fdd3de5415c7773412f82236b069d8cf5d878'
+REACTIVE_BASELINE_SHA256 = 'efe85e289ad35539eee251291a8c8ccd02424e144e211ce3ceb01847ac4526f0'
 
 STRICT_FORBIDDEN = (
     '群聊', '私聊', 'session_context', 'Message Context', 'Platform:', 'Chat Type:',
@@ -212,7 +212,14 @@ class StrictGateTests(SnapshotTestCase):
 
 class StrictPromptTests(SnapshotTestCase):
     def _blocks(self, *, strict, sticker=True):
-        library = type('Library', (), {'kinds': lambda self: ['开心', '疑惑']})()
+        entries = [
+            SimpleNamespace(id='happy_1', kind='开心', note='开心笑'),
+            SimpleNamespace(id='confuse_1', kind='疑惑', note='歪头疑惑'),
+        ]
+        library = type('Library', (), {
+            'entries': lambda self: entries,
+            'kinds': lambda self: ['开心', '疑惑'],
+        })()
         clear_startup_snapshot()
         with configured(strict_cfg() if strict else plain_cfg()), \
                 patch.object(pb, 'sticker_feature_enabled', return_value=sticker), \
@@ -245,15 +252,17 @@ class StrictPromptTests(SnapshotTestCase):
         text = '\n\n'.join(block['text'] for block in passive)
         for token in ('独立一行 §', '[m:<id>]', '(图#0)', '[文件 m:<id>#fidx:名称]',
                       'get_message_files', 'refs=[{"message_id": X, "idx": N}]',
-                      'search_sticker_library', '当前可用表情类型：开心／疑惑。',
+                      '表情=ID', '  happy_1（开心）：开心笑', '  confuse_1（疑惑）：歪头疑惑',
                       '任务受理与行动诚实', '如实说明阻碍', 'not_final=true', 'reply_to'):
             with self.subTest(token=token):
                 self.assertIn(token, text)
+        self.assertNotIn('preview_sticker', text)
 
     def test_strict_blocks_without_sticker_feature_keep_file_guidance(self):
         passive, _ = self._blocks(strict=True, sticker=False)
         text = '\n\n'.join(block['text'] for block in passive)
         self.assertIn('get_message_files', text)
+        self.assertNotIn('当前可用表情', text)
         self.assertNotIn('search_sticker_library', text)
 
     def test_normal_passive_and_reactive_blocks_match_baseline_bytes(self):
@@ -519,7 +528,14 @@ class StrictAcpPromptTests(unittest.IsolatedAsyncioTestCase):
     async def test_new_and_resume_receive_the_same_strict_system_prompt(self):
         from nonebot_plugin_harness_acp.core.acp import V2Client
 
-        library = type('Library', (), {'kinds': lambda self: ['开心', '疑惑']})()
+        entries = [
+            SimpleNamespace(id='happy_1', kind='开心', note='开心笑'),
+            SimpleNamespace(id='confuse_1', kind='疑惑', note='歪头疑惑'),
+        ]
+        library = type('Library', (), {
+            'entries': lambda self: entries,
+            'kinds': lambda self: ['开心', '疑惑'],
+        })()
         clear_startup_snapshot()
         with configured(strict_cfg()), \
                 patch.object(pb, 'sticker_feature_enabled', return_value=True), \

@@ -22,7 +22,16 @@ class FinalPromptTests(unittest.TestCase):
         self.assertNotIn('帧,同一动图按时间顺序', tool.read_text())
 
     def prompts(self, mode):
-        library = type('Library', (), {'kinds': lambda self: ['开心', '疑惑']})()
+        from types import SimpleNamespace
+
+        entries = [
+            SimpleNamespace(id='happy_1', kind='开心', note='开心笑'),
+            SimpleNamespace(id='confuse_1', kind='疑惑', note='歪头疑惑'),
+        ]
+        library = type('Library', (), {
+            'entries': lambda self: entries,
+            'kinds': lambda self: ['开心', '疑惑'],
+        })()
         with patch.object(plugin_config, "agent_acp_backend", mode), \
                 patch.object(pb, 'sticker_feature_enabled', return_value=True), \
                 patch.object(pb, 'default_sticker_library', return_value=library):
@@ -61,8 +70,11 @@ class FinalPromptTests(unittest.TestCase):
                         self.assertIn('`@QQ号`', prompt)
                         self.assertIn('退出门槛', prompt)
                         self.assertIn('引用后不要再手写同一个首位 @', prompt)
-                    self.assertIn('第一次使用某个表情、还不清楚内容时', prompt)
-                    self.assertIn('当前可用表情类型：开心／疑惑。', prompt)
+                    self.assertIn('直接按下方可用表情表选用，无需预览。', prompt)
+                    self.assertIn('- 当前可用表情：', prompt)
+                    self.assertIn('  happy_1（开心）：开心笑', prompt)
+                    self.assertIn('  confuse_1（疑惑）：歪头疑惑', prompt)
+                    self.assertNotIn('preview_sticker', prompt)
                     self.assertIn('普通用户个人画像', prompt)
                     self.assertIn('主人/管理员的通用偏好', prompt)
                     self.assertIn('refs=[{"message_id": X, "idx": N}]', prompt)

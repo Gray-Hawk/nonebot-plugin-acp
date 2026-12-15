@@ -152,12 +152,12 @@ class ProductionHost:
             )
         elif self.backend == 'agy_stdio':
             from .adapters.agy_stdio import connection_factory
-            from ..mcp_tools import NBMCP_TOOL_NAMES
+            from ..mcp_tools import NBMCP_AUTO_ALLOW_TOOL_NAMES
             options['connect'] = connection_factory(
                 config.agent_acp_argv, config.agent_acp_cwd,
                 {k: v.get_secret_value() for k, v in config.agent_acp_env.items()},
                 model=config.agent_acp_model,
-                mcp_server=mcp_server, mcp_tools=sorted(NBMCP_TOOL_NAMES),
+                mcp_server=mcp_server, mcp_tools=sorted(NBMCP_AUTO_ALLOW_TOOL_NAMES),
             )
         elif self.backend == 'standard' and (config.agent_acp_elicitation_form or mcp_server is not None):
             options['standard_connect'] = partial(V2Client.connect, elicitation_form=config.agent_acp_elicitation_form,

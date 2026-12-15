@@ -22,6 +22,7 @@ from ..core.storage.file_cache import FileCache, default_file_cache_dir
 from ..core.storage.file_downloader import FileDownloader
 from ..core.file_config import load_file_config
 from ..core.mcp_tools import NBMCP_TOOL_NAMES
+from ..core.mcp_tools_config import load_mcp_tools_config
 from ..core.storage.message_store import MessageStore
 from .auth import caller_scope_from_request, resolve_mcp_scope, scope_refusal
 from .tools.get_message_images import (
@@ -30,7 +31,6 @@ from .tools.get_message_images import (
 )
 from .tools.sticker_library import (
     StickerSearchResult,
-    preview_sticker_impl,
     search_sticker_library_impl,
 )
 from ..core.sticker_library import default_sticker_library, sticker_feature_enabled
@@ -88,6 +88,24 @@ from .tools.poke_user import (
     PokeUserInput,
     PokeUserResult,
     poke_user_impl,
+)
+from .tools.vision_utils import (
+    DecodeQrCodeInput,
+    DecodeQrCodeResult,
+    InspectImageRegionInput,
+    decode_qr_code_impl,
+    inspect_image_region_impl,
+)
+from .tools.web_read import (
+    WebFetchInput,
+    WebFetchResult,
+    web_fetch_impl,
+)
+from .tools.anime_media import (
+    BooruSearchInput,
+    ReverseImageSearchInput,
+    booru_search_impl,
+    reverse_image_search_impl,
 )
 
 # capability 协商里要摘掉的 JSON-RPC 入口。FastMCP 的 _setup_handlers 无条件注册
@@ -534,8 +552,8 @@ def build_mcp_app(
         """Search the local sticker library and return a small CSV page.
 
         query matches stable id, kind and note case-insensitively. Leave it empty
-        to browse. limit is clamped to 1..50. Preview a candidate with
-        preview_sticker before sending if its content is uncertain.
+        to browse. limit is clamped to 1..50. Send a chosen entry directly by
+        writing 表情=<id> according to its kind and note.
         """
         result = search_sticker_library_impl(
             query, limit, library=default_sticker_library()
@@ -547,28 +565,8 @@ def build_mcp_app(
         )
         return result
 
-    async def preview_sticker(sticker_id: str) -> list:
-        """Preview one local library sticker by its stable id.
-
-        Uses the same ImageContent and animated-frame extraction path as message
-        image recall. The preview may be compressed; sending always uses the
-        original library file.
-        """
-        blocks = await preview_sticker_impl(
-            sticker_id,
-            library=default_sticker_library(),
-            cfg=load_media_config(),
-        )
-        _log_tool_call(
-            "preview_sticker",
-            f"id={sticker_id}",
-            f"blocks={len(blocks)}",
-        )
-        return blocks
-
     if sticker_feature_enabled():
         mcp.tool()(search_sticker_library)
-        mcp.tool()(preview_sticker)
 
     @mcp.tool()
     async def get_message_files(refs: list[FileRef]) -> GetMessageFilesResult:
@@ -780,6 +778,189 @@ def build_mcp_app(
             + (f" error={_clip(result.error)!r}" if result.error else ""),
         )
         return result
+
+    # --- 可选扩展工具（按 mcp_tools.yaml 启动期定型注册，核心聊天桥工具始终常驻） ---
+    enabled_optional = load_mcp_tools_config().resolved_tools
+
+    async def inspect_image_region(
+        adapter: str,
+        message_id: int,
+        idx: int = 0,
+        group_id: str | None = None,
+        regions: list[list[float]] | None = None,
+        coord_mode: str = "norm1000",
+        rotate: int = 0,
+        frame: int = 0,
+        max_edge: int = 1600,
+    ) -> list:
+        """Crop, rotate and zoom regions of an image already stored in the current chat (read-only, local).
+
+        Use this when small text, distant details, or sideways photos need closer inspection
+        without running shell scripts.
+        - `regions`: up to 4 boxes `[x1, y1, x2, y2]` in normalized 0..1000 coordinates
+          (`coord_mode='norm1000'`, default) or original pixel coordinates (`coord_mode='pixel'`).
+          Omit to inspect the full frame (useful with `rotate` or `frame`).
+        - `rotate`: clockwise angle 0 / 90 / 180 / 270.
+        - `frame`: 0-based frame index for animated images.
+        - Strictly enforces chat CallerScope isolation; out-of-scope ids return not_found.
+        """
+        if "inspect_image_region" not in enabled_optional:
+            return [mcp_types.TextContent(type="text", text=json.dumps({"ok": False, "error": "tool_disabled"}))]
+        inp = InspectImageRegionInput(
+            adapter=adapter,
+            message_id=message_id,
+            idx=idx,
+            group_id=group_id,
+            regions=regions,
+            coord_mode=coord_mode,
+            rotate=rotate,
+            frame=frame,
+            max_edge=max_edge,
+        )
+        blocks = await inspect_image_region_impl(
+            inp, store=message_store, cache=image_cache, scope=caller_scope_from_request()
+        )
+        _log_tool_call(
+            "inspect_image_region",
+            f"m:{message_id}#{idx} adapter={adapter} group={group_id} regions={len(regions or [])} rot={rotate}",
+            f"blocks={len(blocks)}",
+        )
+        return blocks
+
+    async def decode_qr_code(
+        adapter: str,
+        message_id: int,
+        idx: int = 0,
+        group_id: str | None = None,
+        frame: int = 0,
+    ) -> DecodeQrCodeResult:
+        """Decode QR codes or barcodes locally from an image in the current chat (read-only).
+
+        Returns decoded text only and never opens or fetches decoded URLs.
+        Strictly enforces chat CallerScope isolation.
+        """
+        if "decode_qr_code" not in enabled_optional:
+            return DecodeQrCodeResult(ok=False, message_id=message_id, image_idx=idx, error="tool_disabled")
+        inp = DecodeQrCodeInput(
+            adapter=adapter,
+            message_id=message_id,
+            idx=idx,
+            group_id=group_id,
+            frame=frame,
+        )
+        result = await decode_qr_code_impl(
+            inp, store=message_store, cache=image_cache, scope=caller_scope_from_request()
+        )
+        _log_tool_call(
+            "decode_qr_code",
+            f"m:{message_id}#{idx} adapter={adapter} group={group_id}",
+            f"ok={result.ok} engine={result.engine} codes={len(result.codes)}"
+            + (f" error={_clip(result.error)!r}" if result.error else ""),
+        )
+        return result
+
+    async def booru_search(
+        tags: str,
+        source: str = "auto",
+        rating: str = "general",
+        limit: int = 10,
+        download_index: int | None = None,
+        perturb: bool = True,
+    ) -> list:
+        """Search static anime illustration posts on Gelbooru / Danbooru and optionally download one into plugin scratch.
+
+        - `source='auto'` prefers Gelbooru when AGENT_MCP_GELBOORU_API_KEY and
+          AGENT_MCP_GELBOORU_USER_ID are set, otherwise falls back to Danbooru.
+        - `rating`: 'general' (default), 'sensitive', 'questionable', or 'explicit'.
+        - Pass `download_index` (0-based) to download that candidate into the plugin's
+          scratch/booru directory and return a preview ImageContent for visual inspection.
+        """
+        if "booru_search" not in enabled_optional:
+            return [mcp_types.TextContent(type="text", text=json.dumps({"ok": False, "error": "tool_disabled"}))]
+        inp = BooruSearchInput(
+            tags=tags,
+            source=source,
+            rating=rating,
+            limit=limit,
+            download_index=download_index,
+            perturb=perturb,
+        )
+        blocks = await booru_search_impl(inp)
+        _log_tool_call(
+            "booru_search",
+            f"source={source} rating={rating} limit={limit} dl={download_index}",
+            f"blocks={len(blocks)}",
+        )
+        return blocks
+
+    async def reverse_image_search(
+        adapter: str,
+        message_id: int,
+        idx: int = 0,
+        group_id: str | None = None,
+        engine: str = "auto",
+        frame: int | None = None,
+    ) -> dict[str, Any]:
+        """Reverse-search an image already stored in the current chat by m:id (never accepts arbitrary local paths).
+
+        Engines:
+        - `auto`: SauceNAO (when AGENT_MCP_SAUCENAO_API_KEY is set) -> IQDB (keyless)
+          -> Google Cloud Vision Web Detection (when AGENT_MCP_GOOGLE_VISION_API_KEY is set).
+        - Explicit engine: 'saucenao', 'iqdb', 'tracemoe' (anime screenshots, keyless),
+          or 'google_vision' (general photos/web matches via direct byte upload).
+        """
+        if "reverse_image_search" not in enabled_optional:
+            return {"ok": False, "message_id": message_id, "image_idx": idx, "error": "tool_disabled"}
+        inp = ReverseImageSearchInput(
+            adapter=adapter,
+            message_id=message_id,
+            idx=idx,
+            group_id=group_id,
+            engine=engine,
+            frame=frame,
+        )
+        result = await reverse_image_search_impl(
+            inp, store=message_store, cache=image_cache, scope=caller_scope_from_request()
+        )
+        _log_tool_call(
+            "reverse_image_search",
+            f"m:{message_id}#{idx} adapter={adapter} group={group_id} engine={engine}",
+            f"ok={result.get('ok')} tried={result.get('engines_tried')}"
+            + (f" error={_clip(result.get('error'))!r}" if result.get("error") else ""),
+        )
+        return result
+
+    async def web_fetch(
+        url: str,
+        max_chars: int = 12000,
+    ) -> WebFetchResult:
+        """Fetch a single public http(s) webpage and extract readable plain text.
+
+        Blocks loopback, private, link-local, and reserved IPs across every redirect hop,
+        caps raw downloads at 2MB, and marks returned text as untrusted web content.
+        """
+        if "web_fetch" not in enabled_optional:
+            return WebFetchResult(ok=False, url=url, error="tool_disabled")
+        inp = WebFetchInput(url=url, max_chars=max_chars)
+        result = await web_fetch_impl(inp)
+        _log_tool_call(
+            "web_fetch",
+            f"url_len={len(url)} max_chars={max_chars}",
+            f"ok={result.ok} status={result.status_code} text_len={len(result.text)}"
+            + (f" error={_clip(result.error)!r}" if result.error else ""),
+        )
+        return result
+
+    if "inspect_image_region" in enabled_optional:
+        mcp.tool()(inspect_image_region)
+    if "decode_qr_code" in enabled_optional:
+        mcp.tool()(decode_qr_code)
+    if "booru_search" in enabled_optional:
+        mcp.tool()(booru_search)
+    if "reverse_image_search" in enabled_optional:
+        mcp.tool()(reverse_image_search)
+    if "web_fetch" in enabled_optional:
+        mcp.tool()(web_fetch)
 
     http_app = mcp.http_app()
 

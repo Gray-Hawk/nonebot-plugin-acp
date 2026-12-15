@@ -232,17 +232,38 @@ def _private_protocol_block() -> str:
 _FILE_TOOL_GUIDANCE = FILE_TOOL_GUIDANCE
 
 _STICKER_TOOL_GUIDANCE = STICKER_TOOL_GUIDANCE
+# 单次系统提示词最多直接内联的表情条数；超出时截断并提示改用检索工具兜底。
+STICKER_PROMPT_INLINE_LIMIT = 50
+
+
+def _format_sticker_entry_line(entry: Any) -> str:
+    """将单条表情压成不泄露本地文件名的单行提示词条目。"""
+    kind = " ".join((entry.kind or "").split())
+    note = " ".join((entry.note or "").split())
+    head = f"{entry.id}（{kind}）" if kind else entry.id
+    return f"  {head}：{note}" if note else f"  {head}"
 
 
 def _render_sticker_tool_guidance() -> str:
-    """保留静态用法，只按当前索引追加 kind 清单，不带 ID、备注或文件名。"""
+    """按当前索引内联可用表情表（最多 50 条，不暴露文件名），大库超限时提示检索工具。"""
     text = _STICKER_TOOL_GUIDANCE
-    kinds = default_sticker_library().kinds()
-    if kinds:
-        lines: list[str] = text.splitlines()
-        lines.insert(2, "- 当前可用表情类型：" + "／".join(kinds) + "。")
-        text = "\n".join(lines)
-    return text
+    entries = default_sticker_library().entries()
+    if not entries:
+        return text
+    total = len(entries)
+    limit = STICKER_PROMPT_INLINE_LIMIT
+    shown = entries[:limit]
+    if total > limit:
+        header = (
+            f"- 当前可用表情（已列出前 {limit}／共 {total} 条，"
+            "其余可用 search_sticker_library 按类型／说明检索）："
+        )
+    else:
+        header = "- 当前可用表情："
+    lines = text.splitlines()
+    lines.append(header)
+    lines.extend(_format_sticker_entry_line(entry) for entry in shown)
+    return "\n".join(lines)
 
 # 本部署补丁: 群档案启用时的记忆写入路由提示。
 # 路径根需动态跟随 agent_custom_dir 配置，不能写死。

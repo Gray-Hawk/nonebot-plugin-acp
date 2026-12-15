@@ -1,0 +1,476 @@
+"""可选扩展 MCP 工具（mcp_tools.yaml + vision_utils / anime_media / web_read）单元测试。"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import httpx
+from PIL import Image
+
+_SCRATCH = tempfile.TemporaryDirectory()
+_ROOT = Path(_SCRATCH.name)
+os.environ["LOCALSTORE_DATA_DIR"] = str(_ROOT / "data")
+os.environ["AGENT_PLUGIN_CUSTOM_DIR"] = str(_ROOT / "cfg")
+(_ROOT / "cfg").mkdir(exist_ok=True)
+
+from tests import _bootstrap  # noqa: F401,E402
+from nonebot_plugin_harness_acp.core.mcp_tools import (  # noqa: E402
+    NBMCP_AUTO_ALLOW_TOOL_NAMES,
+    NBMCP_CORE_TOOL_NAMES,
+    NBMCP_NETWORK_OPTIONAL_TOOLS,
+    NBMCP_TOOL_NAMES,
+    expand_optional_tools,
+)
+from nonebot_plugin_harness_acp.core.mcp_tools_config import (  # noqa: E402
+    McpToolsConfig,
+    parse_mcp_tools_config,
+)
+from nonebot_plugin_harness_acp.core.routing import CallerScope  # noqa: E402
+from nonebot_plugin_harness_acp.mcp import server  # noqa: E402
+from nonebot_plugin_harness_acp.mcp.tools.anime_media import (  # noqa: E402
+    BooruSearchInput,
+    ReverseImageSearchInput,
+    booru_search_impl,
+    reverse_image_search_impl,
+)
+from nonebot_plugin_harness_acp.mcp.tools.vision_utils import (  # noqa: E402
+    DecodeQrCodeInput,
+    InspectImageRegionInput,
+    _SessionCropRateLimiter,
+    decode_qr_code_impl,
+    inspect_image_region_impl,
+)
+from nonebot_plugin_harness_acp.mcp.tools.web_read import (  # noqa: E402
+    WebFetchInput,
+    validate_public_http_url,
+    web_fetch_impl,
+)
+
+
+def _make_test_png(size: tuple[int, int] = (200, 100), color: tuple[int, int, int] = (220, 40, 40)) -> bytes:
+    buf = io.BytesIO()
+    im = Image.new("RGB", size, color)
+    im.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _make_test_gif() -> bytes:
+    f0 = Image.new("RGB", (80, 60), (255, 0, 0))
+    f1 = Image.new("RGB", (80, 60), (0, 255, 0))
+    f2 = Image.new("RGB", (80, 60), (0, 0, 255))
+    buf = io.BytesIO()
+    f0.save(buf, format="GIF", save_all=True, append_images=[f1, f2], duration=100, loop=0)
+    return buf.getvalue()
+
+
+class _FakeStore:
+    def __init__(self, targets: dict[int, tuple[str, str | None, str]], metas: dict[int, list[dict]]) -> None:
+        self._targets = targets
+        self._metas = metas
+
+    def get_message_targets(self, ids: list[int]) -> dict[int, tuple[str, str | None, str]]:
+        return {mid: self._targets[mid] for mid in ids if mid in self._targets}
+
+    def get_message_images_meta(self, ids: list[int]) -> dict[int, list[dict]]:
+        return {mid: self._metas.get(mid, []) for mid in ids}
+
+
+class _FakeCache:
+    def __init__(self, blobs: dict[str, tuple[bytes, str]]) -> None:
+        self._blobs = blobs
+
+    def get_bytes(self, sha: str):
+        return self._blobs.get(sha)
+
+
+def _group_scope(group_id: str = "1001", adapter: str = "milky") -> CallerScope:
+    from types import SimpleNamespace
+
+    cred = SimpleNamespace(
+        session_key=f"{adapter}:group:{group_id}",
+        session_id=f"sid-{group_id}",
+        route=(adapter, False, "9001", group_id),
+    )
+    return CallerScope(kind="acp", acp=cred)
+
+
+async def _public_resolver(host: str, port: int):
+    return ["93.184.216.34"]
+
+
+class McpToolsConfigAndRegistrationTests(unittest.TestCase):
+    def test_expand_bundles_and_unknowns(self) -> None:
+        resolved, unknown = expand_optional_tools(["vision_utils", "web_fetch", "no_such_tool"])
+        self.assertEqual(resolved, frozenset({"inspect_image_region", "decode_qr_code", "web_fetch"}))
+        self.assertEqual(unknown, ("no_such_tool",))
+
+    def test_security_decoupling_network_tools_not_auto_allowed(self) -> None:
+        self.assertTrue(NBMCP_CORE_TOOL_NAMES.issubset(NBMCP_AUTO_ALLOW_TOOL_NAMES))
+        self.assertIn("inspect_image_region", NBMCP_AUTO_ALLOW_TOOL_NAMES)
+        self.assertIn("decode_qr_code", NBMCP_AUTO_ALLOW_TOOL_NAMES)
+        for net_tool in NBMCP_NETWORK_OPTIONAL_TOOLS:
+            self.assertNotIn(net_tool, NBMCP_AUTO_ALLOW_TOOL_NAMES)
+            self.assertIn(net_tool, NBMCP_TOOL_NAMES)
+
+    def test_parse_empty_and_default(self) -> None:
+        self.assertEqual(parse_mcp_tools_config({}).resolved_tools, frozenset({"inspect_image_region", "decode_qr_code"}))
+        self.assertEqual(parse_mcp_tools_config({"enabled": []}).resolved_tools, frozenset())
+        self.assertEqual(
+            parse_mcp_tools_config({"enabled": ["anime_media", "web_read"]}).resolved_tools,
+            frozenset({"booru_search", "reverse_image_search", "web_fetch"}),
+        )
+
+    def test_server_registration_follows_config_snapshot(self) -> None:
+        real_factory = server.FastMCP
+
+        def build_and_list(cfg: McpToolsConfig) -> set[str]:
+            holder: dict = {}
+
+            def capture(*args, **kwargs):
+                inst = real_factory(*args, **kwargs)
+                holder["mcp"] = inst
+                return inst
+
+            with patch.object(server, "FastMCP", new=capture), patch.object(
+                server, "load_mcp_tools_config", return_value=cfg
+            ):
+                server.build_mcp_app(
+                    message_buffer=None,
+                    active_sessions=None,
+                    bot_registry=None,
+                    message_store=None,
+                    image_cache=None,
+                )
+            return {t.name for t in asyncio.run(holder["mcp"].list_tools())}
+
+        empty_tools = build_and_list(McpToolsConfig(enabled=(), resolved_tools=frozenset()))
+        self.assertIn("push_message", empty_tools)
+        self.assertNotIn("inspect_image_region", empty_tools)
+        self.assertNotIn("web_fetch", empty_tools)
+
+        all_cfg = parse_mcp_tools_config({"enabled": ["vision_utils", "anime_media", "web_read"]})
+        all_tools = build_and_list(all_cfg)
+        for name in ("inspect_image_region", "decode_qr_code", "booru_search", "reverse_image_search", "web_fetch"):
+            self.assertIn(name, all_tools)
+
+
+class VisionUtilsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_inspect_image_region_norm_pixel_rotate_and_scope(self) -> None:
+        png = _make_test_png((200, 100), (10, 20, 230))
+        store = _FakeStore(
+            targets={42: ("milky", "1001", "9001")},
+            metas={42: [{"idx": 0, "sha256": "sha_png", "mime_type": "image/png", "kind": "image"}]},
+        )
+        cache = _FakeCache({"sha_png": (png, "image/png")})
+        limiter = _SessionCropRateLimiter(window_sec=60.0, max_calls=2)
+
+        # 跨群越权按 not_found
+        denied = await inspect_image_region_impl(
+            InspectImageRegionInput(adapter="milky", message_id=42, group_id="9999"),
+            store=store,
+            cache=cache,
+            scope=_group_scope("9999"),
+            limiter=limiter,
+        )
+        self.assertEqual(json.loads(denied[0].text)["error"], "not_found")
+
+        # 正常 90° 旋转（200x100 -> 100x200）+ 双区域裁切
+        blocks = await inspect_image_region_impl(
+            InspectImageRegionInput(
+                adapter="milky",
+                message_id=42,
+                group_id="1001",
+                regions=[[0, 0, 500, 500], [500, 500, 1000, 1000]],
+                coord_mode="norm1000",
+                rotate=90,
+            ),
+            store=store,
+            cache=cache,
+            scope=_group_scope("1001"),
+            limiter=limiter,
+        )
+        header = json.loads(blocks[0].text)
+        self.assertTrue(header["ok"])
+        self.assertEqual(header["orig_size"], [100, 200])
+        self.assertEqual(len(header["crops"]), 2)
+        self.assertEqual(header["crops"][0]["pixel_box"], [0, 0, 50, 100])
+        self.assertEqual(sum(1 for b in blocks if type(b).__name__ == "ImageContent"), 2)
+
+        # 触发同会话滑窗限流（max_calls=2，再呼 2 次后第 3 次被拦）
+        await inspect_image_region_impl(
+            InspectImageRegionInput(adapter="milky", message_id=42, group_id="1001"),
+            store=store,
+            cache=cache,
+            scope=_group_scope("1001"),
+            limiter=limiter,
+        )
+        throttled = await inspect_image_region_impl(
+            InspectImageRegionInput(adapter="milky", message_id=42, group_id="1001"),
+            store=store,
+            cache=cache,
+            scope=_group_scope("1001"),
+            limiter=limiter,
+        )
+        self.assertEqual(json.loads(throttled[0].text)["error"], "rate_limit_exceeded")
+
+    async def test_inspect_animated_frame_selection(self) -> None:
+        gif = _make_test_gif()
+        store = _FakeStore(
+            targets={55: ("milky", "1001", "9001")},
+            metas={55: [{"idx": 0, "sha256": "sha_gif", "mime_type": "image/gif", "kind": "image"}]},
+        )
+        cache = _FakeCache({"sha_gif": (gif, "image/gif")})
+        blocks = await inspect_image_region_impl(
+            InspectImageRegionInput(adapter="milky", message_id=55, group_id="1001", frame=2),
+            store=store,
+            cache=cache,
+            scope=_group_scope("1001"),
+            limiter=_SessionCropRateLimiter(),
+        )
+        header = json.loads(blocks[0].text)
+        self.assertTrue(header["ok"])
+        self.assertEqual(header["frame"], 2)
+        self.assertEqual(header["total_frames"], 3)
+
+    async def test_decode_qr_scope_and_local_zbar(self) -> None:
+        png = _make_test_png((120, 120), (255, 255, 255))
+        store = _FakeStore(
+            targets={70: ("milky", "1001", "9001")},
+            metas={70: [{"idx": 0, "sha256": "sha_blank", "mime_type": "image/png", "kind": "image"}]},
+        )
+        cache = _FakeCache({"sha_blank": (png, "image/png")})
+
+        # 越权拒绝
+        denied = await decode_qr_code_impl(
+            DecodeQrCodeInput(adapter="milky", message_id=70, group_id="2002"),
+            store=store,
+            cache=cache,
+            scope=_group_scope("2002"),
+        )
+        self.assertFalse(denied.ok)
+        self.assertEqual(denied.error, "not_found")
+
+        # 解码器缺失降级
+        missing = await decode_qr_code_impl(
+            DecodeQrCodeInput(adapter="milky", message_id=70, group_id="1001"),
+            store=store,
+            cache=cache,
+            scope=_group_scope("1001"),
+            zbar_binary="",
+        )
+        self.assertFalse(missing.ok)
+        self.assertEqual(missing.error, "qr_decoder_unavailable")
+
+        # 若本机装了 zbarimg，实跑一次空白图应正常返回 ok=True 且 codes=[]
+        if shutil.which("zbarimg"):
+            real = await decode_qr_code_impl(
+                DecodeQrCodeInput(adapter="milky", message_id=70, group_id="1001"),
+                store=store,
+                cache=cache,
+                scope=_group_scope("1001"),
+            )
+            self.assertTrue(real.ok)
+            self.assertEqual(real.engine, "zbarimg")
+            self.assertEqual(real.codes, [])
+
+
+class WebReadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ssrf_blocks_private_loopback_and_schemes(self) -> None:
+        for bad_url in (
+            "file:///etc/passwd",
+            "http://127.0.0.1:8643/mcp",
+            "http://localhost:3080/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.1/admin",
+            "http://192.168.1.1/",
+            "http://[::1]:8080/",
+            "https://user:pass@example.com/",
+        ):
+            _, err = await validate_public_http_url(bad_url)
+            self.assertIsNotNone(err, f"should block {bad_url}")
+
+        async def evil_dns(host: str, port: int):
+            return ["127.0.0.1"]
+
+        _, err = await validate_public_http_url("https://rebind.example.com/", resolver=evil_dns)
+        self.assertEqual(err, "private_or_loopback_ip")
+
+    async def test_web_fetch_blocks_redirect_to_loopback(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(302, headers={"Location": "http://127.0.0.1:8643/mcp"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            res = await web_fetch_impl(
+                WebFetchInput(url="https://example.com/start"),
+                resolver=_public_resolver,
+                http_client=client,
+            )
+        self.assertFalse(res.ok)
+        self.assertEqual(res.error, "private_or_loopback_ip")
+
+    async def test_web_fetch_extracts_clean_html_and_truncates(self) -> None:
+        html_doc = (
+            "<html><head><title>测试  标题</title><style>body{color:red}</style></head>"
+            "<body><nav>导航栏忽略</nav><main><h1>章节一</h1><p>正文段落内容</p>"
+            "<script>alert(1)</script></main><footer>页脚忽略</footer></body></html>"
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, headers={"Content-Type": "text/html; charset=utf-8"}, text=html_doc)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            res = await web_fetch_impl(
+                WebFetchInput(url="https://example.com/page", max_chars=500),
+                resolver=_public_resolver,
+                http_client=client,
+            )
+        self.assertTrue(res.ok)
+        self.assertEqual(res.title, "测试 标题")
+        self.assertIn("章节一", res.text)
+        self.assertIn("正文段落内容", res.text)
+        self.assertNotIn("导航栏忽略", res.text)
+        self.assertNotIn("alert(1)", res.text)
+        self.assertNotIn("页脚忽略", res.text)
+        self.assertIn("不可信", res.notice)
+
+
+class AnimeMediaTests(unittest.IsolatedAsyncioTestCase):
+    async def test_booru_search_fallback_and_download_preview(self) -> None:
+        sample_png = _make_test_png((64, 64), (80, 160, 240))
+        seen_headers: dict[str, str] = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "danbooru.donmai.us":
+                return httpx.Response(
+                    200,
+                    json=[
+                        {"id": 1, "score": 99, "rating": "g", "file_url": "https://cdn.donmai.us/a.mp4"},
+                        {"id": 2, "score": 50, "rating": "g", "image_width": 64, "image_height": 64,
+                         "file_url": "https://cdn.donmai.us/b.png", "tag_string_character": "atri"},
+                    ],
+                )
+            if request.url.host == "cdn.donmai.us":
+                seen_headers.update(dict(request.headers))
+                return httpx.Response(200, content=sample_png, headers={"Content-Type": "image/png"})
+            return httpx.Response(404)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                blocks = await booru_search_impl(
+                    BooruSearchInput(tags="atri", source="auto", download_index=0, perturb=True),
+                    resolver=_public_resolver,
+                    http_client=client,
+                    env={},
+                    scratch_root=Path(tmp),
+                )
+            header = json.loads(blocks[0].text)
+            self.assertTrue(header["ok"])
+            self.assertEqual(header["source"], "danbooru")
+            self.assertEqual(header["count"], 1)  # mp4 已过滤
+            self.assertTrue(header["download"]["ok"])
+            saved = Path(header["download"]["local_path"])
+            self.assertTrue(saved.is_file())
+            self.assertEqual(sum(1 for b in blocks if type(b).__name__ == "ImageContent"), 1)
+
+    async def test_reverse_image_search_engines_and_google_vision(self) -> None:
+        png = _make_test_png((90, 90), (20, 120, 60))
+        store = _FakeStore(
+            targets={88: ("milky", "1001", "9001")},
+            metas={88: [{"idx": 0, "sha256": "sha_rev", "mime_type": "image/png", "kind": "image"}]},
+        )
+        cache = _FakeCache({"sha_rev": (png, "image/png")})
+        gv_payloads: list[dict] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "iqdb.org":
+                return httpx.Response(
+                    200,
+                    text="<table><tr><td>35% similarity</td><td><a href='//danbooru.donmai.us/posts/1'>x</a></td></tr></table>",
+                )
+            if request.url.host == "vision.googleapis.com":
+                body = json.loads(request.content.decode("utf-8"))
+                gv_payloads.append(body)
+                return httpx.Response(
+                    200,
+                    json={
+                        "responses": [{
+                            "webDetection": {
+                                "bestGuessLabels": [{"label": "golden retriever"}],
+                                "webEntities": [{"description": "Dog", "score": 0.91}],
+                                "pagesWithMatchingImages": [{"url": "https://example.com/dog", "pageTitle": "Dog Page"}],
+                            }
+                        }]
+                    },
+                )
+            if request.url.host == "api.trace.moe":
+                return httpx.Response(
+                    200,
+                    json={
+                        "result": [{
+                            "similarity": 0.9412,
+                            "episode": 3,
+                            "from": 120.5,
+                            "filename": "ep3.mp4",
+                            "anilist": {"title": {"native": "测试番", "romaji": "Test", "english": "Test"}},
+                        }]
+                    },
+                )
+            return httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            # auto：无 SauceNAO -> 先 IQDB（35% < 60%）-> 自动补跑 google_vision 直传字节
+            res = await reverse_image_search_impl(
+                ReverseImageSearchInput(adapter="milky", message_id=88, group_id="1001", engine="auto"),
+                store=store,
+                cache=cache,
+                scope=_group_scope("1001"),
+                http_client=client,
+                env={"AGENT_MCP_GOOGLE_VISION_API_KEY": "fake-gv-key"},
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["engines_tried"], ["iqdb", "google_vision"])
+            gv_res = res["results"][1]
+            self.assertEqual(gv_res["best_guess_labels"], ["golden retriever"])
+            self.assertEqual(gv_res["pages"][0]["url"], "https://example.com/dog")
+            # 确认直传 base64 字节而非公网 URL
+            img_obj = gv_payloads[0]["requests"][0]["image"]
+            self.assertIn("content", img_obj)
+            self.assertNotIn("source", img_obj)
+            self.assertTrue(len(base64.b64decode(img_obj["content"])) > 0)
+
+            # 显式 tracemoe
+            tm = await reverse_image_search_impl(
+                ReverseImageSearchInput(adapter="milky", message_id=88, group_id="1001", engine="tracemoe"),
+                store=store,
+                cache=cache,
+                scope=_group_scope("1001"),
+                http_client=client,
+                env={},
+            )
+            self.assertTrue(tm["ok"])
+            self.assertEqual(tm["results"][0]["hits"][0]["anime_native"], "测试番")
+
+            # 越权隔离
+            denied = await reverse_image_search_impl(
+                ReverseImageSearchInput(adapter="milky", message_id=88, group_id="9999", engine="iqdb"),
+                store=store,
+                cache=cache,
+                scope=_group_scope("9999"),
+                http_client=client,
+                env={},
+            )
+            self.assertFalse(denied["ok"])
+            self.assertEqual(denied["error"], "not_found")
+
+
+if __name__ == "__main__":
+    unittest.main()

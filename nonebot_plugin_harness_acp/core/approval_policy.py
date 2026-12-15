@@ -405,12 +405,18 @@ async def evaluate_permission(
     # 3. L1：群聊／非主人私聊机械自动放行（路径白名单只读 ＋ 沙箱普通产物写入）
     if not command and resolved_paths and all(rp is not None for rp in resolved_paths):
         real_list = [rp for rp in resolved_paths if rp is not None]
-        if kind == "read" or tool_name in ("read_file", "view_file", "list_dir", "grep_search", "find_by_name"):
+        if kind in ("read", "search") or tool_name in (
+            "read", "read_image", "read_file", "view_file", "list_dir",
+            "glob", "grep", "grep_search", "find_by_name",
+        ):
             read_roots = _read_whitelist_roots(policy)
             if read_roots and all(_in_any_root(rp, read_roots) and not _is_sensitive_path(rp) for rp in real_list):
                 logger.debug(f"[ACP approval] L1 白名单只读自动放行 key={session_key}")
                 return "allow", "L1 白名单只读放行"
-        elif kind == "edit" or tool_name in ("write_file", "write_to_file", "edit_file", "replace_file_content"):
+        elif kind == "edit" or tool_name in (
+            "write", "edit", "apply_patch",
+            "write_file", "write_to_file", "edit_file", "replace_file_content",
+        ):
             write_roots = _write_sandbox_roots()
             if (
                 write_roots

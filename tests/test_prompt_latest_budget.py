@@ -28,8 +28,20 @@ SAMPLE_PROFILE = (
     "群规：尊重他人，不刷屏。\n"
     "</group_profile>"
 )
+FAKE_STICKER_ENTRIES = [
+    type("Entry", (), {"id": "s_happy", "kind": "开心", "note": "开心大笑"})(),
+    type("Entry", (), {"id": "s_confuse", "kind": "疑惑", "note": "满脸问号"})(),
+    type("Entry", (), {"id": "s_speechless", "kind": "无语", "note": "无语凝噎"})(),
+    type("Entry", (), {"id": "s_cry", "kind": "委屈", "note": "委屈巴巴"})(),
+    type("Entry", (), {"id": "s_ok", "kind": "赞同", "note": "鼓掌赞同"})(),
+]
 FAKE_STICKER_LIB = type(
-    "FakeStickerLib", (), {"kinds": lambda self: ["开心", "疑惑", "无语", "委屈", "赞同"]}
+    "FakeStickerLib",
+    (),
+    {
+        "entries": lambda self: FAKE_STICKER_ENTRIES,
+        "kinds": lambda self: ["开心", "疑惑", "无语", "委屈", "赞同"],
+    },
 )()
 
 
@@ -201,10 +213,11 @@ class PromptLatestSemanticFidelityTests(unittest.TestCase):
             "local_path",
             "error",
             # 表情库
-            "search_sticker_library",
-            "preview_sticker",
             "表情=ID",
-            "当前可用表情类型：开心／疑惑／无语／委屈／赞同。",
+            "无需预览",
+            "- 当前可用表情：",
+            "  s_happy（开心）：开心大笑",
+            "  s_ok（赞同）：鼓掌赞同",
             # 身份与归属与纪律
             "<session_context>",
             "<pinned_tasks>",

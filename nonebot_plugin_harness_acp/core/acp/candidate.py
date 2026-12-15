@@ -368,8 +368,8 @@ def redact_acp_text(value: str, secrets=()) -> str:
 
 
 def _permission_preview(params: dict, bearer: str) -> str:
-    # Format only known fields; raw tool input/output and opaque metadata are
-    # not a safe preview. Redact before notifying or storing a pending record.
+    # Format known fields and a safe redacted fallback summary of scalar
+    # rawInput fields. Redact before notifying or storing a pending record.
     subject = params.get('subject')
     subject = subject if isinstance(subject, dict) else {}
     tool = subject.get('toolCall') if subject.get('type') == 'tool_call' else None
@@ -389,8 +389,15 @@ def _permission_preview(params: dict, bearer: str) -> str:
         plain(command.get('command'))
         or plain(command.get('CommandLine'))
         or plain(command.get('command_line'))
+        or plain(command.get('cmd'))
     )
-    cwd = plain(command.get('cwd')) or plain(command.get('Cwd'))
+    cwd = (
+        plain(command.get('cwd'))
+        or plain(command.get('Cwd'))
+        or plain(command.get('workdir'))
+        or plain(command.get('Workdir'))
+        or plain(command.get('working_directory'))
+    )
     locations = tool.get('locations')
     paths = ([plain(item.get('path')) for item in locations if isinstance(item, dict)]
              if isinstance(locations, list) else [])
@@ -399,8 +406,54 @@ def _permission_preview(params: dict, bearer: str) -> str:
         for key in ('path', 'Path', 'file_path', 'FilePath', 'TargetFile', 'target_file')
     ]
     paths = list(dict.fromkeys(p for p in [*extra_paths, *paths] if p))
-    return '\n'.join([title, f'操作: {operation or plain(tool.get("name")) or "Agent 未提供操作详情"}',
-                      f'工作目录: {cwd or "Agent 未提供"}', *(f'路径: {p}' for p in paths)])
+
+    if not operation:
+        mcp_server = plain(raw_input.get('ServerName'))
+        mcp_tool = plain(raw_input.get('ToolName'))
+        if mcp_server and mcp_tool:
+            operation = f'MCP {mcp_server}.{mcp_tool}'
+        else:
+            fallback_parts = [
+                plain(raw_input.get(k))
+                for k in ('url', 'query', 'description', 'toolSummary')
+            ]
+            fallback_parts = [p for p in fallback_parts if p]
+            if fallback_parts:
+                operation = ' | '.join(fallback_parts)[:240]
+            else:
+                skip_keys = {
+                    'command', 'CommandLine', 'command_line', 'cmd',
+                    'cwd', 'Cwd', 'workdir', 'Workdir', 'working_directory',
+                    'path', 'Path', 'file_path', 'FilePath', 'TargetFile', 'target_file',
+                    'description', 'toolSummary', 'url', 'query', 'ServerName', 'ToolName',
+                }
+                sensitive_parts = ('key', 'token', 'secret', 'pass', 'auth', 'cookie', 'bearer', 'credential')
+                pairs = []
+                for k, v in raw_input.items():
+                    if not isinstance(k, str) or k in skip_keys:
+                        continue
+                    if any(part in k.lower() for part in sensitive_parts):
+                        continue
+                    if isinstance(v, (str, int, float, bool)):
+                        val_text = plain('true' if v is True else 'false' if v is False else str(v))
+                        if val_text:
+                            pairs.append(f'{k}={val_text[:80]}')
+                    if len(pairs) >= 4:
+                        break
+                if pairs:
+                    operation = ', '.join(pairs)[:240]
+
+    note = plain(params.get('description')) or plain(raw_input.get('description')) or plain(raw_input.get('toolSummary'))
+    display_op = operation or plain(tool.get('name')) or 'Agent 未提供操作详情'
+    lines = [
+        title,
+        f'操作: {display_op}',
+        f'工作目录: {cwd or "Agent 未提供"}',
+    ]
+    if note and note not in (title, display_op):
+        lines.append(f'说明: {note[:240]}')
+    lines.extend(f'路径: {p}' for p in paths)
+    return '\n'.join(lines)
 
 
 def _content_blocks(content) -> list[dict]:

@@ -177,20 +177,43 @@ class Session:
         if not isinstance(tool_id, str):
             return {}
         previous = self._tool_previews.get(tool_id, {})
-        # Save only fields shown in the operation preview, never opaque tool
-        # payloads. Omitted fields retain their value; null/invalid values clear it.
+        # Save only preview-safe fields, never opaque blobs or secret keys.
+        # Omitted fields retain their value; null/invalid values clear it.
         current = dict(previous)
         raw_input_keys = (
-            'command', 'CommandLine', 'command_line',
-            'cwd', 'Cwd',
+            'command', 'CommandLine', 'command_line', 'cmd',
+            'cwd', 'Cwd', 'workdir', 'Workdir', 'working_directory',
             'path', 'Path', 'file_path', 'FilePath', 'TargetFile', 'target_file',
+            'description', 'toolSummary', 'url', 'query', 'ServerName', 'ToolName',
+        )
+        sensitive_key_parts = (
+            'key', 'token', 'secret', 'pass', 'auth', 'cookie', 'bearer', 'credential',
         )
         for key in ('title', 'name', 'kind', 'rawInput', 'locations'):
             if key not in patch:
                 continue
             value = patch[key]
             if key == 'rawInput' and isinstance(value, dict):
-                current[key] = {k: value[k] for k in raw_input_keys if isinstance(value.get(k), str)}
+                kept = {k: value[k] for k in raw_input_keys if isinstance(value.get(k), str)}
+                extra = 0
+                for k, v in value.items():
+                    if extra >= 6:
+                        break
+                    if not isinstance(k, str) or k in kept:
+                        continue
+                    k_lower = k.lower()
+                    if any(part in k_lower for part in sensitive_key_parts):
+                        continue
+                    if isinstance(v, bool):
+                        kept[k] = 'true' if v else 'false'
+                        extra += 1
+                    elif isinstance(v, (int, float)):
+                        kept[k] = str(v)
+                        extra += 1
+                    elif isinstance(v, str) and v.strip():
+                        kept[k] = v[:240]
+                        extra += 1
+                current[key] = kept
             elif key == 'locations' and isinstance(value, list):
                 current[key] = [{'path': loc['path']} for loc in value if isinstance(loc, dict)
                                 and isinstance(loc.get('path'), str)]

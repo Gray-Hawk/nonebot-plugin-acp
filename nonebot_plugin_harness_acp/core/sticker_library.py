@@ -128,6 +128,10 @@ class StickerLibrary:
         bounded = max(1, min(50, int(limit)))
         return rows[:bounded], len(rows)
 
+    def entries(self) -> list[StickerEntry]:
+        """按 index.csv 登记顺序返回当前全部有效条目，供系统提示词按签名热更新。"""
+        return list(self._load().values())
+
     def kinds(self) -> list[str]:
         """返回去重、稳定排序的非空类型，供提示词按索引签名热更新。"""
         return sorted({row.kind for row in self._load().values() if row.kind})

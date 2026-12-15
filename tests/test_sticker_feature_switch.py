@@ -56,7 +56,7 @@ class StickerFeatureSwitchTests(unittest.TestCase):
             object.__setattr__(plugin_config, "agent_acp_backend", old_iface)
 
     def _run_sticker_guidance_case(self) -> None:
-        text_guidance = "- 发送表情时，正文仅写 表情=ID（半角等号），不要带其他文字。"
+        text_guidance = "- 发送表情时，正文仅写 表情=ID（半角等号），不要带其他文字；直接按下方可用表情表选用，无需预览。"
         for enabled in (True, False):
             sticker_library._STICKER_FEATURE_ENABLED = enabled
             reactive = "\n\n".join(block["text"] for block in prompt_blocks.reactive(
@@ -72,14 +72,17 @@ class StickerFeatureSwitchTests(unittest.TestCase):
                     self.assertIn("闲聊时可以自然地用表情表达想法和情绪", prompt)
                     # 续跑恢复的 not_final 走 submit_control 字段；旧 JSON 字段行不再出现。
                     self.assertNotIn("not_final: ", prompt)
+                    self.assertNotIn("preview_sticker", prompt)
                     self.assertIn("可只回一个表情，不附文字", prompt)
                 else:
                     self.assertNotIn(text_guidance, prompt)
                     self.assertNotIn("闲聊时可以自然地用表情表达想法和情绪", prompt)
                     self.assertNotIn("search_sticker_library", prompt)
+                    self.assertNotIn("preview_sticker", prompt)
+                    self.assertNotIn("当前可用表情", prompt)
                     self.assertNotIn("表情=ID", prompt)
 
-    def test_prompt_appends_only_dynamic_kind_line(self) -> None:
+    def test_prompt_inlines_sticker_table_with_limit_and_hides_filenames(self) -> None:
         from nonebot_plugin_harness_acp.config import plugin_config
 
         old_iface = plugin_config.agent_acp_backend
@@ -106,16 +109,36 @@ class StickerFeatureSwitchTests(unittest.TestCase):
                         private_decision=True,
                     ))
                     for prompt in (reactive, passive):
-                        self.assertIn("当前可用表情类型：开心／无语|无奈", prompt)
-                        self.assertNotIn("alpha_id", prompt)
-                        self.assertNotIn("beta_id", prompt)
-                        self.assertNotIn("私有备注甲", prompt)
+                        self.assertIn("- 当前可用表情：", prompt)
+                        self.assertIn("  alpha_id（无语|无奈）：私有备注甲", prompt)
+                        self.assertIn("  beta_id（开心）：私有备注乙", prompt)
                         self.assertNotIn("alpha.png", prompt)
+                        self.assertNotIn("beta.png", prompt)
+                        self.assertNotIn("preview_sticker", prompt)
+                        self.assertNotIn("search_sticker_library", prompt)
+
+                    # 超出 50 条阈值时截断前 50 条，并给出检索兜底提示。
+                    limit = prompt_builder.STICKER_PROMPT_INLINE_LIMIT
+                    self.assertEqual(limit, 50)
+                    (root / "shared.png").write_bytes(PNG)
+                    rows = ["id,kind,file,note"]
+                    for i in range(1, limit + 6):
+                        rows.append(f"s_{i:02d},开心,shared.png,说明{i}")
+                    (root / "index.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+                    large = "\n\n".join(block["text"] for block in prompt_blocks.reactive(
+                        adapter="qq", group_id="123456", self_id="999", self_nickname="bot"
+                    ))
+                    self.assertIn(f"已列出前 {limit}／共 {limit + 5} 条", large)
+                    self.assertIn("search_sticker_library", large)
+                    self.assertIn(f"  s_{limit:02d}（开心）：说明{limit}", large)
+                    self.assertNotIn(f"s_{limit + 1:02d}（", large)
+                    self.assertNotIn("shared.png", large)
+
                     (root / "index.csv").write_text("id,kind,file,note\n", encoding="utf-8")
                     empty = "\n\n".join(block["text"] for block in prompt_blocks.reactive(
                         adapter="qq", group_id="123456", self_id="999", self_nickname="bot"
                     ))
-                    self.assertNotIn("当前可用表情类型：", empty)
+                    self.assertNotIn("当前可用表情", empty)
         finally:
             object.__setattr__(plugin_config, "agent_acp_backend", old_iface)
 

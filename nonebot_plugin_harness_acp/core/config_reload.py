@@ -16,7 +16,7 @@ class ConfigReloadResult:
 
 def _stores() -> tuple[ConfigSnapshotStore, ...]:
     # 延迟导入，避免配置模块与插件启动序列互依赖。
-    from . import approval_policy, chat_config, media_config, misc_config, user_lists
+    from . import approval_policy, chat_config, mcp_tools_config, media_config, misc_config, user_lists
 
     return (
         chat_config._store,
@@ -24,6 +24,7 @@ def _stores() -> tuple[ConfigSnapshotStore, ...]:
         media_config._store,
         user_lists._store,
         approval_policy._store,
+        mcp_tools_config._store,
     )
 
 

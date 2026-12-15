@@ -987,6 +987,25 @@ YAML_SPECS: dict[str, list[Any]] = {
             type_="list",
         ),
     ],
+    "mcp_tools.yaml": [
+        _Header([
+            "# 可选扩展 MCP 工具选择配置（mcp_tools.yaml）：按实例按需启用内置实用工具。",
+            "# 落位：<AGENT_PLUGIN_CUSTOM_DIR>/mcp_tools.yaml（未配置目录时落于 localstore 插件数据目录）。",
+            "# 生效：工具注册列表在启动期定型，修改后需重启生效；核心聊天桥工具始终常驻，不受本列表影响。",
+            "# 外部接口凭据请通过环境变量提供（不写入本明文文件）：",
+            "#   AGENT_MCP_GELBOORU_API_KEY / AGENT_MCP_GELBOORU_USER_ID / AGENT_MCP_SAUCENAO_API_KEY / AGENT_MCP_GOOGLE_VISION_API_KEY。",
+        ]),
+        _Key(
+            "enabled",
+            ["vision_utils"],
+            [
+                "启用的可选扩展工具列表，支持混填合集名或单个工具名；设为 [] 表示不暴露任何可选扩展工具。",
+                "合集：vision_utils（inspect_image_region、decode_qr_code）、anime_media（booru_search、reverse_image_search）、web_read（web_fetch）。",
+                "重启生效。",
+            ],
+            type_="list",
+        ),
+    ],
 }
 
 # --------------------------------------------------------------------------- #
@@ -1033,6 +1052,7 @@ MISC_CONFIG_TEMPLATE: str = TEMPLATES["misc_config.yaml"]
 MEDIA_CONFIG_TEMPLATE: str = TEMPLATES["media_config.yaml"]
 USER_LISTS_TEMPLATE: str = TEMPLATES["user_lists.yaml"]
 APPROVAL_POLICY_TEMPLATE: str = TEMPLATES["approval_policy.yaml"]
+MCP_TOOLS_CONFIG_TEMPLATE: str = TEMPLATES["mcp_tools.yaml"]
 
 
 def _env_quote(value: object) -> str:

@@ -49,8 +49,6 @@ def _accept_control_receipt(request, prefix, result):
             or result.get('scope') != scope or result.get('target_id') != target_id
             or result.get('domain') != domain or result.get('error') is not None):
         return
-    if type(result.get('pending')) is not int or result['pending'] != 1:
-        return
     fields = result.get('fields')
     values = result.get('control')
     if (not isinstance(values, dict) or not values

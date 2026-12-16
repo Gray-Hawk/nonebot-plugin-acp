@@ -75,7 +75,7 @@ class ControlMcpRegistrationTests(unittest.TestCase):
             with self.subTest(interface=iface):
                 result = submit_control_impl(request, scope=CallerScope.dev(), interface=iface)
                 self.assertFalse(result.ok)
-                self.assertEqual((result.pending, result.control), (0, {}))
+                self.assertEqual((result.registered, result.control), (False, {}))
         result = submit_control_impl(request, scope=attached_scope(group='g1'), interface='acp-standard')
         self.assertTrue(result.registered)
         self.assertEqual(result.control, {'reply_to': 'm:5'})

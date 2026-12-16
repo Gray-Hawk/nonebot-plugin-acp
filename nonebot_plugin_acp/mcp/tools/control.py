@@ -62,8 +62,6 @@ class SubmitControlResult(BaseModel):
     fields: list[str] = Field(default_factory=list)
     ignored_fields: list[str] = Field(default_factory=list)
     """因任务锚总开关关闭而丢弃的锚字段（pin/release/answer/merge）；不为空时绝不假装已登记。"""
-    pending: int = 0
-    """Receipt-local count (0 or 1), never a shared queue depth."""
     control: dict[str, str | bool] = Field(default_factory=dict)
 
 
@@ -145,5 +143,5 @@ def submit_control_impl(
     return SubmitControlResult(
         ok=True, scope=scope_kind, target_id=target_id, domain=domain,
         registered=True, fields=sorted(control), ignored_fields=ignored_fields,
-        pending=1, control=control,
+        control=control,
     )

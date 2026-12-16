@@ -100,7 +100,7 @@ def handle_prompt(rid, params):
             "status": "completed",
             "rawOutput": json.dumps({
                 "ok": True, "registered": True, "scope": "private", "target_id": "1000000101",
-                "domain": "qqtpc", "error": None, "pending": 1,
+                "domain": "qqtpc", "error": None,
                 "fields": ["reply_to"], "control": {"reply_to": "m:9"},
             }),
         })

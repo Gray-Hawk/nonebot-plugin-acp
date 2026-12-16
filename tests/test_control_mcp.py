@@ -159,10 +159,10 @@ class SubmitControlToolTests(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertTrue(result.registered)
         self.assertEqual(result.fields, ["reply_to"])
-        self.assertEqual(result.pending, 1)
+        self.assertNotIn("pending", result.model_dump())
         self.assertEqual(result.control, {"reply_to": "m:12"})
         following = self._call(reply_to="m:13")
-        self.assertEqual((following.pending, following.control), (1, {"reply_to": "m:13"}))
+        self.assertEqual((following.registered, following.control), (True, {"reply_to": "m:13"}))
 
     def test_all_real_fields_pass_through(self) -> None:
         result = self._call(
@@ -184,19 +184,19 @@ class SubmitControlToolTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertFalse(result.registered)
         self.assertIn("require an attached ACP session", result.error)
-        self.assertEqual((result.pending, result.control), (0, {}))
+        self.assertEqual(result.control, {})
 
     def test_invalid_value_is_a_soft_failure(self) -> None:
         result = self._call(reply_to="12345")
         self.assertFalse(result.ok)
         self.assertFalse(result.registered)
-        self.assertEqual((result.pending, result.control), (0, {}))
+        self.assertEqual(result.control, {})
 
     def test_empty_call_registers_nothing(self) -> None:
         result = self._call()
         self.assertTrue(result.ok)
         self.assertFalse(result.registered)
-        self.assertEqual((result.pending, result.control), (0, {}))
+        self.assertEqual(result.control, {})
 
     def test_exactly_one_target_required(self) -> None:
         with self.assertRaises(ValueError):

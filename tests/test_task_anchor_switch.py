@@ -248,7 +248,7 @@ class TaskAnchorToolGateTests(unittest.TestCase):
         self.assertFalse(result.registered)
         self.assertEqual(result.ignored_fields, ["pin_anchor"])
         self.assertIn("task_anchor_enabled=false", result.error or "")
-        self.assertEqual((result.pending, result.control), (0, {}))
+        self.assertEqual(result.control, {})
 
     def test_mixed_call_keeps_non_anchor_fields(self) -> None:
         _commit(False)

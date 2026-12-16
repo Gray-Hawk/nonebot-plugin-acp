@@ -116,7 +116,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         second = {'body': 'after tool', 'should_reply': True}
         receipt = submit_control_impl(SubmitControlInput(adapter='milky', group_id='7', not_final=True),
                                       scope=attached_scope('milky'), interface='acp-standard').model_dump()
-        for changes in ({'target_id': 'other'}, {'scope': 'private'}, {'domain': 'qq'}, {'pending': 2},
+        for changes in ({'target_id': 'other'}, {'scope': 'private'}, {'domain': 'qq'}, {'registered': False},
                         {'control': None}, {'control': {'not_final': 1}}, {'control': {'not_final': False}},
                         {'control': {'reply_to': 'broken'}, 'fields': ['reply_to']}, {'fields': ['reply_to']},
                         {'control': {'not_final': True, 'extra': 'v'}, 'fields': ['extra', 'not_final']}):

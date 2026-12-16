@@ -105,7 +105,6 @@ for raw in sys.stdin:
                 "target_id": "1",
                 "domain": "qqtpc",
                 "error": None,
-                "pending": 1,
                 "fields": ["reply_to"],
                 "control": {"reply_to": "m:123"},
             })

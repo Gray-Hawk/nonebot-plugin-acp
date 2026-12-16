@@ -109,7 +109,7 @@ def mcp_tool_call(sid, *, server='nonebot', tool='submit_control', arguments=Non
 
 CONTROL_RECEIPT = {
     # domain 用业务会话域（与生产 submit_control 的 session_domain 同口径）。
-    'ok': True, 'registered': True, 'pending': 1, 'scope': 'private', 'target_id': '1',
+    'ok': True, 'registered': True, 'scope': 'private', 'target_id': '1',
     'domain': 'qqtpc', 'fields': ['reply_to'], 'control': {'reply_to': 'm:12345'}, 'error': None,
 }
 

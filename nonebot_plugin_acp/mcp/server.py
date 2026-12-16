@@ -717,12 +717,13 @@ def build_mcp_app(
         carries only anchor fields returns ok=false. reply_to / should_exit_active stay usable.
 
         One call returns one control receipt for the current execution. Several fields passed
-        together travel as one control, consumed by the next reply text. Call it again only
-        to control further replies. For distinct reply sections, begin and end each one with
-        a line containing only §. This tool never sends a message,
-        never leaves the window and never pins by itself — the reply text still does the
-        sending and the existing post-send step still applies the controls. Exactly one of
-        group_id / user_id must be given.
+        together travel as one control, consumed by the next reply text. Multiple calls queue
+        in FIFO order (one per upcoming reply text); a later call appends to the queue and
+        never overwrites earlier ones. Call it again only to control further replies. For
+        distinct reply sections, begin and end each one with a line containing only §. This
+        tool never sends a message, never leaves the window and never pins by itself — the
+        reply text still does the sending and the existing post-send step still applies the
+        controls. Exactly one of group_id / user_id must be given.
         """
         inp = SubmitControlInput(
             adapter=adapter,
@@ -744,7 +745,7 @@ def build_mcp_app(
         _log_tool_call(
             "submit_control",
             f"adapter={adapter} group={group_id} user={user_id} fields={','.join(result.fields)}",
-            f"ok={result.ok} registered={result.registered} pending={result.pending}"
+            f"ok={result.ok} registered={result.registered}"
             + (f" error={_clip(result.error)!r}" if result.error else ""),
         )
         return result

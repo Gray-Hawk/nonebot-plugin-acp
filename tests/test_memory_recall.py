@@ -50,8 +50,11 @@ PERMISSIVE = RecallPolicy(
     top_k=5,
     char_budget=2000,
     vector_floor=0.0,
+    vector_only_floor=0.0,
+    hybrid_fts_floor=0.0,
     fts_strong_score=0.0,
     fts_lexical_strong=0.0,
+    fts_vector_floor=0.0,
 )
 
 
@@ -181,18 +184,41 @@ class TestNoAnswerGate(RecallCase):
         self.assertEqual(result.block, "")
         self.assertEqual(result.reason, "below_relevance_floor")
 
-    def test_strong_fts_match_admits_low_vector(self):
-        """FTS 强命中（分数足且查询词覆盖）可以在向量弱时入选。"""
+    def test_strong_fts_match_admits_when_vector_meets_floor_or_degraded(self):
+        """FTS 强命中在向量过保底（0.50）或向量通道缺席降级时入选，低向量撞字被拦截。"""
         facts = [fact("a", "阿明喜欢喝冰美式加双份浓缩")]
-        result = self.run_recall(
+        # 向量通道正常但语义过低（0.10 < 0.50）：防止纯词面巧合误召
+        blocked = self.run_recall(
             "冰美式 双份",
             facts,
             vector=[VectorHit("a", 0.10)],
             fts=[FtsHit("a", 0.80)],
-            policy=RecallPolicy(top_k=5, char_budget=2000, vector_floor=0.32),
+            policy=DEFAULT_POLICY,
         )
-        self.assertEqual(result.reason, "ok")
-        self.assertEqual([f.fact_id for f in result.facts], ["a"])
+        self.assertEqual(blocked.facts, ())
+        self.assertEqual(blocked.reason, "below_relevance_floor")
+
+        # 向量过保底（0.50）且 FTS 强命中：入选
+        admitted = self.run_recall(
+            "冰美式 双份",
+            facts,
+            vector=[VectorHit("a", 0.50)],
+            fts=[FtsHit("a", 0.80)],
+            policy=DEFAULT_POLICY,
+        )
+        self.assertEqual(admitted.reason, "ok")
+        self.assertEqual([f.fact_id for f in admitted.facts], ["a"])
+
+        # 向量通道缺席（降级 FTS-only）：豁免向量保底，FTS 强命中入选
+        degraded = self.run_recall(
+            "冰美式 双份",
+            facts,
+            vector=[],
+            fts=[FtsHit("a", 0.80)],
+            policy=DEFAULT_POLICY,
+        )
+        self.assertEqual(degraded.reason, "ok")
+        self.assertEqual([f.fact_id for f in degraded.facts], ["a"])
 
     def test_high_fts_score_without_lexical_overlap_is_not_strong(self):
         """索引分高但回读正文不含查询词：不算强命中，不能单独过门。"""
@@ -200,17 +226,50 @@ class TestNoAnswerGate(RecallCase):
         result = self.run_recall(
             "基金 定投",
             facts,
-            vector=[VectorHit("a", 0.10)],
+            vector=[VectorHit("a", 0.52)],
             fts=[FtsHit("a", 0.90)],
-            policy=RecallPolicy(top_k=5, char_budget=2000, vector_floor=0.32),
+            policy=DEFAULT_POLICY,
         )
         self.assertEqual(result.facts, ())
         self.assertEqual(result.reason, "below_relevance_floor")
 
-    def test_vector_floor_alone_admits_without_fts(self):
+    def test_split_vector_gate_distinguishes_solo_and_hybrid_hits(self):
+        """双档门控：纯向量需 >=0.70，双路共振（fts>=0.30 且 vector>=0.60）放行。"""
         facts = [fact("a", "阿明喜欢喝冰美式")]
-        result = self.run_recall("冰美式", facts, vector=[VectorHit("a", 0.55)])
-        self.assertEqual([f.fact_id for f in result.facts], ["a"])
+        # 纯向量 0.55 / 0.65 被拦
+        for score in (0.55, 0.65):
+            with self.subTest(solo_score=score):
+                blocked = self.run_recall(
+                    "冰美式", facts, vector=[VectorHit("a", score)], policy=DEFAULT_POLICY
+                )
+                self.assertEqual(blocked.facts, ())
+                self.assertEqual(blocked.reason, "below_relevance_floor")
+
+        # 纯向量 0.70 直通
+        solo_ok = self.run_recall(
+            "冰美式", facts, vector=[VectorHit("a", 0.70)], policy=DEFAULT_POLICY
+        )
+        self.assertEqual([f.fact_id for f in solo_ok.facts], ["a"])
+
+        # 双路共振：vector=0.60 且 fts=0.30 放行；fts=0.20 不足则被拦
+        weak_fts = self.run_recall(
+            "冰美式",
+            facts,
+            vector=[VectorHit("a", 0.60)],
+            fts=[FtsHit("a", 0.20)],
+            policy=DEFAULT_POLICY,
+        )
+        self.assertEqual(weak_fts.facts, ())
+        self.assertEqual(weak_fts.reason, "below_relevance_floor")
+
+        hybrid_ok = self.run_recall(
+            "冰美式",
+            facts,
+            vector=[VectorHit("a", 0.60)],
+            fts=[FtsHit("a", 0.30)],
+            policy=DEFAULT_POLICY,
+        )
+        self.assertEqual([f.fact_id for f in hybrid_ok.facts], ["a"])
 
     def test_empty_query_returns_empty(self):
         facts = [fact("a")]

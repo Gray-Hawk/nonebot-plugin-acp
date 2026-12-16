@@ -110,16 +110,24 @@ class FtsHit:
 class RecallPolicy:
     """召回策略。阈值与预算先作为内部常量，评测后再开放配置。
 
-    ``vector_floor=0.55`` 为当前固定基线阈值，调整需以独立评测集验证为据。
+    双档门控基线（以生产样本与独立评测集同场标定）：
+    - 纯向量单通道：``vector_similarity >= vector_only_floor``（0.70）；
+    - 双路共振：``fts_score >= hybrid_fts_floor``（0.30）且 ``vector_similarity >= vector_floor``（0.60）；
+    - FTS 强命中单通道：``fts_score >= fts_strong_score``（0.50）且 ``coverage >= fts_lexical_strong``（0.30），
+      向量通道可用时附带 ``vector_similarity >= fts_vector_floor``（0.50）保底，
+      向量通道缺席降级为 FTS-only 时自动豁免向量保底。
     """
 
     top_k: int = 5
     char_budget: int = 1200
     rrf_k: int = 60
     channel_depth: int = 20
-    vector_floor: float = 0.55
+    vector_floor: float = 0.60
+    vector_only_floor: float = 0.70
+    hybrid_fts_floor: float = 0.30
     fts_strong_score: float = 0.5
     fts_lexical_strong: float = 0.3
+    fts_vector_floor: float = 0.50
     max_sources_per_fact: int = 2
 
 
@@ -430,11 +438,29 @@ def _build_recalled(
     )
 
 
-def _passes_gate(item: RecalledFact, query: str, policy: RecallPolicy) -> bool:
-    vector_floor = max(policy.vector_floor, ABSOLUTE_RELEVANCE_FLOOR)
-    if item.vector_similarity >= vector_floor:
+def _passes_gate(
+    item: RecalledFact,
+    query: str,
+    policy: RecallPolicy,
+    *,
+    has_vector: bool = True,
+) -> bool:
+    hybrid_floor = max(policy.vector_floor, ABSOLUTE_RELEVANCE_FLOOR)
+    solo_floor = max(policy.vector_only_floor, hybrid_floor)
+    # 1. 纯向量高置信直通
+    if item.vector_similarity >= solo_floor:
         return True
+    # 2. 双路共振：FTS 词面与向量语义同时过线
+    if (
+        item.fts_score > 0.0
+        and item.fts_score >= policy.hybrid_fts_floor
+        and item.vector_similarity >= hybrid_floor
+    ):
+        return True
+    # 3. FTS 强命中单通道：向量正常时需过保底向量分，向量缺席降级 FTS-only 时豁免
     if item.fts_score <= 0.0:
+        return False
+    if has_vector and item.vector_similarity < policy.fts_vector_floor:
         return False
     coverage = _lexical_coverage(query, item.text)
     if coverage <= 0.0:
@@ -533,10 +559,11 @@ def _recall_inner(
         reason = "all_filtered" if dropped else "no_candidates"
         return RecallResult(reason=reason, dropped=tuple(dropped), candidate_count=len(fused))
 
-    # ---- 相关性空置门：RRF 只排序，强向量或强 FTS 才能放行 ----
+    # ---- 相关性空置门：RRF 只排序，按双档门控（纯向量高置信 / 双路共振 / FTS 强命中）放行 ----
+    has_vector = bool(channels["vector"])
     admitted: list[RecalledFact] = []
     for item in survivors:
-        if _passes_gate(item, query_text, policy):
+        if _passes_gate(item, query_text, policy, has_vector=has_vector):
             admitted.append(item)
         else:
             dropped.append(DroppedFact(fact_id=item.fact_id, reason="below_relevance_floor"))

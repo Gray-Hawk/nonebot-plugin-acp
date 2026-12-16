@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import replace
 from time import monotonic
 
@@ -283,9 +284,28 @@ def _cross_scope_recall_params(service, *, adapter_name, is_private, user_id, gr
     return extra, cross_subject
 
 
+# 程序合成的媒体／表情占位标记（与 handlers/message_media.py 同口径）：
+# 仅剥离带半角方括号的系统占位，保留用户正常打字中的“表情”“表情包”“图片”等词。
+_RECALL_PLACEHOLDER_RE = re.compile(
+    r"\[(?:"
+    r"表情包|图片|语音|视频|文件|表情"
+    r"|表情:[^\]]*"
+    r"|文件(?:\s+m:\d+#f\d+)?:[^\]]*"
+    r"|视频\s+m:\d+#f\d+"
+    r"|嵌套合并转发\s*\([^\]]*\)"
+    r")\]"
+)
+
+
+def _sanitize_recall_query(text: str) -> str:
+    """剥离消息中的程序合成媒体占位并规整空白；纯媒体消息返回空串以跳过召回。"""
+    cleaned = _RECALL_PLACEHOLDER_RE.sub(" ", str(text or ""))
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
 async def _recall_memory(text, *, adapter_name, is_private, user_id, group_id, natural):
-    text = text.strip()
-    if not natural or not text or not getattr(plugin_config, 'agent_memory_enabled', False):
+    query = _sanitize_recall_query(text)
+    if not natural or not query or not getattr(plugin_config, 'agent_memory_enabled', False):
         return ''
     service = _memory_service()
     if not service.started:
@@ -303,13 +323,13 @@ async def _recall_memory(text, *, adapter_name, is_private, user_id, group_id, n
         # 跨域关闭时不传额外参数：老服务替身与单域调用路径保持逐字节兼容。
         if extra or cross_subject:
             block = await service.recall_block(
-                text,
+                query,
                 scope=scope,
                 extra_shareable_scopes=extra,
                 cross_scope_subject_id=cross_subject,
             )
         else:
-            block = await service.recall_block(text, scope=scope)
+            block = await service.recall_block(query, scope=scope)
         return block if isinstance(block, str) else ''
     except Exception as exc:
         logger.warning(f'[ACP] Memory recall unavailable ({type(exc).__name__})')

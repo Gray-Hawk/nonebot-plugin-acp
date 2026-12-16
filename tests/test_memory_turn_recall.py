@@ -254,9 +254,43 @@ class BlankBodyGuardTests(_TurnHarness):
         self.assertEqual(kwargs["acp_turn_context"], {"requestClock": BASE_CONTEXT})
         self.assertEqual(kwargs["acp_memory_block"], BLOCK)
 
+    async def test_pure_media_placeholders_skip_recall(self) -> None:
+        """程序合成的纯媒体／表情占位不得触发长期记忆召回。"""
+        samples = (
+            "[表情包]",
+            "[表情包] [图片]",
+            "[图片]",
+            "[语音]",
+            "[视频]",
+            "[表情]",
+            "[表情:微笑]",
+            "[文件:设计稿.pdf]",
+            "[文件 m:100#f0:设计稿.pdf]",
+            "[视频 m:100#f1]",
+            "[嵌套合并转发 (3 条)]",
+        )
+        for sample in samples:
+            with self.subTest(sample=sample):
+                await self._assert_blank(sample)
 
-
-
+    async def test_mixed_text_strips_placeholders_and_keeps_plain_sticker_words(self) -> None:
+        """混合消息仅剥离系统占位，用户手打的“表情”“表情包”照常进入检索。"""
+        cases = (
+            ("表情怎么发", "表情怎么发"),
+            ("表情包出站怎么改", "表情包出站怎么改"),
+            ("帮我看看这个报错 [图片]", "帮我看看这个报错"),
+            ("今天好累 [表情包] [表情:擦汗]", "今天好累"),
+            ("分析一下 [文件 m:100#f0:log.txt]", "分析一下"),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                service = StubMemoryService()
+                kwargs = await self._run_passive(
+                    service=service, rendered=rendered(), text=raw
+                )
+                self.assertEqual(len(service.calls), 1)
+                self.assertEqual(service.calls[0]["query"], expected)
+                self.assertEqual(kwargs["acp_memory_block"], BLOCK)
 
 
 if __name__ == "__main__":

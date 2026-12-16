@@ -34,6 +34,7 @@ if str(ROOT) not in sys.path:
 
 from nonebot_plugin_acp.memory.index import FactIndex  # noqa: E402
 from nonebot_plugin_acp.memory.models import FactDraft, FactSource  # noqa: E402
+from nonebot_plugin_acp.memory.recall import RecallPolicy  # noqa: E402
 from nonebot_plugin_acp.memory.service import MemoryService, MemoryServiceConfig  # noqa: E402
 from nonebot_plugin_acp.memory.store import MemoryStore  # noqa: E402
 
@@ -691,7 +692,12 @@ class RealEdgeContractTests(EdgeServiceCase):
             draft("阿明喜欢冰美式", message_id="m:101"),
             draft("小圆周末去杭州", subject="u:8", message_id="m:102"),
         )
-        result = await self.service.recall("阿明喜欢杭州", scope=SCOPE)
+        # 本用例使用完全正交的假向量测试两路同时入池，显式豁免 FTS 向量保底。
+        result = await self.service.recall(
+            "阿明喜欢杭州",
+            scope=SCOPE,
+            policy=RecallPolicy(fts_vector_floor=0.0),
+        )
         by_id = {item.fact_id: item for item in result.facts}
         self.assertEqual(set(by_id), {fts_only, vector_only})
         self.assertGreater(by_id[fts_only].fts_score, 0.0)

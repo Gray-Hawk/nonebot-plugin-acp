@@ -65,8 +65,10 @@ def _policy() -> RecallPolicy:
         top_k=5,
         char_budget=2000,
         vector_floor=0.35,
+        vector_only_floor=0.35,
         fts_strong_score=0.5,
         fts_lexical_strong=0.5,
+        fts_vector_floor=0.0,
     )
 
 

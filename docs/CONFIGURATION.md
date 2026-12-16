@@ -108,8 +108,8 @@ AGENT_ACP_CWD=/path/to/agent-workspace
 
 | 后端计费与账号形态 | T2 定时巡查与保活 | 群聊旁听插话建议 | 开放范围建议 |
 | --- | --- | --- | --- |
-| **按量付费 API／自托管模型** | 可按需在指定群启用（建议在 `proactive_groups` 显式列出目标群号，避免空列表覆盖全部允许群） | 可使用内置 T2，或挂载独立小模型附属插件 `nonebot-plugin-acp-judge` 控本 | 按需通过 `allow_groups` 与 `allow_users` 控制 |
-| **常规个人订阅制 CLI** | **强烈建议保持 `0`（关闭）**，全部交由人类显式 `@`／引用／私聊触发 | 如确需群聊旁听判断，建议把旁听环节外置到独立按量 API 的 `nonebot-plugin-acp-judge`，避免定时轮询主订阅账号 | 请严格核对对应服务商最新服务条款后自行设定范围 |
+| **按量付费 API／自托管模型** | 可按需在指定群启用（建议在 `proactive_groups` 显式列出目标群号，避免空列表覆盖全部允许群） | 可使用内置 T2，或挂载独立小模型附属插件 [nonebot-plugin-acp-judge](JUDGE_PLUGIN.md) 控本 | 按需通过 `allow_groups` 与 `allow_users` 控制 |
+| **常规个人订阅制 CLI** | **强烈建议保持 `0`（关闭）**，全部交由人类显式 `@`／引用／私聊触发 | 如确需群聊旁听判断，建议把旁听环节外置到独立按量 API 的 [nonebot-plugin-acp-judge](JUDGE_PLUGIN.md)，避免定时轮询主订阅账号 | 请严格核对对应服务商最新服务条款后自行设定范围 |
 | **明确要求“单人独占”的特定个人订阅**（如部分面向个人订阅的 Gemini／Antigravity 条款限制） | **必须保持 `0`（关闭）** | 不应向多人群聊开放 | **开启 `gemini_strict_mode: true`** 并在 `user_lists.yaml` 显式填写 `master_users` |
 
 ### 2.3 关于 `gemini_strict_mode` 的专项澄清

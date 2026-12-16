@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nonebot-plugin-acp-judge"
+version = "0.1.0"
+description = "群聊小模型旁听与外审附属插件：智能插话判定、出站外审阻断与活跃窗口主动退窗"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "nonebot2>=2.3.0",
+    "nonebot-plugin-acp>=0.1.0rc1",
+    "nonebot-plugin-localstore>=0.7.0",
+    "httpx>=0.27.0",
+    "PyYAML>=6.0.1",
+]
+
+[project.urls]
+Homepage = "https://github.com/Gray-Hawk/nonebot-plugin-acp"
+Repository = "https://github.com/Gray-Hawk/nonebot-plugin-acp"
+Documentation = "https://github.com/Gray-Hawk/nonebot-plugin-acp/blob/dev/docs/JUDGE_PLUGIN.md"
+
+[tool.nonebot]
+plugins = ["nonebot_plugin_acp_judge"]
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+include = ["nonebot_plugin_acp_judge", "nonebot_plugin_acp_judge.*"]

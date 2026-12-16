@@ -41,9 +41,9 @@ from nonebot_plugin_acp.tasks import idle_actions, proactive_activation
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# 更新为内联可用表情表后的 passive／reactive 投影摘要（固定输入见 _blocks）。
-PASSIVE_BASELINE_SHA256 = '593c5455bad337d6c154502d710fdd3de5415c7773412f82236b069d8cf5d878'
-REACTIVE_BASELINE_SHA256 = 'efe85e289ad35539eee251291a8c8ccd02424e144e211ce3ceb01847ac4526f0'
+# 放宽长任务受理回执措辞后的 passive／reactive 投影摘要（固定输入见 _blocks）。
+PASSIVE_BASELINE_SHA256 = 'ec0428cc053a2e5f4557bef741aa6704f0a7b12ac700a8a3b31e924d22fe4f7e'
+REACTIVE_BASELINE_SHA256 = 'bd49237accd6298806e93f5aa1107ad9504ee1c7f9f8941b07cdffbbd74a8532'
 
 STRICT_FORBIDDEN = (
     '群聊', '私聊', 'session_context', 'Message Context', 'Platform:', 'Chat Type:',

@@ -53,9 +53,9 @@ class PlainTextPromptTests(unittest.TestCase):
             for path, prompt in self.prompts(interface).items():
                 with self.subTest(interface=interface, path=path):
                     self.assertIn('对已决定承接、不能即时给出完整答复的任务', prompt)
-                    self.assertIn('说明消息已收到、任务正在处理', prompt)
+                    self.assertIn('告知已接手并正在处理', prompt)
+                    self.assertIn('不必机械固定说“收到”', prompt)
                     self.assertNotIn('发出后就是终态', prompt)
-                    self.assertIn('必须先用正文明确说明', prompt)
                     self.assertIn('再执行耗时工作', prompt)
 
     def test_short_tasks_do_not_require_extra_ack(self):
@@ -97,8 +97,8 @@ class PlainTextPromptTests(unittest.TestCase):
     def test_ack_example_has_no_json(self):
         for interface in ('standard', 'standard_stdio'):
             prompt = self.prompts(interface)['group_reactive']
-            example = prompt.split('- 长任务受理回执\n正确：', 1)[1]
-            self.assertIn('收到，我马上继续处理', example)
+            example = prompt.split('- 长任务受理回执', 1)[1]
+            self.assertIn('好，我这就去看一下', example)
             self.assertNotIn('{"body"', example)
             self.assertNotIn('not_final', example)
 

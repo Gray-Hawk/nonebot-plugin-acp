@@ -76,7 +76,7 @@ nonebot-plugin-acp = ["nonebot_plugin_acp"]
 | **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)** | **完整配置与运维手册**：三大后端 `.env` 范本、全量 YAML 键地图、**定时巡查与订阅风险详解**、三层审批、扩展 MCP 工具集、长期记忆与 `agent-memory`、冷迁移与排障 |
 | **[docs/HARNESS_PLUGINS.md](docs/HARNESS_PLUGINS.md)** | **对端 Harness 配套插件**：`hermes-acp-v2-nb`（Hermes 网关）与 `dsh-acp-v2-nb`（DeepSeek Harness）安装、构建与隔离测试 |
 | **[docs/TESTING.md](docs/TESTING.md)** | **离线测试指南**：全部使用合成数据与本机回环，不接触生产账号 |
-| **[docs/JUDGE_PLUGIN.md](docs/JUDGE_PLUGIN.md)** | **附属审查与插话插件（`nonebot-plugin-acp-judge`）**：源码位于 `plugins/nonebot-plugin-acp-judge/`，使用外部按量小模型 API 进行群聊智能旁听插话、出站外审与主动退窗 |
+| **[docs/JUDGE_PLUGIN.md](docs/JUDGE_PLUGIN.md)** | **附属审查与插话插件（`nonebot-plugin-acp-judge`）**：源码位于 `nonebot-plugin-acp-judge/`，使用外部按量小模型 API 进行群聊智能旁听插话、出站外审与主动退窗 |
 
 ### 对端网关插件安装脚本
 

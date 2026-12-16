@@ -1,6 +1,6 @@
 # 附属审查与插话插件（`nonebot-plugin-acp-judge`）
 
-源码目录：[plugins/nonebot-plugin-acp-judge/](../plugins/nonebot-plugin-acp-judge/)。
+源码目录：[nonebot-plugin-acp-judge/](../nonebot-plugin-acp-judge/)。
 
 `nonebot-plugin-acp-judge` 是面向群聊的超轻量附属 NoneBot2 插件。它挂载一个独立的 OpenAI 兼容按量 API Key，通过主插件 `nonebot_plugin_acp.bridge_api` 公开桥接层承担三项轻量群聊决策：
 
@@ -24,10 +24,10 @@
 
 ```bash
 # 直接从 GitHub 安装子目录包
-pip install "git+https://github.com/Gray-Hawk/nonebot-plugin-acp.git#subdirectory=plugins/nonebot-plugin-acp-judge"
+pip install "git+https://github.com/Gray-Hawk/nonebot-plugin-acp.git#subdirectory=nonebot-plugin-acp-judge"
 
 # 或在本地克隆仓库根目录安装
-pip install ./plugins/nonebot-plugin-acp-judge
+pip install ./nonebot-plugin-acp-judge
 ```
 
 在 NoneBot2 项目中同时启用主插件与本插件（在 `pyproject.toml` 的 `[tool.nonebot.plugins]` 中登记 `nonebot_plugin_acp_judge`，或通过 `nonebot.load_plugin("nonebot_plugin_acp_judge")` 加载）。主插件必须先启用，本插件通过它的公开桥接层查询群态、交棒插话、执行出站外审与主动退窗。
@@ -37,7 +37,7 @@ pip install ./plugins/nonebot-plugin-acp-judge
 配置文件路径：
 
 1. 环境变量 `ACP_JUDGE_CONFIG_PATH` 指向的路径；
-2. 否则落在 `nonebot-plugin-localstore` 的插件配置目录下的 `judge_config.yaml`，首次加载自动写出带中文注释的默认模板（与示例文件 [judge_config.example.yaml](../plugins/nonebot-plugin-acp-judge/judge_config.example.yaml) 完全一致）。
+2. 否则落在 `nonebot-plugin-localstore` 的插件配置目录下的 `judge_config.yaml`，首次加载自动写出带中文注释的默认模板（与示例文件 [judge_config.example.yaml](../nonebot-plugin-acp-judge/judge_config.example.yaml) 完全一致）。
 
 API Key 优先级：环境变量 `ACP_JUDGE_API_KEY` 高于 YAML 里的 `api_key`，生产环境推荐用环境变量注入，避免明文写入配置文件：
 
@@ -45,7 +45,7 @@ API Key 优先级：环境变量 `ACP_JUDGE_API_KEY` 高于 YAML 里的 `api_key
 export ACP_JUDGE_API_KEY="按量接口的 Key"
 ```
 
-主要配置项（完整说明见 [judge_config.example.yaml](../plugins/nonebot-plugin-acp-judge/judge_config.example.yaml)）：
+主要配置项（完整说明见 [judge_config.example.yaml](../nonebot-plugin-acp-judge/judge_config.example.yaml)）：
 
 | 键 | 默认值 | 含义 |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ export ACP_JUDGE_API_KEY="按量接口的 Key"
 在主仓库根目录下执行（全离线，使用 `httpx.MockTransport` 与桥接替身，不发起任何外网请求）：
 
 ```bash
-PYTHONPATH="plugins/nonebot-plugin-acp-judge:." python -B -m unittest discover -s plugins/nonebot-plugin-acp-judge/tests -t plugins/nonebot-plugin-acp-judge/tests -v
+PYTHONPATH="nonebot-plugin-acp-judge:." python -B -m unittest discover -s nonebot-plugin-acp-judge/tests -t nonebot-plugin-acp-judge/tests -v
 ```
 
 ## 许可

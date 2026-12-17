@@ -36,6 +36,7 @@ from typing import Any
 
 from nonebot import logger
 
+from ..adapter_norm import valid_composite
 from ..config import resolve_custom_dir
 from .approvals import admin_user_ids
 from .config_store import ConfigSnapshotStore
@@ -66,23 +67,6 @@ class UserLists:
     """私聊 allowlist 被动聊天白名单({adapter}:{user_id} 复合 id)。与 private_allow 不混。"""
     allow_groups: set[str] = field(default_factory=set)
     """允许响应的群集合({adapter}:{group_id} 复合 id)。空集 = 全部群。"""
-
-
-def valid_composite(value: Any) -> str | None:
-    """复合 ID 校验:adapter:id 两段、各段非空且只含数字/字母/下划线/横线。"""
-    if isinstance(value, bool) or not isinstance(value, str):
-        return None
-    s = value.strip()
-    if not s or s.count(":") != 1:
-        return None
-    adapter, uid = s.split(":")
-    if not adapter or not uid:
-        return None
-    if not all(c.isalnum() or c in "_-" for c in adapter):
-        return None
-    if not all(c.isalnum() or c in "_-" for c in uid):
-        return None
-    return s
 
 
 def warn_invalid_composite(field_name: str, value: Any) -> None:

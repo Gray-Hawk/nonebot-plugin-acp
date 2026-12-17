@@ -373,7 +373,7 @@ def _check_composite_items(field_label: str, raw: Any, warnings: list[str]) -> N
     if not isinstance(raw, list):
         warnings.append(f"{field_label} 应为列表，当前为 {type(raw).__name__}（将被忽略）")
         return
-    from .core.user_lists import valid_composite
+    from .adapter_norm import valid_composite
 
     for item in raw:
         if valid_composite(item) is None:
@@ -389,7 +389,7 @@ def _check_user_lists_composites(users_doc: dict[str, Any], warnings: list[str])
     if not isinstance(bl, dict):
         warnings.append(f"user_lists.yaml.blacklist 应为映射，当前为 {type(bl).__name__}（将被忽略）")
         return
-    from .core.user_lists import valid_composite
+    from .adapter_norm import valid_composite
 
     for gk, gv in bl.items():
         if valid_composite(gk) is None:

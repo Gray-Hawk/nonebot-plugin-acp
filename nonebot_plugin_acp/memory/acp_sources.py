@@ -141,15 +141,21 @@ def compaction_rows(sid, cid, content):
     return key, CapturedRows(key, (SummaryPageItem(1, key, content),))
 
 
+_SOURCE_CATALOG_BATCH_SIZE = 500
+
+
 def source_catalog(store, refs, scope):
     """A token printed by the model is not proof that the NB message exists."""
     ids = {int(ref[2:]): ref for ref in refs if re.fullmatch(r'm:[1-9][0-9]{0,18}', ref)}
     ids = {mid: ref for mid, ref in ids.items() if mid < 2**63}
-    if store is None or len(ids) > 512:
+    if store is None or not ids:
         return {}
-    targets = store.get_message_targets(list(ids))
+    id_list = list(ids)
     catalog = {}
-    for mid, (adapter, group, user) in targets.items():
-        if make_scope_key(adapter, group is None, user, group) == scope:
-            catalog[ids[mid]] = FactSource(message_id=ids[mid], scope=scope)
+    for start in range(0, len(id_list), _SOURCE_CATALOG_BATCH_SIZE):
+        batch = id_list[start : start + _SOURCE_CATALOG_BATCH_SIZE]
+        targets = store.get_message_targets(batch)
+        for mid, (adapter, group, user) in targets.items():
+            if mid in ids and make_scope_key(adapter, group is None, user, group) == scope:
+                catalog[ids[mid]] = FactSource(message_id=ids[mid], scope=scope)
     return catalog

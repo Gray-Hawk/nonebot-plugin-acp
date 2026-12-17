@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 from collections import OrderedDict, defaultdict
 from pathlib import Path
@@ -145,23 +146,24 @@ class MessageStore:
     def __init__(self, db_path: Path) -> None:
         self._db_path = Path(db_path)
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        # check_same_thread=False:NoneBot driver 可能在多 thread 上访问 ASGI 应用。
-        # SQLite WAL 模式天然支持并发读 + 单写;我们应用层目前都是单 event loop,
-        # 不存在跨线程写竞争,本参数只为放宽 sqlite3 模块自身的线程检查。
+        # check_same_thread=False：NoneBot 事件循环线程与记忆写线程等后台线程会共享同一连接；
+        # 所有数据库读写通过 self._lock（RLock）串行化，避免跨线程交错操作共享连接。
+        self._lock = threading.RLock()
         self._conn = sqlite3.connect(self._db_path, isolation_level=None, check_same_thread=False)
-        self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.execute("PRAGMA foreign_keys=ON")
-        self._conn.execute("PRAGMA synchronous=NORMAL")
-        self._conn.row_factory = sqlite3.Row
-        for stmt in _SCHEMA_STATEMENTS:
-            self._conn.execute(stmt)
-        self._migrate()
-        self._milky_notices: OrderedDict[tuple[str, str, str, int], tuple[str, float]] = OrderedDict()
-        self._conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_msgs_private_owner_ts "
-            "ON messages (adapter, private_owner_id, ts DESC)"
-        )
-        self._closed = False
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA foreign_keys=ON")
+            self._conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn.row_factory = sqlite3.Row
+            for stmt in _SCHEMA_STATEMENTS:
+                self._conn.execute(stmt)
+            self._migrate()
+            self._milky_notices: OrderedDict[tuple[str, str, str, int], tuple[str, float]] = OrderedDict()
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_msgs_private_owner_ts "
+                "ON messages (adapter, private_owner_id, ts DESC)"
+            )
+            self._closed = False
 
     def _migrate(self) -> None:
         """老库就地升级。新增列按各自语义迁移，不用统一默认值伪造历史事实。
@@ -227,13 +229,14 @@ class MessageStore:
         )
 
     def close(self) -> None:
-        if self._closed:
-            return
-        try:
-            self._conn.close()
-        except Exception:
-            pass
-        self._closed = True
+        with self._lock:
+            if self._closed:
+                return
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._closed = True
 
     def append(self, msg: BufferedMessage) -> int | None:
         """写入消息,回填 msg.id。失败返回 None 但不抛。
@@ -244,91 +247,92 @@ class MessageStore:
         """
         if not msg.origin.allows_store:
             raise ValueError(f"来源 {msg.origin.source.value} 不允许写入消息库")
-        try:
-            private_owner_id = msg.private_owner_id
-            if msg.group_id is None and not msg.is_bot and private_owner_id is None:
-                private_owner_id = msg.user_id
-            self._conn.execute("BEGIN")
+        with self._lock:
             try:
-                cur = self._conn.execute(
-                    "INSERT INTO messages "
-                    "(ts, adapter, group_id, user_id, nickname, content, is_bot, reply_to_ts, "
-                    "qq_message_id, private_owner_id, at_ids, reply_to_msg_id, quote_prefix_len) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        msg.ts,
-                        msg.adapter,
-                        msg.group_id,
-                        msg.user_id,
-                        msg.nickname,
-                        msg.content,
-                        1 if msg.is_bot else 0,
-                        msg.reply_to_ts,
-                        _norm_qq_message_id(msg.qq_message_id),
-                        private_owner_id,
-                        _encode_at_ids(msg.at_user_ids),
-                        msg.reply_to_msg_id,
-                        msg.quote_prefix_len,
-                    ),
-                )
-                msg_id = cur.lastrowid
-                # 枚举序不变量:own → sticker → quote → forward,连续 idx。
-                # 枚举产物与渲染侧共用 iter_message_media,禁止两处各自拼序。
-                # kind 列区分语义,PK 是 (message_id, idx)。
-                for i, (kind, url) in enumerate(iter_message_media(msg)):
-                    self._conn.execute(
-                        "INSERT INTO message_images (message_id, idx, url, sha256, mime_type, kind) VALUES (?, ?, ?, NULL, NULL, ?)",
-                        (msg_id, i, url, kind),
-                    )
-                if msg.forward_content:
-                    self._conn.execute(
-                        "INSERT INTO message_forwards (message_id, content) VALUES (?, ?)",
-                        (msg_id, msg.forward_content),
-                    )
-                # 文件元数据:独立编号(idx 不与图片共享),只写元数据不下载。
-                # 每条 dict 键 kind/source/file_id/name/size/url/qq_message_id;下载态
-                # (sha256/local_path/actual_size/status/error)由 get_message_files
-                # 工具下载成功后回填。列表顺序即 idx。
-                for i, entry in enumerate(msg.file_entries):
-                    milky_bot_id = entry.get("milky_bot_id") or None
-                    file_id = entry.get("file_id") or None
-                    size = int(entry.get("size") or 0)
-                    file_hash = entry.get("milky_file_hash") or None
-                    if milky_bot_id and file_id and msg.group_id is None and not file_hash:
-                        notice = self._milky_notices.get((milky_bot_id, msg.user_id, file_id, size))
-                        if notice and notice[1] > time.monotonic():
-                            file_hash = notice[0]
-                    self._conn.execute(
-                        "INSERT INTO message_files "
-                        "(message_id, idx, file_id, file_name, file_size, url, qq_message_id, "
-                        "milky_bot_id, milky_file_hash, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                private_owner_id = msg.private_owner_id
+                if msg.group_id is None and not msg.is_bot and private_owner_id is None:
+                    private_owner_id = msg.user_id
+                self._conn.execute("BEGIN")
+                try:
+                    cur = self._conn.execute(
+                        "INSERT INTO messages "
+                        "(ts, adapter, group_id, user_id, nickname, content, is_bot, reply_to_ts, "
+                        "qq_message_id, private_owner_id, at_ids, reply_to_msg_id, quote_prefix_len) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
-                            msg_id,
-                            i,
-                            file_id,
-                            entry.get("name") or None,
-                            size,
-                            entry.get("url") or None,
-                            entry.get("qq_message_id") or None,
-                            milky_bot_id,
-                            file_hash,
-                            _encode_file_kind(entry),
+                            msg.ts,
+                            msg.adapter,
+                            msg.group_id,
+                            msg.user_id,
+                            msg.nickname,
+                            msg.content,
+                            1 if msg.is_bot else 0,
+                            msg.reply_to_ts,
+                            _norm_qq_message_id(msg.qq_message_id),
+                            private_owner_id,
+                            _encode_at_ids(msg.at_user_ids),
+                            msg.reply_to_msg_id,
+                            msg.quote_prefix_len,
                         ),
                     )
-            except BaseException:
-                # 任何一步失败整体回滚,不留半截消息行。
-                try:
-                    self._conn.execute("ROLLBACK")
-                except sqlite3.Error:
-                    pass
-                raise
-            self._conn.execute("COMMIT")
-            msg.id = msg_id
-            msg.private_owner_id = private_owner_id
-            return msg_id
-        except sqlite3.Error as exc:
-            logger.error(f"[message_store] append failed: {exc}; msg dropped (ts={msg.ts})")
-            return None
+                    msg_id = cur.lastrowid
+                    # 枚举序不变量:own → sticker → quote → forward,连续 idx。
+                    # 枚举产物与渲染侧共用 iter_message_media,禁止两处各自拼序。
+                    # kind 列区分语义,PK 是 (message_id, idx)。
+                    for i, (kind, url) in enumerate(iter_message_media(msg)):
+                        self._conn.execute(
+                            "INSERT INTO message_images (message_id, idx, url, sha256, mime_type, kind) VALUES (?, ?, ?, NULL, NULL, ?)",
+                            (msg_id, i, url, kind),
+                        )
+                    if msg.forward_content:
+                        self._conn.execute(
+                            "INSERT INTO message_forwards (message_id, content) VALUES (?, ?)",
+                            (msg_id, msg.forward_content),
+                        )
+                    # 文件元数据:独立编号(idx 不与图片共享),只写元数据不下载。
+                    # 每条 dict 键 kind/source/file_id/name/size/url/qq_message_id;下载态
+                    # (sha256/local_path/actual_size/status/error)由 get_message_files
+                    # 工具下载成功后回填。列表顺序即 idx。
+                    for i, entry in enumerate(msg.file_entries):
+                        milky_bot_id = entry.get("milky_bot_id") or None
+                        file_id = entry.get("file_id") or None
+                        size = int(entry.get("size") or 0)
+                        file_hash = entry.get("milky_file_hash") or None
+                        if milky_bot_id and file_id and msg.group_id is None and not file_hash:
+                            notice = self._milky_notices.get((milky_bot_id, msg.user_id, file_id, size))
+                            if notice and notice[1] > time.monotonic():
+                                file_hash = notice[0]
+                        self._conn.execute(
+                            "INSERT INTO message_files "
+                            "(message_id, idx, file_id, file_name, file_size, url, qq_message_id, "
+                            "milky_bot_id, milky_file_hash, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            (
+                                msg_id,
+                                i,
+                                file_id,
+                                entry.get("name") or None,
+                                size,
+                                entry.get("url") or None,
+                                entry.get("qq_message_id") or None,
+                                milky_bot_id,
+                                file_hash,
+                                _encode_file_kind(entry),
+                            ),
+                        )
+                except BaseException:
+                    # 任何一步失败整体回滚,不留半截消息行。
+                    try:
+                        self._conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    raise
+                self._conn.execute("COMMIT")
+                msg.id = msg_id
+                msg.private_owner_id = private_owner_id
+                return msg_id
+            except sqlite3.Error as exc:
+                logger.error(f"[message_store] append failed: {exc}; msg dropped (ts={msg.ts})")
+                return None
 
     @staticmethod
     def _adapter_filter(adapter: str) -> tuple[str, list[str]]:
@@ -355,32 +359,34 @@ class MessageStore:
         self, *, bot_id: str, file_id: str, group_id: str | None, user_id: str, message_seq: str,
     ) -> bool:
         """Milky seq is conversation-local; check a committed attachment in the same context."""
-        return self._conn.execute(
-            "SELECT 1 FROM message_files f JOIN messages m ON m.id = f.message_id "
-            "WHERE f.milky_bot_id = ? AND f.file_id = ? AND m.adapter = 'milky' "
-            "AND m.group_id IS ? AND m.user_id = ? AND m.qq_message_id = ? LIMIT 1",
-            (bot_id, file_id, group_id, user_id, message_seq),
-        ).fetchone() is not None
+        with self._lock:
+            return self._conn.execute(
+                "SELECT 1 FROM message_files f JOIN messages m ON m.id = f.message_id "
+                "WHERE f.milky_bot_id = ? AND f.file_id = ? AND m.adapter = 'milky' "
+                "AND m.group_id IS ? AND m.user_id = ? AND m.qq_message_id = ? LIMIT 1",
+                (bot_id, file_id, group_id, user_id, message_seq),
+            ).fetchone() is not None
 
     def record_milky_file_notice(
         self, *, bot_id: str, user_id: str, file_id: str, size: int, file_hash: str,
     ) -> None:
         """Enrich an inbound private attachment, never create a message from a notice."""
-        key = (bot_id, user_id, file_id, size)
-        self._milky_notices[key] = (file_hash, time.monotonic() + 300)
-        self._milky_notices.move_to_end(key)
-        if len(self._milky_notices) > 256:
-            self._milky_notices.popitem(last=False)
-        try:
-            self._conn.execute(
-                "UPDATE message_files SET milky_file_hash = ? "
-                "WHERE milky_bot_id = ? AND file_id = ? AND file_size = ? AND milky_file_hash IS NULL "
-                "AND message_id IN (SELECT id FROM messages WHERE adapter = 'milky' "
-                "AND group_id IS NULL AND is_bot = 0 AND private_owner_id = ? AND user_id = ?)",
-                (file_hash, bot_id, file_id, size, user_id, user_id),
-            )
-        except sqlite3.Error as exc:
-            logger.warning(f"[message_store] Milky file notice update failed ({type(exc).__name__})")
+        with self._lock:
+            key = (bot_id, user_id, file_id, size)
+            self._milky_notices[key] = (file_hash, time.monotonic() + 300)
+            self._milky_notices.move_to_end(key)
+            if len(self._milky_notices) > 256:
+                self._milky_notices.popitem(last=False)
+            try:
+                self._conn.execute(
+                    "UPDATE message_files SET milky_file_hash = ? "
+                    "WHERE milky_bot_id = ? AND file_id = ? AND file_size = ? AND milky_file_hash IS NULL "
+                    "AND message_id IN (SELECT id FROM messages WHERE adapter = 'milky' "
+                    "AND group_id IS NULL AND is_bot = 0 AND private_owner_id = ? AND user_id = ?)",
+                    (file_hash, bot_id, file_id, size, user_id, user_id),
+                )
+            except sqlite3.Error as exc:
+                logger.warning(f"[message_store] Milky file notice update failed ({type(exc).__name__})")
 
     def _scope_where(
         self,
@@ -412,11 +418,21 @@ class MessageStore:
             return []
         ids = [r["id"] for r in rows]
         placeholders = ", ".join("?" for _ in ids)
-        img_rows = self._conn.execute(
-            "SELECT message_id, idx, url, kind FROM message_images "
-            f"WHERE message_id IN ({placeholders}) ORDER BY message_id, idx",
-            ids,
-        ).fetchall()
+        with self._lock:
+            img_rows = self._conn.execute(
+                "SELECT message_id, idx, url, kind FROM message_images "
+                f"WHERE message_id IN ({placeholders}) ORDER BY message_id, idx",
+                ids,
+            ).fetchall()
+            fwd_rows = self._conn.execute(
+                f"SELECT message_id, content FROM message_forwards WHERE message_id IN ({placeholders})",
+                ids,
+            ).fetchall()
+            file_rows = self._conn.execute(
+                "SELECT message_id, idx, file_id, file_name, file_size, url, qq_message_id, kind "
+                f"FROM message_files WHERE message_id IN ({placeholders}) ORDER BY message_id, idx",
+                ids,
+            ).fetchall()
         urls_by_msg: dict[int, list[str]] = defaultdict(list)
         stickers_by_msg: dict[int, list[str]] = defaultdict(list)
         quote_by_msg: dict[int, list[str]] = defaultdict(list)
@@ -437,16 +453,7 @@ class MessageStore:
             else:
                 bucket = urls_by_msg
             bucket[ir["message_id"]].append(ir["url"])
-        fwd_rows = self._conn.execute(
-            f"SELECT message_id, content FROM message_forwards WHERE message_id IN ({placeholders})",
-            ids,
-        ).fetchall()
         fwd_by_msg = {fr["message_id"]: fr["content"] for fr in fwd_rows}
-        file_rows = self._conn.execute(
-            "SELECT message_id, idx, file_id, file_name, file_size, url, qq_message_id, kind "
-            f"FROM message_files WHERE message_id IN ({placeholders}) ORDER BY message_id, idx",
-            ids,
-        ).fetchall()
         files_by_msg: dict[int, list[dict]] = defaultdict(list)
         for fr in file_rows:
             files_by_msg[fr["message_id"]].append(
@@ -501,13 +508,14 @@ class MessageStore:
             where += " AND ts < ?"
             params.append(before_ts)
         params.append(limit)
-        rows = self._conn.execute(
-            "SELECT id, ts, adapter, group_id, user_id, nickname, content, is_bot, reply_to_ts, "
-            "qq_message_id, private_owner_id, at_ids, reply_to_msg_id, quote_prefix_len "
-            f"FROM messages WHERE {where} ORDER BY ts DESC LIMIT ?",
-            params,
-        ).fetchall()
-        return self._hydrate(rows)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, ts, adapter, group_id, user_id, nickname, content, is_bot, reply_to_ts, "
+                "qq_message_id, private_owner_id, at_ids, reply_to_msg_id, quote_prefix_len "
+                f"FROM messages WHERE {where} ORDER BY ts DESC LIMIT ?",
+                params,
+            ).fetchall()
+            return self._hydrate(rows)
 
     def get_by_ids(
         self,
@@ -528,13 +536,14 @@ class MessageStore:
             return []
         where, params = self._scope_where(adapter, group_id, owner_user_id)
         placeholders = ", ".join("?" for _ in ids)
-        rows = self._conn.execute(
-            "SELECT id, ts, adapter, group_id, user_id, nickname, content, is_bot, reply_to_ts, "
-            "qq_message_id, private_owner_id, at_ids, reply_to_msg_id, quote_prefix_len "
-            f"FROM messages WHERE {where} AND id IN ({placeholders}) ORDER BY ts ASC, id ASC",
-            (*params, *ids),
-        ).fetchall()
-        return self._hydrate(rows)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, ts, adapter, group_id, user_id, nickname, content, is_bot, reply_to_ts, "
+                "qq_message_id, private_owner_id, at_ids, reply_to_msg_id, quote_prefix_len "
+                f"FROM messages WHERE {where} AND id IN ({placeholders}) ORDER BY ts ASC, id ASC",
+                (*params, *ids),
+            ).fetchall()
+            return self._hydrate(rows)
 
     def max_message_id(
         self,
@@ -550,9 +559,10 @@ class MessageStore:
         """
         try:
             where, params = self._scope_where(adapter, group_id, owner_user_id)
-            row = self._conn.execute(
-                f"SELECT MAX(id) AS m FROM messages WHERE {where}", params
-            ).fetchone()
+            with self._lock:
+                row = self._conn.execute(
+                    f"SELECT MAX(id) AS m FROM messages WHERE {where}", params
+                ).fetchone()
         except (ValueError, sqlite3.Error) as exc:
             logger.warning(f"[message_store] max_message_id failed ({type(exc).__name__})")
             return None
@@ -577,9 +587,10 @@ class MessageStore:
             if upto_id is not None:
                 where += " AND id <= ?"
                 params.append(int(upto_id))
-            row = self._conn.execute(
-                f"SELECT COUNT(*) AS c FROM messages WHERE {where}", params
-            ).fetchone()
+            with self._lock:
+                row = self._conn.execute(
+                    f"SELECT COUNT(*) AS c FROM messages WHERE {where}", params
+                ).fetchone()
         except (ValueError, sqlite3.Error) as exc:
             logger.warning(f"[message_store] count_scope_rows_after failed ({type(exc).__name__})")
             return 0
@@ -604,10 +615,11 @@ class MessageStore:
                 where += " AND id <= ?"
                 params.append(int(upto_id))
             params.append(max(1, int(limit)))
-            rows = self._conn.execute(
-                f"SELECT id, user_id, content, is_bot FROM messages WHERE {where} ORDER BY id ASC LIMIT ?",
-                params,
-            ).fetchall()
+            with self._lock:
+                rows = self._conn.execute(
+                    f"SELECT id, user_id, content, is_bot FROM messages WHERE {where} ORDER BY id ASC LIMIT ?",
+                    params,
+                ).fetchall()
         except (ValueError, sqlite3.Error) as exc:
             logger.warning(f"[message_store] get_scope_rows_after failed ({type(exc).__name__})")
             return []
@@ -636,29 +648,30 @@ class MessageStore:
             return {}
         where, params = self._scope_where(adapter, group_id, owner_user_id)
         placeholders = ", ".join("?" for _ in ids)
-        rows = self._conn.execute(
-            f"SELECT id FROM messages WHERE {where} AND id IN ({placeholders})",
-            (*params, *ids),
-        ).fetchall()
-        present = [r["id"] for r in rows]
-        if not present:
-            return {}
-        present_ph = ", ".join("?" for _ in present)
-        marks: dict[int, list[tuple[str, int]]] = {mid: [] for mid in present}
-        for r in self._conn.execute(
-            "SELECT message_id, idx, kind FROM message_images "
-            f"WHERE message_id IN ({present_ph}) AND kind IN ('image', 'sticker') "
-            "ORDER BY message_id, idx",
-            present,
-        ).fetchall():
-            marks[r["message_id"]].append((r["kind"], r["idx"]))
-        files: dict[int, list[int]] = {mid: [] for mid in present}
-        for r in self._conn.execute(
-            "SELECT message_id, idx FROM message_files "
-            f"WHERE message_id IN ({present_ph}) ORDER BY message_id, idx",
-            present,
-        ).fetchall():
-            files[r["message_id"]].append(r["idx"])
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT id FROM messages WHERE {where} AND id IN ({placeholders})",
+                (*params, *ids),
+            ).fetchall()
+            present = [r["id"] for r in rows]
+            if not present:
+                return {}
+            present_ph = ", ".join("?" for _ in present)
+            marks: dict[int, list[tuple[str, int]]] = {mid: [] for mid in present}
+            for r in self._conn.execute(
+                "SELECT message_id, idx, kind FROM message_images "
+                f"WHERE message_id IN ({present_ph}) AND kind IN ('image', 'sticker') "
+                "ORDER BY message_id, idx",
+                present,
+            ).fetchall():
+                marks[r["message_id"]].append((r["kind"], r["idx"]))
+            files: dict[int, list[int]] = {mid: [] for mid in present}
+            for r in self._conn.execute(
+                "SELECT message_id, idx FROM message_files "
+                f"WHERE message_id IN ({present_ph}) ORDER BY message_id, idx",
+                present,
+            ).fetchall():
+                files[r["message_id"]].append(r["idx"])
         out: dict[int, str] = {}
         for mid in present:
             parts = [render_compact_marks(marks[mid])] if marks[mid] else []
@@ -687,11 +700,12 @@ class MessageStore:
             return None
         try:
             where, params = self._scope_where(adapter, group_id, owner_user_id)
-            row = self._conn.execute(
-                "SELECT id FROM messages "
-                f"WHERE {where} AND qq_message_id = ? ORDER BY id DESC LIMIT 1",
-                (*params, native),
-            ).fetchone()
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT id FROM messages "
+                    f"WHERE {where} AND qq_message_id = ? ORDER BY id DESC LIMIT 1",
+                    (*params, native),
+                ).fetchone()
         except (ValueError, sqlite3.Error) as exc:
             logger.warning(f"[message_store] local_id_for_qq_message_id failed ({type(exc).__name__})")
             return None
@@ -706,11 +720,12 @@ class MessageStore:
         if not message_ids:
             return {}
         placeholders = ",".join("?" for _ in message_ids)
-        rows = self._conn.execute(
-            "SELECT message_id, idx, url, sha256, mime_type, kind FROM message_images "
-            f"WHERE message_id IN ({placeholders}) ORDER BY message_id, idx",
-            message_ids,
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT message_id, idx, url, sha256, mime_type, kind FROM message_images "
+                f"WHERE message_id IN ({placeholders}) ORDER BY message_id, idx",
+                message_ids,
+            ).fetchall()
         out: dict[int, list[dict[str, Any]]] = defaultdict(list)
         for r in rows:
             out[r["message_id"]].append(
@@ -733,10 +748,11 @@ class MessageStore:
         if not message_ids:
             return {}
         placeholders = ",".join("?" for _ in message_ids)
-        rows = self._conn.execute(
-            f"SELECT id, adapter, group_id FROM messages WHERE id IN ({placeholders})",
-            message_ids,
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT id, adapter, group_id FROM messages WHERE id IN ({placeholders})",
+                message_ids,
+            ).fetchall()
         return {r["id"]: (r["adapter"], r["group_id"]) for r in rows}
 
     def get_message_targets(self, message_ids: list[int]) -> dict[int, tuple[str, str | None, str]]:
@@ -749,12 +765,13 @@ class MessageStore:
         if not message_ids:
             return {}
         placeholders = ",".join("?" for _ in message_ids)
-        rows = self._conn.execute(
-            "SELECT id, adapter, group_id, "
-            "CASE WHEN group_id IS NULL THEN private_owner_id ELSE user_id END AS route_user_id "
-            f"FROM messages WHERE id IN ({placeholders})",
-            message_ids,
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, adapter, group_id, "
+                "CASE WHEN group_id IS NULL THEN private_owner_id ELSE user_id END AS route_user_id "
+                f"FROM messages WHERE id IN ({placeholders})",
+                message_ids,
+            ).fetchall()
         return {
             r["id"]: (r["adapter"], r["group_id"], r["route_user_id"])
             for r in rows
@@ -767,9 +784,10 @@ class MessageStore:
         只读 messages 表已有列,不新建表:恢复侧拿不到台账原文时按号回查原始
         消息,避免从渲染后的文本反向剥壳。
         """
-        row = self._conn.execute(
-            "SELECT content FROM messages WHERE id = ?", (int(message_id),)
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT content FROM messages WHERE id = ?", (int(message_id),)
+            ).fetchone()
         return row["content"] if row is not None else None
 
     def committed_human_inputs(
@@ -791,18 +809,19 @@ class MessageStore:
         scope_id = owner_user_id if group_id is None else group_id
         if not isinstance(adapter, str) or not adapter.strip() or not isinstance(scope_id, str) or not scope_id.strip():
             return {}
-        # On the store's synchronous connection, an open transaction could
-        # expose its own uncommitted writes. Do not vouch for rows in that case.
-        if self._conn.in_transaction:
-            return {}
         adapter_sql, adapter_params = self._adapter_filter(adapter)
         placeholders = ",".join("?" for _ in message_ids)
         scope_sql = "group_id IS NULL AND private_owner_id = ?" if group_id is None else "group_id = ?"
-        return dict(self._conn.execute(
-            "SELECT id, user_id FROM messages WHERE is_bot = 0 "
-            f"AND {adapter_sql} AND {scope_sql} AND id IN ({placeholders})",
-            (*adapter_params, scope_id, *message_ids),
-        ))
+        with self._lock:
+            # On the store's synchronous connection, an open transaction could
+            # expose its own uncommitted writes. Do not vouch for rows in that case.
+            if self._conn.in_transaction:
+                return {}
+            return dict(self._conn.execute(
+                "SELECT id, user_id FROM messages WHERE is_bot = 0 "
+                f"AND {adapter_sql} AND {scope_sql} AND id IN ({placeholders})",
+                (*adapter_params, scope_id, *message_ids),
+            ))
 
     def get_message_facts(self, message_id: int) -> dict[str, Any] | None:
         """m:id → 恢复呈递所需的原始身份事实(库里那一行,查不到返回 None)。
@@ -811,10 +830,11 @@ class MessageStore:
         消息”在库里既有的事实,恢复出的 fragment 必须按它们水合,否则下一轮普通
         handler 会把真实 @ 与原昵称丢掉。只读 messages 表,不从旧渲染标签反推。
         """
-        row = self._conn.execute(
-            "SELECT user_id, nickname, at_ids FROM messages WHERE id = ?",
-            (int(message_id),),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT user_id, nickname, at_ids FROM messages WHERE id = ?",
+                (int(message_id),),
+            ).fetchone()
         if row is None:
             return None
         return {
@@ -875,7 +895,8 @@ class MessageStore:
             )
             params = (message_id, transport, group_id)
         try:
-            row = self._conn.execute(sql, params).fetchone()
+            with self._lock:
+                row = self._conn.execute(sql, params).fetchone()
         except sqlite3.Error as exc:
             logger.warning(f"[message_store] get_reply_target m={message_id} failed: {exc}")
             return None
@@ -890,18 +911,20 @@ class MessageStore:
         """回填指定消息的 content(perception 拿真实 db id 后对含文件消息补
         m:id#fN 标签)。只改 content 列,不动 ts/媒体行。"""
         try:
-            self._conn.execute(
-                "UPDATE messages SET content=? WHERE id=?", (content, message_id)
-            )
+            with self._lock:
+                self._conn.execute(
+                    "UPDATE messages SET content=? WHERE id=?", (content, message_id)
+                )
         except sqlite3.Error as exc:
             logger.warning(f"[message_store] update_content m={message_id} failed: {exc}")
 
     def update_image_sha(self, message_id: int, idx: int, sha256: str, mime_type: str) -> None:
         try:
-            self._conn.execute(
-                "UPDATE message_images SET sha256=?, mime_type=? WHERE message_id=? AND idx=?",
-                (sha256, mime_type, message_id, idx),
-            )
+            with self._lock:
+                self._conn.execute(
+                    "UPDATE message_images SET sha256=?, mime_type=? WHERE message_id=? AND idx=?",
+                    (sha256, mime_type, message_id, idx),
+                )
         except sqlite3.Error as exc:
             logger.warning(f"[message_store] update_image_sha m={message_id} idx={idx} failed: {exc}")
 
@@ -915,12 +938,13 @@ class MessageStore:
         if not message_ids:
             return {}
         placeholders = ",".join("?" for _ in message_ids)
-        rows = self._conn.execute(
-            "SELECT message_id, idx, file_id, file_name, file_size, url, qq_message_id, "
-            "sha256, local_path, actual_size, status, error, milky_bot_id, milky_file_hash, kind FROM message_files "
-            f"WHERE message_id IN ({placeholders}) ORDER BY message_id, idx",
-            message_ids,
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT message_id, idx, file_id, file_name, file_size, url, qq_message_id, "
+                "sha256, local_path, actual_size, status, error, milky_bot_id, milky_file_hash, kind FROM message_files "
+                f"WHERE message_id IN ({placeholders}) ORDER BY message_id, idx",
+                message_ids,
+            ).fetchall()
         out: dict[int, list[dict[str, Any]]] = defaultdict(list)
         for r in rows:
             out[r["message_id"]].append(
@@ -949,13 +973,14 @@ class MessageStore:
     ) -> bool:
         """Commit downloaded bytes only if no newer cache entry won this race."""
         try:
-            cur = self._conn.execute(
-                "UPDATE message_files SET sha256=?, local_path=?, actual_size=?, "
-                "url=COALESCE(?, url), status='cached', error=NULL "
-                "WHERE message_id=? AND idx=? AND sha256 IS ? AND local_path IS ?",
-                (sha256, local_path, actual_size, url, message_id, idx, previous_sha, previous_path),
-            )
-            return cur.rowcount == 1
+            with self._lock:
+                cur = self._conn.execute(
+                    "UPDATE message_files SET sha256=?, local_path=?, actual_size=?, "
+                    "url=COALESCE(?, url), status='cached', error=NULL "
+                    "WHERE message_id=? AND idx=? AND sha256 IS ? AND local_path IS ?",
+                    (sha256, local_path, actual_size, url, message_id, idx, previous_sha, previous_path),
+                )
+                return cur.rowcount == 1
         except sqlite3.Error as exc:
             logger.warning(f"[message_store] update_file_download m={message_id} idx={idx} failed: {exc}")
             return False
@@ -963,12 +988,13 @@ class MessageStore:
     def update_file_failed(self, message_id: int, idx: int, *, error: str) -> bool:
         """Record failure without replacing an already committed success."""
         try:
-            cur = self._conn.execute(
-                "UPDATE message_files SET status='failed', error=? "
-                "WHERE message_id=? AND idx=? AND status!='cached'",
-                (error, message_id, idx),
-            )
-            return cur.rowcount == 1
+            with self._lock:
+                cur = self._conn.execute(
+                    "UPDATE message_files SET status='failed', error=? "
+                    "WHERE message_id=? AND idx=? AND status!='cached'",
+                    (error, message_id, idx),
+                )
+                return cur.rowcount == 1
         except sqlite3.Error as exc:
             logger.warning(f"[message_store] update_file_failed m={message_id} idx={idx} failed: {exc}")
             return False
@@ -985,13 +1011,14 @@ class MessageStore:
         """刷新 file_id/url/qq_message_id(群/私聊 file url 或 get_msg 过期恢复后)。
         只覆盖显式传入的非 None 字段,其余保持原值。"""
         try:
-            self._conn.execute(
-                "UPDATE message_files SET "
-                "file_id=COALESCE(?, file_id), url=COALESCE(?, url), "
-                "qq_message_id=COALESCE(?, qq_message_id) "
-                "WHERE message_id=? AND idx=?",
-                (file_id, url, qq_message_id, message_id, idx),
-            )
+            with self._lock:
+                self._conn.execute(
+                    "UPDATE message_files SET "
+                    "file_id=COALESCE(?, file_id), url=COALESCE(?, url), "
+                    "qq_message_id=COALESCE(?, qq_message_id) "
+                    "WHERE message_id=? AND idx=?",
+                    (file_id, url, qq_message_id, message_id, idx),
+                )
         except sqlite3.Error as exc:
             logger.warning(f"[message_store] update_file_ref m={message_id} idx={idx} failed: {exc}")
 
@@ -1000,18 +1027,19 @@ class MessageStore:
 
         FK + ON DELETE CASCADE 会自动级联清理 message_images。
         """
-        deleted = 0
-        cur = self._conn.execute("DELETE FROM messages WHERE ts < ?", (min_ts,))
-        deleted += cur.rowcount
-        total = self._conn.execute("SELECT COUNT(*) AS c FROM messages").fetchone()["c"]
-        if total > max_rows:
-            extra = total - max_rows
-            self._conn.execute(
-                "DELETE FROM messages WHERE id IN (SELECT id FROM messages ORDER BY ts ASC LIMIT ?)",
-                (extra,),
-            )
-            deleted += extra
-        return deleted
+        with self._lock:
+            deleted = 0
+            cur = self._conn.execute("DELETE FROM messages WHERE ts < ?", (min_ts,))
+            deleted += cur.rowcount
+            total = self._conn.execute("SELECT COUNT(*) AS c FROM messages").fetchone()["c"]
+            if total > max_rows:
+                extra = total - max_rows
+                self._conn.execute(
+                    "DELETE FROM messages WHERE id IN (SELECT id FROM messages ORDER BY ts ASC LIMIT ?)",
+                    (extra,),
+                )
+                deleted += extra
+            return deleted
 
     def counts_by_scope(self) -> dict[tuple[str, str], int]:
         """返回 (adapter, scope_id) → 消息条数。scope_id 口径同 known_groups。
@@ -1020,11 +1048,12 @@ class MessageStore:
         归属未知的老 bot 行不伪造会话，也不计入任何对端桶。
         这个折叠在 SQL 里做,省得把整表拉回来再在 Python 里分组。
         """
-        rows = self._conn.execute(
-            "SELECT adapter, COALESCE(group_id, '@private:' || private_owner_id) AS scope, COUNT(*) AS n "
-            "FROM messages WHERE group_id IS NOT NULL OR private_owner_id IS NOT NULL "
-            "GROUP BY adapter, scope"
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT adapter, COALESCE(group_id, '@private:' || private_owner_id) AS scope, COUNT(*) AS n "
+                "FROM messages WHERE group_id IS NOT NULL OR private_owner_id IS NOT NULL "
+                "GROUP BY adapter, scope"
+            ).fetchall()
         return {(r["adapter"], r["scope"]): r["n"] for r in rows}
 
     def known_groups(self) -> list[tuple[str, str]]:
@@ -1033,9 +1062,10 @@ class MessageStore:
         scope_id:群聊 = group_id,私聊 = `@private:<private_owner_id>`(私聊桶按
         `@private:` 前缀判别)；归属未知的老 bot 行不生成假会话。
         """
-        rows = self._conn.execute(
-            "SELECT DISTINCT adapter, group_id, private_owner_id FROM messages"
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT adapter, group_id, private_owner_id FROM messages"
+            ).fetchall()
         seen: set[tuple[str, str]] = set()
         out: list[tuple[str, str]] = []
         for r in rows:

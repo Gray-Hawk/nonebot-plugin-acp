@@ -815,7 +815,9 @@ class MemoryService:
 
     def _process_jobs_sync(self, limit: int) -> tuple[dict[str, int], float | None]:
         counts = {"done": 0, "failed": 0, "skipped": 0}
-        for job in self._store.claim_jobs(limit=max(1, int(limit)), now=self._clock()):
+        stamp = self._clock()
+        claimed = self._store.claim_jobs(limit=max(1, int(limit)), now=stamp)
+        for job in claimed:
             try:
                 self._run_job_sync(job)
             except ExtractUnavailable as exc:
@@ -827,7 +829,11 @@ class MemoryService:
             else:
                 self._store.complete_job(job.job_id, now=self._clock())
                 counts["done"] += 1
-        return counts, self._store.next_job_retry()
+        retry_at = self._store.next_job_retry()
+        if not claimed and retry_at is not None and retry_at <= stamp:
+            # 未认领到任何任务却回报立即到期时退避片刻，避免无进展空转。
+            retry_at = self._clock() + 0.5
+        return counts, retry_at
 
     def _run_job_sync(self, job: Job) -> None:
         if job.kind is JobKind.EXTRACT:
@@ -1238,9 +1244,14 @@ class MemoryService:
             return {"skipped": "already_running"}
         self._cleanup_running = True
         try:
-            report = await asyncio.to_thread(
-                self._capacity_cleanup_sync, tuple(exempt_scopes or ()), now
-            )
+            if self._started and self._queue is not None:
+                report = await self._submit(
+                    self._capacity_cleanup_sync, tuple(exempt_scopes or ()), now
+                )
+            else:
+                report = await asyncio.to_thread(
+                    self._capacity_cleanup_sync, tuple(exempt_scopes or ()), now
+                )
             if self._started:
                 try:
                     # 退库会登记 DELETE 任务；顺手排空，让向量索引与权威库同步收敛。
@@ -1395,6 +1406,8 @@ class MemoryService:
         written = self._index.rebuild(
             points, fingerprint=self.embedding_fingerprint, vector_size=self._config.model_dim
         )
+        # 影子集合已在磁盘原子切换：立即解除启动期索引错误，即使调用方等待超时也不滞留降级态。
+        self._index_error = None
         # 影子集合已经原子切换：现在索引里就有这些向量，来源侧必须同步登记，
         # 否则 /v1/status 的 indexed 会偏小、jobs.pending 会虚高。
         indexed = self._store.mark_facts_indexed_and_complete_jobs(
@@ -1498,14 +1511,23 @@ class MemoryService:
             )
         if self._embedding is None:
             raise MemoryServiceError("memory rebuild requires the embedding pipeline")
-        return maintenance.rebuild_from_store(
+        result = maintenance.rebuild_from_store(
             self._store,
             self._index,
             self._embedding,
             fingerprint=fingerprint,
             vector_size=int(self._config.model_dim),
             dry_run=bool(dry_run),
+            now=self._clock(),
         )
+        if (
+            not dry_run
+            and isinstance(result, dict)
+            and result.get("ok") is True
+            and str(result.get("status") or "") == "switched"
+        ):
+            self._index_error = None
+        return result
 
     def _backfill_sync(self, dry_run: bool) -> dict[str, Any]:
         from .ingest import structural_filter  # noqa: PLC0415 - 避免顶层循环

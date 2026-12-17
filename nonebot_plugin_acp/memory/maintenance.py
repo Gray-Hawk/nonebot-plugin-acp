@@ -90,11 +90,13 @@ def eligible_facts(store: Any, *, limit: int = 5000) -> list[Any]:
 def eligible_snapshot(store: Any, *, limit: int = 5000) -> tuple[list[Any], bool]:
     """返回 ``(合格事实, 是否被上限截断)``。
 
-    ``MemoryStore.iter_facts`` 是 ``LIMIT`` 查询；命中上限时不能把“拿到的这一批”当作
-    全量（否则重建会悄悄写一个残缺索引）。截断必须显式上报，由调用方 fail-closed。
+    多取一条用来识别“是否真还有更多”：恰好命中 ``limit`` 时不误判截断，只有确实超过
+    ``limit`` 才显式上报截断，由调用方 fail-closed。
     """
-    facts = eligible_facts(store, limit=limit)
-    return facts, len(facts) >= int(limit)
+    cap = max(0, int(limit))
+    rows = eligible_facts(store, limit=cap + 1)
+    capped = len(rows) > cap
+    return rows[:cap], capped
 
 
 def probe_facts(store: Any, *, limit: int = 8) -> list[dict[str, Any]]:
@@ -674,6 +676,7 @@ def rebuild_from_store(
     probe_limit: int = 8,
     dry_run: bool = False,
     eligible_limit: int = 5000,
+    now: float | None = None,
 ) -> dict[str, Any]:
     """只从 SQLite 权威事实与现有嵌入管线全量重建；影子切换后逐项核对。"""
     name = str(fingerprint or "").strip()
@@ -715,6 +718,7 @@ def rebuild_from_store(
         "broken_sources": broken_sources,
         "would_write": len(facts),
         "written": 0,
+        "indexed": 0,
         "points_after": None,
         "probe": {"checked": 0, "hits": 0, "misses": [], "errors": []},
         "sources": {"checked": 0, "complete": 0, "mismatched": []},
@@ -823,9 +827,18 @@ def rebuild_from_store(
             f"source_mismatch={len(mismatched)}",
             report=report,
         )
+    indexed = 0
+    if hasattr(store, "mark_facts_indexed_and_complete_jobs"):
+        indexed = int(
+            store.mark_facts_indexed_and_complete_jobs(
+                fact_ids, embedding_fingerprint=name, now=now
+            )
+        )
+    report["indexed"] = indexed
     logger.info(
-        "memory: rebuild done facts={} collection={} probes={}/{}",
+        "memory: rebuild done facts={} indexed={} collection={} probes={}/{}",
         written,
+        indexed,
         active,
         probe_report["hits"],
         probe_report["checked"],

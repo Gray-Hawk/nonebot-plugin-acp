@@ -1580,10 +1580,20 @@ class MemoryStore:
 
     def next_job_retry(self) -> float | None:
         with self._lock:
-            return self._db().execute(
-                'SELECT MIN(next_attempt_at) FROM write_jobs WHERE status=? AND next_attempt_at IS NOT NULL',
+            conn = self._db()
+            if (
+                conn.execute(
+                    "SELECT 1 FROM write_jobs WHERE status = ? AND next_attempt_at IS NULL LIMIT 1",
+                    (JobStatus.PENDING.value,),
+                ).fetchone()
+                is not None
+            ):
+                return 0.0
+            row = conn.execute(
+                "SELECT MIN(next_attempt_at) FROM write_jobs WHERE status = ? AND next_attempt_at IS NOT NULL",
                 (JobStatus.PENDING.value,),
-            ).fetchone()[0]
+            ).fetchone()
+            return None if row is None or row[0] is None else float(row[0])
 
     def claim_jobs(self, *, limit: int = 5, now: float | None = None) -> list[Job]:
         stamp = float(now if now is not None else time.time())

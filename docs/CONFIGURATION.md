@@ -110,16 +110,16 @@ AGENT_ACP_MODEL=
 
 ### 3.1 触发方式与活跃窗口
 
-以下配置项均位于 `chat_config.yaml`：
+以下配置项均位于 `chat_config.yaml`（标 \* 为默认值）：
 
-| 配置项 | 默认值 | 说明 |
+| 配置项 | 配置 | 说明 |
 | --- | --- | --- |
-| `private_trigger` | `all` | 私聊触发模式：`all`（全部）或 `allowlist`（仅响应 `user_lists.yaml` 中的 `allow_users`，见 3.3） |
-| `group_trigger` | `keyword` | 群聊触发模式：`keyword`（`@`、引用或正文含 `keywords`，不扫引用与合并转发）或 `at`（仅 `@` 与引用） |
-| `keywords` | `["/ai"]` | 群聊触发关键词列表，仅在 `group_trigger: keyword` 时生效 |
-| `ignore_prefix` | `["."]` | 以这些前缀开头的公私聊消息直接忽略 |
-| `active_session_ttl_sec` | `300` | 群聊被唤起并回复后的滑动活跃窗口时长（秒），窗口内新对话刷新倒计时（重启生效） |
-| `active_session_timeout_sec` | `0` | 活跃窗口隐式续期的最长总时长（秒），`0` 表示不限 |
+| `private_trigger` | `str` 枚举：`all`\*／`allowlist` | 私聊触发模式：`all`（全部）或 `allowlist`（仅响应 `user_lists.yaml` 中的 `allow_users`，见 3.3） |
+| `group_trigger` | `str` 枚举：`keyword`\*／`at` | 群聊触发模式：`keyword`（`@`、引用或正文含 `keywords`，不扫引用与合并转发）或 `at`（仅 `@` 与引用） |
+| `keywords` | `list[str]`：`["/ai"]`\* | 群聊触发关键词列表，仅在 `group_trigger: keyword` 时生效 |
+| `ignore_prefix` | `list[str]`：`["."]`\* | 以这些前缀开头的公私聊消息直接忽略 |
+| `active_session_ttl_sec` | `int`（≥ 1）：`300`\* | 群聊被唤起并回复后的滑动活跃窗口时长（秒），窗口内新对话刷新倒计时（重启生效） |
+| `active_session_timeout_sec` | `int`（≥ 0）：`0`\* | 活跃窗口隐式续期的最长总时长（秒），`0` 表示不限 |
 
 ### 3.2 身份标签与结构化 `@`
 

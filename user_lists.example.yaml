@@ -11,9 +11,9 @@ blacklist: {}
 # 名单内账号的发言不钉群聊任务锚，并受 chat_config.yaml 的 reply_delay_for_bot_sec 延迟约束，仍可被正常回应。
 known_bots: []
 
-# 私聊主动推送白名单（裸用户 id，全局生效）：允许 Agent 通过 push_message 主动发送私聊的目标账号。
+# 私聊 MCP 下行白名单（裸用户 id，全局生效）：允许 Agent 通过 send_file／poke_user／recall_message 等工具操作私聊的目标账号。
 # 与下方 allow_users（被动聊天白名单）语义独立，互不合并。
-# 不配置本键时默认回落为 admin_users 中的管理员账号；显式配置为 [] 表示禁止对任何人主动发私聊。按需取消注释填写。
+# 不配置本键时默认回落为 admin_users 中的管理员账号；显式配置为 [] 表示禁止对任何人执行私聊 MCP 下行操作。按需取消注释填写。
 # private_allow: []
 
 # 私聊被动聊天白名单（复合 id 格式：<adapter>:<user_id>，如 onebotv11:10001）。

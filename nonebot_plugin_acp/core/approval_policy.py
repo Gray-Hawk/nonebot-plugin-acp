@@ -37,6 +37,7 @@ class ApprovalPolicyConfig:
     """approval_policy.yaml 快照（启动加载 ＋ /reload-config 手动热载）。"""
 
     enabled: bool = True
+    auto_approve_all: bool = False
     master_private_auto_approve: bool = True
     master_private_block_destructive: bool = True
     notify_masters_only: bool = True
@@ -66,6 +67,7 @@ def parse_approval_policy(doc: Any) -> ApprovalPolicyConfig:
         return ApprovalPolicyConfig()
     return ApprovalPolicyConfig(
         enabled=bool_field(doc, "enabled", True),
+        auto_approve_all=bool_field(doc, "auto_approve_all", False),
         master_private_auto_approve=bool_field(doc, "master_private_auto_approve", True),
         master_private_block_destructive=bool_field(doc, "master_private_block_destructive", True),
         notify_masters_only=bool_field(doc, "notify_masters_only", True),
@@ -370,6 +372,9 @@ async def evaluate_permission(
 ) -> tuple[ApprovalAction, str]:
     """三层审批主入口：返回 (allow | deny | escalate, reason)。"""
     policy = load_approval_policy() if cfg is None else cfg
+    if policy.auto_approve_all:
+        logger.debug(f"[ACP approval] auto_approve_all 开启，自动放行 key={session_key}")
+        return "allow", "已启用 auto_approve_all 全局免审放行"
     if not policy.enabled:
         return "escalate", ""
 

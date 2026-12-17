@@ -11,7 +11,11 @@
 
 from __future__ import annotations
 
-from nonebot import logger
+from dataclasses import dataclass
+import time
+from typing import Any
+
+from nonebot import get_bot, logger
 
 from ..core import user_lists
 from ..core.active_session import ActiveSessionManager
@@ -100,7 +104,7 @@ def private_scope_refusal(adapter: str, user_id: str, scope: CallerScope | None)
 
 def assert_scope_allows(adapter: str, group_id: str, scope: CallerScope | None) -> None:
     """scope_refusal 的抛异常版本,供已经把错误折进返回值的调用点使用
-    (push_message 的 validate_push_context 链)。
+    (出站工具的 validate_push_context 链)。
 
     Raises:
         PushContextError: 目标群不在该调用方范围内。
@@ -120,7 +124,7 @@ def validate_push_context(
     now_ms: int,
     scope: CallerScope | None,
 ) -> None:
-    """守卫 push_message MCP 工具调用的前置上下文。
+    """守卫出站 MCP 工具调用（send_file / poke_user 等）的前置上下文。
 
     群私双路,互斥二选一(schema 的 model_validator 已挡,这里再兜一层防直调):
       - 群侧(行为不变):必须存在 (adapter, group_id) 的活跃 reactive session,
@@ -152,3 +156,92 @@ def validate_push_context(
         raise PushContextError(f"no active reactive session for ({adapter}, {group_id})")
     if bot_registry.get(adapter, "group", group_id) is None:
         raise PushContextError(f"unknown target ({adapter}, {group_id}) — wait for next group message to repopulate")
+
+
+def _resolve_private_push(adapter: str, user_id: str, *, rate_limited: bool = True):
+    """Apply optional private rate limit and resolve the IM route."""
+    # Delayed import: handlers depend on the MCP runtime singleton.
+    from ..handlers import message_relay as _relay
+
+    if rate_limited:
+        denied = _relay._wake_rate_limited(adapter, "private", user_id)
+        if denied is not None:
+            logger.warning(f"[MCP outbound] 私聊直发被限频: {adapter}/{user_id}")
+            return denied
+    route = _relay._resolve_wake_route(adapter, "private", user_id)
+    if isinstance(route, str):
+        logger.warning(f"[MCP outbound] 私聊直发路由失败: {route}")
+        return route
+    bot, target = route
+    return bot, target, str(getattr(bot, "self_id", "") or "")
+
+
+@dataclass(frozen=True)
+class ResolvedPushTarget:
+    """一次出站目标的解析结果，供 send_file 等出站 MCP 工具共用。"""
+
+    bot: Any
+    target: Any
+    bot_self_id: str
+    target_id: str
+    group_id: str
+    is_private: bool
+
+
+def resolve_push_target(
+    *,
+    adapter: str,
+    group_id: str | None,
+    user_id: str | None,
+    active_sessions,
+    bot_registry,
+    scope: CallerScope | None,
+    rate_limited: bool = False,
+) -> tuple[ResolvedPushTarget | None, str | None]:
+    """校验并解析出站目标（范围／活跃窗口／私聊白名单／路由）。
+
+    返回 ``(target, None)`` 或 ``(None, 给调用方看的错误)``。
+    """
+    is_private = user_id is not None
+    target_id: str = user_id or group_id or ""
+    gid: str = "" if is_private else (group_id or "")
+
+    now_ms = int(time.time() * 1000)
+    try:
+        validate_push_context(
+            adapter=adapter,
+            group_id=group_id,
+            user_id=user_id,
+            active_sessions=active_sessions,
+            bot_registry=bot_registry,
+            now_ms=now_ms,
+            scope=scope,
+        )
+    except PushContextError as exc:
+        logger.warning(f"[MCP outbound] context invalid: {exc}")
+        return None, str(exc)
+
+    if is_private:
+        route = _resolve_private_push(adapter, target_id, rate_limited=rate_limited)
+        if isinstance(route, str):
+            return None, route
+        bot, target, bot_self_id = route
+    else:
+        entry = bot_registry.get(adapter, "group", gid)
+        if entry is None:
+            logger.warning(
+                f"[MCP outbound] registry entry disappeared after context check: {adapter}/{gid}"
+            )
+            return None, f"bot registry entry not found: ({adapter}, {gid})"
+        try:
+            bot = get_bot(entry.bot_self_id)
+        except (KeyError, ValueError) as exc:
+            logger.warning(f"[MCP outbound] bot offline self_id={entry.bot_self_id}: {exc}")
+            return None, f"bot offline: {entry.bot_self_id}"
+        target = entry.target
+        bot_self_id = entry.bot_self_id
+
+    return ResolvedPushTarget(
+        bot=bot, target=target, bot_self_id=bot_self_id,
+        target_id=target_id, group_id=gid, is_private=is_private,
+    ), None

@@ -69,7 +69,8 @@ class StickerMcpRegistrationTests(unittest.TestCase):
         tools = {tool.name for tool in asyncio.run(holder["mcp"].list_tools())}
         self.assertNotIn("search_sticker_library", tools)
         self.assertNotIn("preview_sticker", tools)
-        self.assertIn("push_message", tools)
+        self.assertIn("send_file", tools)
+        self.assertNotIn("push_message", tools)
 
 
 if __name__ == "__main__":

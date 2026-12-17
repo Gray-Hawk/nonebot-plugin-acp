@@ -8,8 +8,8 @@
 * Milky：私聊 ``send_friend_nudge(user_id, is_self=False)``、
   群聊 ``send_group_nudge(group_id, user_id)``。
 
-目标判定、范围校验与群/私参数约定与 ``push_message`` 共用同一套
-（``validate_push_context`` + ``BotRegistry`` / ``_resolve_wake_route``）：
+目标判定、范围校验与群/私参数约定统一走 ``validate_push_context`` +
+``BotRegistry`` / ``_resolve_wake_route``：
 群聊必须有该 (adapter, group_id) 的活跃 reactive 会话与路由，私聊目标必须在
 私聊主动下行白名单里；调用方身份认不出就拒。自戳一律拒绝。
 
@@ -70,7 +70,7 @@ def _failure(kind: ErrorKind, error: str, *, retcode: int | None = None) -> Poke
 
 
 def _resolve_target(inp: PokeUserInput, *, bot_registry):
-    """群/私两条目标解析（与 push_message / recall_message 同一套路由）。"""
+    """群/私两条目标解析（与 send_file / recall_message 同一套路由）。"""
     if inp.group_id is not None:
         entry = bot_registry.get(inp.adapter, "group", inp.group_id.strip())
         if entry is None:  # validate 之后 defensive：路由可能在窗口期内消失

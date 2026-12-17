@@ -53,12 +53,15 @@ class PokeToolRegistrationTests(unittest.TestCase):
         self.assertEqual(set(schema.get("required", [])), {"adapter", "user_id"})
         self.assertIn("group_id", schema.get("properties", {}))
 
-    def test_poke_is_not_a_text_marker(self) -> None:
+    def test_poke_is_not_a_text_marker_and_deprecated_tools_removed(self) -> None:
         mcp = _build()
-        push = asyncio.run(mcp.get_tool("push_message"))
-        description = str(push.description or "") + str(push.parameters or "")
+        tool = asyncio.run(mcp.get_tool("poke_user"))
+        description = str(tool.description or "") + str(tool.parameters or "")
         self.assertNotIn("[CQ:poke", description)
-        self.assertIn("poke_user", description)
+        self.assertIn("standalone action", description)
+        tools = {t.name for t in asyncio.run(mcp.list_tools())}
+        self.assertNotIn("push_message", tools)
+        self.assertNotIn("list_active_sessions", tools)
 
 
 if __name__ == "__main__":

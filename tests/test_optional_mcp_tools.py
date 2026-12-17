@@ -153,7 +153,9 @@ class McpToolsConfigAndRegistrationTests(unittest.TestCase):
             return {t.name for t in asyncio.run(holder["mcp"].list_tools())}
 
         empty_tools = build_and_list(McpToolsConfig(enabled=(), resolved_tools=frozenset()))
-        self.assertIn("push_message", empty_tools)
+        self.assertIn("send_file", empty_tools)
+        self.assertNotIn("push_message", empty_tools)
+        self.assertNotIn("list_active_sessions", empty_tools)
         self.assertNotIn("inspect_image_region", empty_tools)
         self.assertNotIn("web_fetch", empty_tools)
 

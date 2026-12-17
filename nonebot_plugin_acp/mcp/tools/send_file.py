@@ -5,8 +5,8 @@
 Milky／OneBot 原生上传链路，不另造第二发送通道。
 
 边界：
-  - 图片（png/jpg/gif/webp/bmp）不走这里——图片是图片消息（回复正文 ``MEDIA:``
-    标签内联，或 push_message 的 http(s)/data: image_urls），不是文件上传。
+  - 图片（png/jpg/gif/webp/bmp）不走这里——图片是图片消息（通过回复正文 ``MEDIA:``
+    标签内联发送），不是文件上传。
   - 白名单、能力位、路由与体积上限全部由 ``send_local_files`` 裁决；本模块只把
     逐文件结局如实回报，绝不把「没发出去」报成成功。
 """
@@ -20,7 +20,7 @@ from nonebot import logger
 from ...core import outbound
 from ...core.media_whitelist import is_image_path
 from ...core.routing import CallerScope
-from .push_message import resolve_push_target
+from ..auth import resolve_push_target
 
 
 class SendFileInput(BaseModel):
@@ -73,8 +73,7 @@ class SendFileResult(BaseModel):
 _IMAGE_HINT = (
     "image files are sent as image messages, not file uploads: put a "
     "MEDIA:<absolute path> tag in your reply text (whitelisted local images are "
-    "inlined), or pass an http(s)/data: URL in push_message.image_urls. "
-    "send_file only uploads non-image files."
+    "inlined). send_file only uploads non-image files."
 )
 
 

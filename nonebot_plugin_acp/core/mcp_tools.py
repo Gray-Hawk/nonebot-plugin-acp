@@ -15,11 +15,9 @@ from collections.abc import Iterable
 
 # 核心聊天桥工具：始终启用，不受 mcp_tools.yaml 开关影响。
 NBMCP_CORE_TOOL_NAMES: frozenset[str] = frozenset({
-    "push_message",
     "send_file",
     "recall_message",
     "poke_user",
-    "list_active_sessions",
     "get_recent_messages",
     "get_message_images",
     "search_sticker_library",

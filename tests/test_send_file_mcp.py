@@ -27,8 +27,8 @@ from tests.test_qqtpc_outbound import accepted, wire_peer
 from nonebot_plugin_acp import config
 from nonebot_plugin_acp.core import media_whitelist, outbound
 from nonebot_plugin_acp.core.routing import CallerScope
+from nonebot_plugin_acp.mcp import auth as mcp_auth
 from nonebot_plugin_acp.mcp import server
-from nonebot_plugin_acp.mcp.tools import push_message as push
 from nonebot_plugin_acp.mcp.tools import send_file as sf
 
 PRIVATE_PEER = "1000000111"
@@ -97,14 +97,14 @@ async def _send(inp, *, bot, alive: bool = True, private_route=None,
                 private_allowed: bool = True, registry_group: str = "") -> sf.SendFileResult:
     """只替换平台边界与会话存活判定；目标校验/白名单/上传链路都是真的。"""
     patches = [
-        patch.object(push, "get_bot", new=lambda _sid: bot),
+        patch.object(mcp_auth, "get_bot", new=lambda _sid: bot),
         patch(
             "nonebot_plugin_acp.core.user_lists.private_allowed",
             return_value=private_allowed,
         ),
     ]
     if private_route is not None:
-        patches.append(patch.object(push, "_resolve_private_push", return_value=private_route))
+        patches.append(patch.object(mcp_auth, "_resolve_private_push", return_value=private_route))
     for item in patches:
         item.start()
     try:
@@ -463,65 +463,19 @@ class SendFileUploadTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(frames, [])
 
 
-class PushMessageFileHintTests(unittest.IsolatedAsyncioTestCase):
-    """push_message 收到本地路径时，把非图片文件明确指向 send_file。"""
-
-    async def _call(self, image_urls):
-        from nonebot_plugin_acp import mcp
-        from nonebot_plugin_acp.mcp.tools import push_message as push
-
-        bot = SimpleNamespace(self_id="1000000102")
-        target = SimpleNamespace(private=True, id=PRIVATE_PEER)
-        receipt = SimpleNamespace(msg_ids=["1"], primary_qq_message_id="1")
-        inp = push.PushMessageInput(
-            adapter="milky", user_id=PRIVATE_PEER, text="文件已生成", image_urls=image_urls
-        )
-        with patch.object(mcp, "inflight", None), \
-             patch(
-                 "nonebot_plugin_acp.core.user_lists.private_allowed",
-                 return_value=True,
-             ), \
-             patch.object(
-                 push, "_resolve_private_push",
-                 return_value=(bot, target, "1000000102"),
-             ), \
-             patch.object(
-                 push, "send_text_with_media", new=AsyncMock(return_value=receipt)
-             ):
-            return await push.push_message_impl(
-                inp, active_sessions=None, bot_registry=None, scope=CallerScope.dev()
-            )
-
-    async def test_non_image_local_path_warning_points_to_send_file(self) -> None:
-        result = await self._call(["/tmp/demo-workspace/report/示例中文报告.md"])
-        self.assertTrue(result.ok)
-        self.assertEqual(
-            result.skipped_images,
-            ["/tmp/demo-workspace/report/示例中文报告.md"],
-        )
-        self.assertIn("send_file", result.warning)
-        self.assertIn("non-image", result.warning)
-
-    async def test_image_local_path_keeps_image_channel_hint(self) -> None:
-        result = await self._call(["/tmp/demo-workspace/chart.png"])
-        self.assertTrue(result.ok)
-        self.assertIn("MEDIA:", result.warning)
-        self.assertNotIn("send_file", result.warning)
-
-
 class PrivateRateLimitTests(unittest.TestCase):
-    """文件交付与回复通道同权：不消耗「主动发消息」的令牌桶。"""
+    """文件交付与回复通道同权：不消耗私聊限频令牌桶。"""
 
-    def test_send_file_bypasses_proactive_rate_limit_but_push_message_does_not(self) -> None:
+    def test_send_file_bypasses_proactive_rate_limit(self) -> None:
         from nonebot_plugin_acp.handlers import message_relay
 
         bot = SimpleNamespace(self_id="1000000102")
         target = SimpleNamespace(private=True, id=PRIVATE_PEER)
         with patch.object(message_relay, "_wake_rate_limited", return_value="限频中"), \
              patch.object(message_relay, "_resolve_wake_route", return_value=(bot, target)):
-            self.assertEqual(push._resolve_private_push("milky", PRIVATE_PEER), "限频中")
+            self.assertEqual(mcp_auth._resolve_private_push("milky", PRIVATE_PEER), "限频中")
             self.assertEqual(
-                push._resolve_private_push("milky", PRIVATE_PEER, rate_limited=False),
+                mcp_auth._resolve_private_push("milky", PRIVATE_PEER, rate_limited=False),
                 (bot, target, "1000000102"),
             )
 

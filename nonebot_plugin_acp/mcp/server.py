@@ -64,16 +64,6 @@ from .tools.control import (
     SubmitControlResult,
     submit_control_impl,
 )
-from .tools.list_active_sessions import (
-    ListActiveSessionsInput,
-    ListActiveSessionsResult,
-    list_active_sessions_impl,
-)
-from .tools.push_message import (
-    PushMessageInput,
-    PushMessageResult,
-    push_message_impl,
-)
 from .tools.send_file import (
     SendFileInput,
     SendFileResult,
@@ -285,57 +275,6 @@ def build_mcp_app(
     # Input 模型保留:它是 impl 层契约 + 单元测试入口。
 
     @mcp.tool()
-    async def push_message(
-        adapter: str,
-        text: str,
-        group_id: str | None = None,
-        user_id: str | None = None,
-        image_urls: list[str] | None = None,
-        reply_to: str | None = None,
-        task_id: str | None = None,
-    ) -> PushMessageResult:
-        """Send a message to a group or a private user via nonebot (ready-made text, no LLM turn).
-
-        Boundaries — read before calling:
-          - group pushes: an active reactive session for (adapter, group_id) is required,
-            plus a BotRegistry route. Unchanged legacy behavior.
-          - private pushes: no session/window requirement; the target must be listed in
-            private_allow (user_lists.yaml; falls back to the admin set when absent).
-            Rate-limited per target using a per-target token bucket.
-          - group_id and user_id are mutually exclusive — give exactly one.
-          - task_id is optional and only correlates the send log.
-          - reply_to optionally quotes a message by its plugin m:id (for example m:123).
-            Mention people inline with `@QQ号` (ASCII digits) — it becomes an At segment
-            at that exact position; nicknames, `@all` and other CQ codes stay literal
-            text. Poking is a separate action: call poke_user, never write a poke marker
-            in the text.
-        """
-        inp = PushMessageInput(
-            adapter=adapter,
-            group_id=group_id,
-            user_id=user_id,
-            text=text,
-            image_urls=image_urls or [],
-            reply_to=reply_to,
-            task_id=task_id,
-        )
-        result = await push_message_impl(
-            inp,
-            active_sessions=active_sessions,
-            bot_registry=bot_registry,
-            message_buffer=message_buffer,
-            scope=caller_scope_from_request(),
-        )
-        _log_tool_call(
-            "push_message",
-            f"adapter={adapter} group={group_id} user={user_id} text_len={len(text)} imgs={len(image_urls or [])}",
-            f"ok={result.ok}"
-            + (f" error={_clip(result.error)!r}" if result.error else "")
-            + (f" skipped_imgs={len(result.skipped_images)}" if result.skipped_images else ""),
-        )
-        return result
-
-    @mcp.tool()
     async def send_file(
         adapter: str,
         file_paths: list[str],
@@ -346,19 +285,18 @@ def build_mcp_app(
 
         Use this when the user asks you to send a file you generated or found on this
         host (zip / txt / md / json / pdf / exe, ...). It reuses the same native upload
-        channel as a `MEDIA:<absolute path>` tag in the reply text, but works both
-        in-turn and out-of-turn.
+        channel as a `MEDIA:<absolute path>` tag in the reply text, and reports per-file
+        delivery outcomes.
 
         Boundaries — read before calling:
           - Non-image files only. Images are image messages: put a `MEDIA:<absolute
-            path>` tag in your reply text instead (or pass http(s)/data: URLs to
-            push_message.image_urls). Image paths here are rejected, never uploaded.
+            path>` tag in your reply text instead. Image paths here are rejected, never
+            uploaded.
           - Every path must be absolute and inside the bridge's allowlisted roots (the
             plugin scratch directory or media_config.yaml media_allow_dirs). A rejected
             path reports the allowed roots; do not claim delivery without a success item.
           - Give exactly one target: group_id (needs an active reactive session and a
-            known route) or user_id (private proactive allowlist). Same guards as
-            push_message.
+            known route) or user_id (private allowlist / admin set).
           - Each file is uploaded separately; `ok` is true only when every requested file
             was accepted by the platform upload API. An upload has no chat message id, so
             success means the upload API accepted it; a failure is reported per file.
@@ -452,18 +390,6 @@ def build_mcp_app(
             + (f" kind={result.error_kind}" if result.error_kind else "")
             + (f" error={_clip(result.error)!r}" if result.error else ""),
         )
-        return result
-
-    @mcp.tool()
-    async def list_active_sessions(
-        adapter: str | None = None,
-    ) -> ListActiveSessionsResult:
-        """List active reactive sessions."""
-        inp = ListActiveSessionsInput(adapter=adapter)
-        result = await list_active_sessions_impl(
-            inp, active_sessions=active_sessions, scope=caller_scope_from_request()
-        )
-        _log_tool_call("list_active_sessions", f"adapter={adapter}", f"sessions={len(result.sessions)}")
         return result
 
     @mcp.tool()

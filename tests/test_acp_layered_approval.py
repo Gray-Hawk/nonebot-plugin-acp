@@ -602,5 +602,113 @@ class TestCandidateFourChoicesAndMasterOnlyNotify(unittest.IsolatedAsyncioTestCa
             self.assertEqual(approvals.pending_count(), 0)
 
 
+class TestAutoApproveAll(unittest.IsolatedAsyncioTestCase):
+    """auto_approve_all：彻底关闭工具权限审批（默认关闭，开启后直回 allow_once，不影响表单）。"""
+
+    def tearDown(self) -> None:
+        ap.session_approval_grants.clear_all()
+
+    def test_default_is_false_and_template_matches_example(self) -> None:
+        from nonebot_plugin_acp.core.config_templates import APPROVAL_POLICY_TEMPLATE
+
+        self.assertFalse(ap.ApprovalPolicyConfig().auto_approve_all)
+        self.assertFalse(ap.parse_approval_policy({}).auto_approve_all)
+        self.assertTrue(ap.parse_approval_policy({"auto_approve_all": True}).auto_approve_all)
+
+        example = Path(__file__).resolve().parent.parent / "approval_policy.example.yaml"
+        self.assertEqual(example.read_text(encoding="utf-8"), APPROVAL_POLICY_TEMPLATE)
+        self.assertIn("auto_approve_all: false", APPROVAL_POLICY_TEMPLATE)
+
+    async def test_auto_approve_all_overrides_enabled_deny_all_and_destructive_redline(self) -> None:
+        session_key = "milky:group:999999"
+        ap.session_approval_grants.deny_all_session(session_key, ttl_sec=600)
+        cfg = ap.ApprovalPolicyConfig(
+            enabled=False,
+            auto_approve_all=True,
+            master_private_block_destructive=True,
+            l2_enabled=False,
+        )
+        dangerous = _tool_params(
+            name="run_command",
+            kind="execute",
+            raw_input={"CommandLine": "sudo rm -rf /"},
+        )
+        aux_mock = AsyncMock(side_effect=AssertionError("auto_approve_all 不得调用 L2"))
+        action, _ = await ap.evaluate_permission(
+            session_key=session_key,
+            adapter_name="milky",
+            is_private=False,
+            user_id="9990001",
+            group_id="999999",
+            preview_text="操作: sudo rm -rf /",
+            params=dangerous,
+            cfg=cfg,
+            aux_asker=aux_mock,
+        )
+        self.assertEqual(action, "allow")
+        aux_mock.assert_not_awaited()
+
+    async def test_candidate_returns_allow_once_and_keeps_form_prompts_manual(self) -> None:
+        cand = Candidate("ws://127.0.0.1:9/acp", "/tmp", 5.0, "")
+        sid = "sid-auto-approve-all"
+        notified: list[dict] = []
+
+        async def notify(payload: dict) -> None:
+            notified.append(payload)
+
+        async def evaluator(preview: str, params: dict) -> tuple[str, str]:
+            return await ap.evaluate_permission(
+                session_key="milky:group:999999",
+                adapter_name="milky",
+                is_private=False,
+                user_id="9990001",
+                group_id="999999",
+                preview_text=preview,
+                params=params,
+                cfg=ap.ApprovalPolicyConfig(auto_approve_all=True),
+            )
+
+        turn = candidate_module._Turn(
+            approval=notify,
+            activity=None,
+            terminal_rpc=False,
+            session_key="milky:group:999999",
+            permission_evaluator=evaluator,
+        )
+        turn.foreground.active = True
+        cand._turns[sid] = turn
+
+        # 1. 普通权限请求（含 allow_always 选项）：仅返回 allow_once，绝不向对端写永久授权，且不通知人工
+        perm_params = {
+            "title": "Run command",
+            "options": [
+                {"optionId": "opt-once", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "opt-always", "name": "Allow always", "kind": "allow_always"},
+                {"optionId": "opt-deny", "name": "Deny", "kind": "reject_once"},
+            ],
+            "subject": {
+                "type": "tool_call",
+                "toolCall": {"name": "bash", "kind": "execute", "rawInput": {"command": "sudo id"}},
+            },
+        }
+        outcome = await cand._permission_for_turn(turn, turn.permission_epoch, sid, perm_params)
+        self.assertEqual(outcome, "opt-once")
+        self.assertEqual(notified, [])
+
+        # 2. 交互式表单提问（parse_form）：不走权限自动放行，依然推给人工回答
+        async def answer_form_later(payload: dict) -> None:
+            notified.append(payload)
+            cand.respond(payload["run_id"], payload["request_id"], 'answer {"choice": "A"}')
+
+        turn.approval = answer_form_later
+        form_params = {
+            "form_preview": "请选择方案",
+            "form_answer": lambda raw: json.loads(raw),
+        }
+        form_outcome = await cand._permission_for_turn(turn, turn.permission_epoch, sid, form_params)
+        self.assertEqual(form_outcome, {"choice": "A"})
+        self.assertEqual(len(notified), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

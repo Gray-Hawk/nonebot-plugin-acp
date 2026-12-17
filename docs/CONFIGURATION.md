@@ -198,13 +198,20 @@ session_idle_reset_exempt: ["private:10001"]
 
 审批挂起期间，当前会话新来的消息会自动排队聚合，等本轮结束后接力处理，不会半路撞车；审批超时后会自动拒绝并记入日志。
 
+如果需要彻底关闭工具权限审批（例如纯个人白名单自用或隔离容器环境），可在 `approval_policy.yaml` 中将 `auto_approve_all` 设为 `true`（默认 `false`）：
+
+- 优先级高于 `enabled` 与其余分层规则，所有工具和命令权限请求自动回 `allow_once`（不向对端写入永久 `allow_always`，改回 `false` 后执行 `/reload-config` 即可恢复管控）；
+- 交互式表单提问（如选择题表单）不走权限审批策略，不受此开关影响；
+- **安全警告**：公开群聊严禁开启 `auto_approve_all: true`，避免群内消息通过提示词注入直接触发高危命令或读取宿主机文件。
+- 注意 `enabled: false` 表示关闭 L1／L2 自动预审、全部权限直通 L3 人工确认，而非自动放行。
+
 ---
 
 ## 7. 反向 MCP Server 与扩展工具
 
 在 `.env` 中设置 `AGENT_MCP_ENABLED=true` 后，插件会在 `AGENT_MCP_HOST:AGENT_MCP_PORT`（默认 `127.0.0.1:8643`）启动内嵌 MCP Server，并自动注入给对端 Agent。
 
-- **13 个内置聊天桥工具**：拉取近期消息、读取图文／文件／群文件、主动推送、发本地文件、撤回、戳一戳、查询活跃会话、搜索表情库、回复控制和后台任务查询。
+- **11 个内置聊天桥工具**：拉取近期消息、读取图文／文件／群文件、发本地文件、撤回、戳一戳、搜索表情库、回复控制和后台任务查询。
 - **可选扩展工具（`mcp_tools.yaml`，重启生效）**：
   - `vision_utils`（默认开启）：`inspect_image_region`（局部裁切、1～3 倍放大、脱敏图片头信息）和 `decode_qr_code`（二维码识别）。
   - `web_read`：`web_fetch`（网页正文抓取）。

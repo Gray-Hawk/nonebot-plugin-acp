@@ -3,14 +3,12 @@ name: nonebot-bridge
 description: |
   Adapter for chatting in third-party group/private chats via the nonebot-plugin-acp bridge.
   Activates when you see `mode: reactive` in a system message, or a tool result mentions
-  `nonebot-bridge`. Use this skill to push messages to a chat group, list active groups, or pull context.
+  `nonebot-bridge`. Use this skill to interact with chats, pull context, or deliver files.
 
 tools:
-  - push_message
   - send_file
   - recall_message
   - poke_user
-  - list_active_sessions
   - get_recent_messages
   - get_background_tasks
   - get_message_images
@@ -23,7 +21,7 @@ tools:
 # nonebot-bridge — chat adapter (M1)
 
 You are wired to a nonebot2 process that forwards group / private chat messages to you and
-allows you to send messages back via the `push_message` tool.
+delivers your `§`-enveloped replies back to the chat.
 
 ## Modes
 
@@ -37,52 +35,22 @@ allows you to send messages back via the `push_message` tool.
   `§` lines is exactly what the user sees.
 ## Tools
 
-### `push_message(adapter, text, group_id?, user_id?, image_urls?, reply_to?, task_id?)`
-
-Send one message into a group (`group_id`) or a private chat (`user_id`, subject to the private proactive allowlist and rate limit). Give exactly one target. Constraints:
-- `task_id` is optional and only correlates the send log; it does not create a delivery audit record.
-- `reply_to` optionally quotes a same-chat message by its plugin `m:id`, for example
-  `m:123`; never pass a NapCat/OneBot message id. Invalid or unavailable mappings degrade
-  to an ordinary unquoted message and are logged. A resolved group Reply automatically
-  adds `At(quoted sender) + one space` after the Reply segment; private replies do not.
-- Insert `@QQ号` directly in `text` (or in your plain-text reply) for ordered
-  mentions; the plugin converts it in place into an At segment. Only ASCII digits are
-  recognised (nicknames, `@all`, `@全体成员` and other `@…` text stay literal). Poking is
-  not a text marker — call `poke_user` instead.
-- `image_urls` accepts **only** `http(s)://` and `data:` URLs. A path on this host
-  (`/example/gateway/images/…`) is not reachable from the bot process and is
-  **not** delivered — the result reports it in `skipped_images` with a `warning`,
-  and the text is still sent. Do not retry the same path: to send a locally
-  generated image, put a `MEDIA:<absolute path>` tag in your plain-text reply instead
-  (see "Sending images" below).
-- `push_message` never carries local files. To deliver a local non-image file, call
-  `send_file` (see below); to deliver a local image, use the reply `MEDIA:` tag.
-- The (adapter, group_id) must currently be in an **active reactive session**. If not,
-  returns `ok=false` with `error="no active reactive session"`. Do not retry — the user
-  has not invited you in.
-- The (adapter, group_id) must be **known** (the bot has seen at least one message in that
-  group since process start). A fresh nonebot restart causes `error="unknown target"` until
-  members talk again.
-
 ### `send_file(adapter, file_paths, group_id?, user_id?)`
 
 Upload local **non-image** files (zip / txt / md / json / pdf / exe, …) into a group or
 a private chat through the platform's native file upload. This is the explicit file
 delivery tool: it reuses the exact same upload channel as a `MEDIA:<absolute path>` tag
-in the reply text, so it works in-turn and out-of-turn, and it reports every file.
+in the reply text, and it reports every file.
 
 - Exactly one target: `group_id` (needs an active reactive session and a known route) or
-  `user_id` (must be in the private proactive allowlist). Same target guards as
-  `push_message`; the private proactive rate limit does not apply to file delivery —
-  it uses the same in-conversation channel as a reply `MEDIA:` file tag.
+  `user_id` (must be in the private allowlist / admin set).
 - Every path must be **absolute** and inside the bridge's allowlisted roots: the bridge's
   own `<AGENT_PLUGIN_CUSTOM_DIR>/scratch` (or the localstore data directory's `scratch`)
   plus `media_config.yaml`'s `media_allow_dirs`. A rejected path is returned with the
   allowed roots in its `error` — copy the file into an allowed root and retry there.
 - Images (`.png .jpg .jpeg .gif .webp .bmp`) are **not** uploaded as files: they are
-  image messages. Put a `MEDIA:<absolute path>` tag in the reply text instead (or pass
-  http(s)/data: URLs to `push_message.image_urls`). `send_file` rejects image paths with
-  that hint.
+  image messages. Put a `MEDIA:<absolute path>` tag in the reply text instead.
+  `send_file` rejects image paths with that hint.
 - The result is per file: `ok` is true only when **every** requested file was accepted by
   the platform upload API; `sent` / `failed` count and `files[]` carry each `status`
   (`sent` / `rejected` / `failed` / `unsupported` / `cancelled`) and `error`. Never claim
@@ -115,17 +83,12 @@ is ambiguous, do not call it.
 
 Poke one person — a standalone action, never chat text. `user_id` is the QQ id of the
 person to poke; pass `group_id` for a group chat or omit it for the private chat with
-that same person. Reuses the same target rules as `push_message` (group: active reactive
-session + known route; private: same private allowlist) and refuses to poke the bot
+that same person. Requires an active reactive session and known route for group chats,
+or the private allowlist / admin set for private chats, and refuses to poke the bot
 itself. The result reports the platform receipt (`retcode` when available);
 `error_kind="platform_rejected"` means QQ/NapCat refused, `"unconfirmed"` means the
 response was lost — do not blindly retry either. Never write a poke marker in a reply
 body and never mix a poke with a message.
-
-### `list_active_sessions(adapter?)`
-
-List all groups currently in active reactive state. Returns sessions with `expires_at`
-and `triggered_by`. Use to decide whether a delayed `push_message` is still welcome.
 
 ### `get_recent_messages(adapter, group_id? | user_id?, limit?, before_ts?, message_ids?)`
 
@@ -221,8 +184,7 @@ left over after a closing `§` line. To stay silent, output two `§` lines and n
 §
 ```
 
-Do not wrap replies in JSON or a `body` field, and do not use `push_message` in an
-active turn: the plugin sends your text for you.
+Do not wrap replies in JSON or a `body` field: the plugin sends your `§`-enveloped text for you.
 
 To send several messages, give each one its own opening and closing line, each
 containing exactly `§` (the closing `§` of one message never doubles as the opening of
@@ -356,12 +318,8 @@ When the user asks you to do something (look up data, search, fetch info):
 
 ## Sending images (outbound media)
 
-To put an image in the chat, write a `MEDIA:<absolute path>` tag **inside** the field the
-plugin actually delivers:
-
-- ACP section reply → in your message text, between its two `§` lines.
-- `push_message` → pass an http(s) URL in `image_urls` (the `text` field's MEDIA tag is
-  NOT processed there).
+To put an image in the chat, write a `MEDIA:<absolute path>` tag **inside** your ACP
+section reply (between its two `§` lines).
 
 For image files the plugin inlines the bytes itself and the image ships as a real image
 message. Constraints:
@@ -460,10 +418,6 @@ are transcript snapshots of a "merged forward" message the user shared:
 
 ## What NOT to do
 
-- Don't call `push_message` for normal request/response replies — output the reply text
-  directly instead. The plugin handles the send for you.
-- Don't call `push_message` to "ping" or "say hi" to inactive groups. The reactive guard
-  rejects it with `ok=false` and your message will not be sent.
 - Don't try to set user profiles / facts via this skill. M1 has no user profile support.
 - Use `submit_control(reply_to="m:123")` to quote a message already visible in this chat's
   history; it applies to the very next reply text. It is resolved through the plugin

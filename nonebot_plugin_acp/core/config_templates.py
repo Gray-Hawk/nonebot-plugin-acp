@@ -835,9 +835,9 @@ YAML_SPECS: dict[str, list[Any]] = {
             "private_allow",
             None,
             [
-                "私聊主动推送白名单（裸用户 id，全局生效）：允许 Agent 通过 push_message 主动发送私聊的目标账号。",
+                "私聊 MCP 下行白名单（裸用户 id，全局生效）：允许 Agent 通过 send_file／poke_user／recall_message 等工具操作私聊的目标账号。",
                 "与下方 allow_users（被动聊天白名单）语义独立，互不合并。",
-                "不配置本键时默认回落为 admin_users 中的管理员账号；显式配置为 [] 表示禁止对任何人主动发私聊。按需取消注释填写。",
+                "不配置本键时默认回落为 admin_users 中的管理员账号；显式配置为 [] 表示禁止对任何人执行私聊 MCP 下行操作。按需取消注释填写。",
             ],
             type_="list",
             target=False,
@@ -894,7 +894,17 @@ YAML_SPECS: dict[str, list[Any]] = {
             "enabled",
             True,
             [
-                "三层审批策略总开关：true = 启用 L1/L2/L3 分层审批与 24h 会话记忆；false = 全部权限请求直通人工审批。",
+                "三层审批策略总开关：true = 启用 L1/L2/L3 分层审批与 24h 会话记忆；false = 跳过自动预审，全部权限请求直通人工审批（需要全部免审放行请改用下方 auto_approve_all）。",
+            ],
+            type_="bool",
+        ),
+        _Key(
+            "auto_approve_all",
+            False,
+            [
+                "彻底关闭工具权限审批并全部自动放行（默认关闭，优先级高于 enabled 与其余规则）。",
+                "开启后所有工具／命令权限请求均自动回 allow_once（不影响表单提问），改回 false 并执行 /reload-config 可立刻恢复管控。",
+                "高危提示：仅建议纯本人私聊自用或完全隔离的容器环境开启，公开群聊严禁开启以防提示词注入越权。",
             ],
             type_="bool",
         ),

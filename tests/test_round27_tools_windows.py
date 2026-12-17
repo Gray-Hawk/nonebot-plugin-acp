@@ -1,4 +1,4 @@
-"""recall_message / list_active_sessions / 活跃窗口 / 表情抽取的回归护栏（round-27）。
+"""recall_message / 活跃窗口 / 表情抽取的回归护栏（round-27）。
 
 这些是隔离报告里“零单测”的工具与窗口语义：本文件按真实实现跑通本地拒绝、
 平台拒绝、结果未知、成功四态，以及 TTL、租约、范围过滤与多适配器展示。
@@ -14,7 +14,6 @@ from tests import _bootstrap  # noqa: F401
 from nonebot_plugin_acp.core import platform_compat, qqtpc_api, user_lists
 from nonebot_plugin_acp.core.active_session import ActiveSessionManager
 from nonebot_plugin_acp.core.routing import CallerScope
-from nonebot_plugin_acp.mcp.tools import list_active_sessions as active_tool
 from nonebot_plugin_acp.mcp.tools import recall_message as recall_tool
 
 
@@ -219,55 +218,6 @@ class ActiveSessionWindow(unittest.TestCase):
         floor = 1_100_000 + min(30_000, module._TURN_END_GRACE_MS)
         self.assertTrue(sessions.is_alive_with_lease('onebotv11', '1001', floor - 1))
         self.assertFalse(sessions.is_alive_with_lease('onebotv11', '1001', floor + 1))
-
-
-class ListActiveSessionsTool(unittest.TestCase):
-    def manager(self, ttl=300):
-        return ActiveSessionManager(ttl)
-
-    def tool(self, sessions, *, scope=CallerScope.dev(), now_ms=1_000_000, adapter=None):
-        inp = active_tool.ListActiveSessionsInput(adapter=adapter)
-        return run(active_tool.list_active_sessions_impl(
-            inp, active_sessions=sessions, scope=scope, now_ms=now_ms))
-
-    def test_expired_and_leased_rows(self):
-        sessions = self.manager(ttl=60)
-        sessions.trigger('onebotv11', '1001', 'u1', 1_000_000)
-        sessions.trigger('onebotv11', '1002', 'u2', 1_000_000)
-        sessions.begin_turn('onebotv11', '1002')
-        result = self.tool(sessions, now_ms=1_090_000)
-        self.assertEqual([view.group_id for view in result.sessions], ['1002'])
-
-    def test_adapter_filter_and_scope(self):
-        sessions = self.manager(ttl=300)
-        sessions.trigger('onebotv11', '1001', 'u1', 1_000_000)
-        sessions.trigger('milky', '2002', 'u2', 1_000_000)
-        self.assertEqual({v.group_id for v in self.tool(sessions).sessions}, {'1001', '2002'})
-        # QQTPC 的两条驱动同属一个业务会话域：按 milky 过滤仍看见同一个 QQ 窗口。
-        self.assertEqual({v.group_id for v in self.tool(sessions, adapter='milky').sessions},
-                         {'1001', '2002'})
-        self.assertEqual(self.tool(sessions, adapter='telegram').sessions, [])
-        self.assertEqual(self.tool(sessions, scope=None).sessions, [])
-
-    def test_scope_bound_to_another_chat_filters_every_row(self):
-        sessions = self.manager(ttl=300)
-        sessions.trigger('onebotv11', '1001', 'u1', 1_000_000)
-        bound = SimpleNamespace(route=('milky', False, '', '2002'))
-        scope = CallerScope(kind='uniform', acp=bound)
-        self.assertEqual(self.tool(sessions, scope=scope).sessions, [])
-        same = SimpleNamespace(route=('onebotv11', False, '', '1001'))
-        self.assertEqual(len(self.tool(sessions, scope=CallerScope(kind='uniform', acp=same)).sessions), 1)
-
-    def test_multi_adapter_display_resolves_the_current_driver(self):
-        sessions = self.manager(ttl=300)
-        sessions.trigger('onebotv11', '1001', 'u1', 1_000_000)
-        from nonebot_plugin_acp.core import session as session_module
-        with patch.object(session_module.session_manager, 'resolve_adapter_for_domain',
-                          return_value='milky'):
-            views = self.tool(sessions).sessions
-        self.assertEqual([view.adapter for view in views], ['milky'])
-        self.assertEqual(views[0].triggered_by, 'u1')
-        self.assertGreater(views[0].expires_at, views[0].started_at)
 
 
 class StickerSegmentExtraction(unittest.TestCase):

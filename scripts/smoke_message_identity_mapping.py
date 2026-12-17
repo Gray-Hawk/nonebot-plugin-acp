@@ -460,7 +460,6 @@ check("perception 把 qq_message_id 传进 BufferedMessage", _passes_qq)
 # bot 私聊回写路径都必须显式给对端归属，不能只写 user_id=bot。
 for rel in (
     "handlers/message_turns.py",
-    "mcp/tools/push_message.py",
 ):
     tree = ast.parse((Path(__file__).resolve().parent.parent / "nonebot_plugin_acp" / rel).read_text(encoding="utf-8"))
     passes_owner = any(

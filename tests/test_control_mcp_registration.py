@@ -49,8 +49,10 @@ class ControlMcpRegistrationTests(unittest.TestCase):
         tools = self._tools()
         self.assertIn("submit_control", tools)
         self.assertIn("get_background_tasks", tools)
-        # 既有工具不受影响。
-        self.assertIn("push_message", tools)
+        # 既有核心工具不受影响，已废弃工具不再注册。
+        self.assertIn("send_file", tools)
+        self.assertNotIn("push_message", tools)
+        self.assertNotIn("list_active_sessions", tools)
 
     def test_legacy_wake_tool_is_not_registered(self) -> None:
         self.assertNotIn("wake_turn", self._tools())

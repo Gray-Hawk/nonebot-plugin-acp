@@ -92,7 +92,8 @@ class McpSessionBindingTests(unittest.IsolatedAsyncioTestCase):
                 for credential in credentials:
                     own = await send(credential.token, 'tools/list')
                     self.assertEqual(own.status_code, 200)
-                    self.assertIn('push_message', own.text)
+                    self.assertIn('send_file', own.text)
+                    self.assertNotIn('push_message', own.text)
 
                 # Cross-session tool isolation is enforced per-request by Bearer credential.
                 cross_0_to_1 = await send(
@@ -149,4 +150,4 @@ class McpSessionBindingTests(unittest.IsolatedAsyncioTestCase):
                 # Valid other credential remains completely unaffected.
                 still_valid = await send(credentials[1].token, 'tools/list')
                 self.assertEqual(still_valid.status_code, 200)
-                self.assertIn('push_message', still_valid.text)
+                self.assertIn('send_file', still_valid.text)

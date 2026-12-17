@@ -2,8 +2,13 @@
 # 落位：<AGENT_PLUGIN_CUSTOM_DIR>/approval_policy.yaml（未配置该目录时用 localstore 插件数据目录）。
 # 加载：启动缓存 + 管理员 /reload-config 手动热载；L2 模型共用启动项 AGENT_AUX_MODEL。
 
-# 三层审批策略总开关：true = 启用 L1/L2/L3 分层审批与 24h 会话记忆；false = 全部权限请求直通人工审批。
+# 三层审批策略总开关：true = 启用 L1/L2/L3 分层审批与 24h 会话记忆；false = 跳过自动预审，全部权限请求直通人工审批（需要全部免审放行请改用下方 auto_approve_all）。
 enabled: true
+
+# 彻底关闭工具权限审批并全部自动放行（默认关闭，优先级高于 enabled 与其余规则）。
+# 开启后所有工具／命令权限请求均自动回 allow_once（不影响表单提问），改回 false 并执行 /reload-config 可立刻恢复管控。
+# 高危提示：仅建议纯本人私聊自用或完全隔离的容器环境开启，公开群聊严禁开启以防提示词注入越权。
+auto_approve_all: false
 
 # 显式 master_users 主人私聊是否由 L1 自动放行常规操作（默认开启）。
 master_private_auto_approve: true

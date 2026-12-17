@@ -108,9 +108,7 @@ nonebot_plugin_acp/mcp/tools/get_message_files.py
 nonebot_plugin_acp/mcp/tools/get_message_images.py
 nonebot_plugin_acp/mcp/tools/get_recent_messages.py
 nonebot_plugin_acp/mcp/tools/group_files.py
-nonebot_plugin_acp/mcp/tools/list_active_sessions.py
 nonebot_plugin_acp/mcp/tools/poke_user.py
-nonebot_plugin_acp/mcp/tools/push_message.py
 nonebot_plugin_acp/mcp/tools/recall_message.py
 nonebot_plugin_acp/mcp/tools/send_file.py
 nonebot_plugin_acp/mcp/tools/sticker_library.py

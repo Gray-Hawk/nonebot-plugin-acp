@@ -4,11 +4,12 @@
 
 ## 主要功能
 
-- **多种接入方式**：支持本地子进程（`standard_stdio`，兼容 ACP v2／v1）、WebSocket 服务（`standard`，ACP v2）和官方 Antigravity CLI（`agy_stdio`）。
+- **多种接入方式**：支持本地子进程（`standard_stdio`，兼容 ACP v2 Preview／ACP v1）、WebSocket 服务（`standard`，ACP v2 Preview）和官方 Antigravity CLI（`agy_stdio，带 AGY 专有扩展的 ACP v1`）。
+- **两种接入选择**：使用标准 ACP 协议直接连接，或使用 Harness 专用 nbacp 插件，nbacp 插件在标准 ACP v2 Preview 基础上提供了提供自定义系统提示词拼装，杜绝污染用户消息。
 - **交互式配置向导**：自带 `nb-acp` 命令行工具，按提示生成 `.env` 和 YAML 配置，支持 `--dry-run` 预览与 `nb-acp check` 检查配置。
-- **群聊与私聊交互**：支持 `@`、引用与关键词触发、群内连续对话窗口、长回复自动分段、短时间连续消息合并，以及群成员身份识别。
-- **分级工具审批**：支持白名单自动放行只读操作、可选外接辅助模型预审，以及在聊天中用 `/allow`、`/deny` 手动审批。
-- **内置 MCP 工具集**：自带聊天桥接 MCP 服务（收发消息、拉取上下文、发文件与表情包等），并可在 `mcp_tools.yaml` 中按需启用局部看图、二维码识别、网页抓取、图站检索与以图搜图等扩展工具。
+- **群聊与私聊交互**：支持 `@`、引用与关键词触发，模型自主参与对话，群内连续对话窗口，支持长回复分段。
+- **分级工具审批**：支持白名单自动放行只读操作、可选外接辅助模型预审，或在聊天中用 `/allow`、`/deny` 手动审批。
+- **内置 MCP 工具集**：MCP 工具集提供了基本消息工具，例如收发消息、拉取上下文、发文件与表情包等，以及可在 `mcp_tools.yaml` 中按需启用的常用扩展工具，例如局部看图、二维码识别、网页抓取、图站检索与以图搜图等。
 - **本地长期记忆（可选）**：基于 SQLite 与本地向量检索记录长期事实，按群聊与私聊分别隔离，附带 `agent-memory` 命令行工具。
 
 ## 快速上手
@@ -76,9 +77,13 @@ nonebot-plugin-acp = ["nonebot_plugin_acp"]
 | [docs/JUDGE_PLUGIN.md](docs/JUDGE_PLUGIN.md) | 附属插话与审查插件（`nonebot-plugin-acp-judge`，源码在 `nonebot-plugin-acp-judge/`）：接入独立小模型做群聊旁听插话、出站审查与主动退窗 |
 | [docs/TESTING.md](docs/TESTING.md) | 离线测试说明 |
 
-### 对端网关插件
+### 与 Harness 的连接方式
 
-直接对接原生支持标准 ACP 的后端时，不需要安装 `harness_plugins/` 目录下的配套插件。如果需要为 Hermes 网关安装 `hermes-acp-v2-nb`，可使用仓库自带的安装脚本：
+nonebot-plugin-acp 基于标准 ACP v2 Preview 协议设计，同时兼容无私有扩展的 ACP v1，并额外提供 Antigravity CLI 专用适配器（基于带 Antigravity 专有扩展的 ACP v1）。
+
+如果使用支持配套插件的对端，建议安装 harness_plugins/ 下对应的专用 nbacp 插件。nbacp 插件实现了标准 ACP v2 Preview 服务端，并通过 _meta 字段动态注入系统提示词，让用户消息保持干净。
+
+如果需要为 Hermes 网关安装 `hermes-acp-v2-nb`，可使用仓库自带的安装脚本：
 
 ```bash
 python scripts/install_gateway_plugin.py <plugin-name> --plugins-dir /path/to/gateway/plugins
@@ -89,7 +94,6 @@ python scripts/install_gateway_plugin.py <plugin-name> --dest /path/to/gateway/p
 
 ## 订阅与合规说明
 
-- 本插件桥接用户自行安装的官方 ACP 客户端或标准服务端，不包含第三方逆向 OAuth 方案。
 - 个人订阅类 CLI 与按量 API、自托管模型的使用条款不同，部分订阅限制多人共用或无人值守的周期性轮询，部署前请自行核对所购服务的最新服务条款（ToS）。
 - 针对要求仅限本人私聊使用的个人订阅场景，可在 `chat_config.yaml` 中开启 `gemini_strict_mode`（配合 `master_users`），开启后仅放行主人私聊，跳过其余群聊与其他私聊。
 - 定时巡查（`proactive_interval_sec`）与缓存保活（`session_cache_keepalive_sec`）默认均为 `0`（关闭），避免无人触发时自动向对端发请求。详细说明见 [docs/CONFIGURATION.md#2-定时巡查缓存保活与个人订阅账号风险](docs/CONFIGURATION.md#2-定时巡查缓存保活与个人订阅账号风险)。
@@ -98,5 +102,4 @@ python scripts/install_gateway_plugin.py <plugin-name> --dest /path/to/gateway/p
 
 本项目采用 MIT 协议开源，详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 
-- 维护者：Gray-Hawk
-- 上游原作者：gsskk
+部分早期代码源自 nonebot-plugin-hermes（MIT，Copyright (c) 2026 gsskk），特此致谢。

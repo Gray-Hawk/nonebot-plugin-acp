@@ -22,6 +22,7 @@ from nonebot import logger
 
 from . import user_lists
 from .acp_client import UserContent
+from .chat_config import load_chat_config
 from .message_buffer import (
     BufferedMessage,
     iter_message_media,
@@ -428,10 +429,9 @@ def _turn_fact_notices(
 # 渲染上限取 load_misc_config().history_text_max_chars,由 _sanitize_history_content
 # 缺省 max_chars=None 时现读。
 _HISTORY_TRUNCATION_MARK = "…[历史过长已截断]"
-# 展开后的折叠行上限。真实约束是提取上限(forward_extract_max_chars,默认 800)——
-# 这里只兜行首 [m:X]/speaker 前缀与原行其余文本的富余,不是新的预算口径;
-# 超大首节点(提取端允许单节点越限)仍会被这里截住,渲染端保持最后一道闸的角色。
-_MAX_EXPANDED_FORWARD_LINE_CHARS = 1200
+# 展开后的折叠行渲染余量：真实约束是提取上限（forward_extract_max_chars，默认 2000），
+# 渲染上限动态跟随 forward_extract_max_chars + 余量，兜住标签与原行前缀，同时挡住超长首节点。
+_FORWARD_EXPANDED_LINE_MARGIN = 400
 # preview 自闭合标签(写入端 _summarize_forward 的产物);展开 = 原位替换为全文块。
 _FORWARD_PREVIEW_TAG_RE = re.compile(r"<forwarded_messages [^>]+/>")
 # 优先匹配 markdown 包壳的形态(api_server 内联就是这个形状),连 `![alt](...)` 一起换掉,
@@ -812,8 +812,9 @@ def _render_chat_region(
     同源（`_row_marks` + `_render_chat_line`），不存在第二套外观。
     """
     ctx = _identity_context(self_id, adapter)
-    # 单轮一致快照：历史行截断上限一次取出复用，循环内不反复读 misc_config。
+    # 单轮一致快照：历史行与展开转发截断上限一次取出复用，循环内不反复读配置。
     history_cap = load_misc_config().history_text_max_chars
+    forward_cap = max(history_cap, load_chat_config().forward_extract_max_chars + _FORWARD_EXPANDED_LINE_MARGIN)
     msgs = list(history_rows)
     # 新→旧序里第一条带全文的折叠 = 窗口内最新一条；只展开它，更旧的保持 preview——
     # 展开成本按 turn 支付，预算只给最可能被追问的那条。
@@ -825,7 +826,7 @@ def _render_chat_region(
         content = rewrite_quote_prefix(m.content, m, quote_ctx)
         if m is expand_target:
             content = _expand_forward_preview(content, m.forward_content or "")
-            rendered = _sanitize_history_content(content, max_chars=_MAX_EXPANDED_FORWARD_LINE_CHARS)
+            rendered = _sanitize_history_content(content, max_chars=forward_cap)
         else:
             rendered = _sanitize_history_content(content, max_chars=history_cap)
         with_speaker, show_identity, show_at = _row_marks(m, ctx, is_private=is_private)

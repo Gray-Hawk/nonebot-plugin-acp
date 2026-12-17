@@ -228,21 +228,82 @@ class ForwardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Sender: legacy", block)
         self.assertEqual(calls, [("get_forward_msg", {"id": FORWARD_ID})])
 
-    async def test_node_span_counts_omitted_nodes_without_registering_their_media(self):
-        cfg = parse_chat_config({"forward_extract_max_nodes": 1})
+    async def test_dynamic_node_count_and_hard_cap_without_registering_omitted_media(self):
+        # 1) 15 short nodes fit dynamically under char budget (no legacy 10-node cap).
         for adapter in ("onebotv11", "milky"):
-            with self.subTest(adapter=adapter):
+            with self.subTest(case="dynamic_short_nodes", adapter=adapter):
+                media._forward_full_cache.clear()
+                bot, uni = _native_forward(adapter)
+                messages = []
+                for idx in range(15):
+                    node, = _forward_messages(adapter, f"m{idx}")
+                    node["segments" if adapter == "milky" else "content"] = [_seg("text", text=f"m{idx}")]
+                    messages.append(node)
+                self.wire(bot, adapter, None, messages=messages)
+                block, images, videos = await self.extract(adapter, bot, uni)
+                self.assertIn('<forwarded_messages count="15">', block)
+                self.assertIn("Sender: m14", block)
+                self.assertNotIn("已省略", block)
+                self.assertEqual((images, videos), ([], []))
+
+        # 2) Char-budget truncation reports exact omitted node count and skips omitted media.
+        cfg = parse_chat_config({"forward_extract_max_chars": 15})
+        for adapter in ("onebotv11", "milky"):
+            with self.subTest(case="char_cap_omitted_count", adapter=adapter):
+                media._forward_full_cache.clear()
+                bot, uni = _native_forward(adapter)
+                first, = _forward_messages(adapter, "first")
+                first["segments" if adapter == "milky" else "content"] = [_seg("text", text="first")]
+                messages = [first, *_forward_messages(adapter, "omitted media"), *_forward_messages(adapter, "omitted 2")]
+                self.wire(bot, adapter, None, messages=messages)
+                with patch.object(media, "load_chat_config", return_value=cfg):
+                    result = await self.extract(adapter, bot, uni)
+                self.assertEqual(result, (
+                    '<forwarded_messages count="3">\nSender: first\n[...因字符上限截断，另有 2 条已省略]\n</forwarded_messages>',
+                    [], [],
+                ))
+
+        # 3) Internal hard node cap still guards extreme spam forwards without registering omitted media.
+        for adapter in ("onebotv11", "milky"):
+            with self.subTest(case="hard_node_cap", adapter=adapter):
+                media._forward_full_cache.clear()
                 bot, uni = _native_forward(adapter)
                 first, = _forward_messages(adapter, "first")
                 first["segments" if adapter == "milky" else "content"] = [_seg("text", text="first")]
                 messages = [first, *_forward_messages(adapter, "omitted media")]
                 self.wire(bot, adapter, None, messages=messages)
-                with patch.object(media, "load_chat_config", return_value=cfg):
+                with patch.object(media, "_FORWARD_MAX_NODES_HARD_CAP", 1):
                     result = await self.extract(adapter, bot, uni)
                 self.assertEqual(result, (
                     '<forwarded_messages count="2">\nSender: first\n[...另有 1 条已省略]\n</forwarded_messages>',
                     [], [],
                 ))
+
+    async def test_prompt_builder_expanded_forward_cap_follows_chat_config(self):
+        from nonebot_plugin_acp.core import prompt_builder
+        from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+        from nonebot_plugin_acp.core.message_origin import MessageOrigin
+
+        body = "x" * 1600
+        full_block = f'<forwarded_messages count="2">\nA: {body}\n</forwarded_messages>'
+        msg = BufferedMessage(
+            id=42,
+            ts=1_700_000_000_000,
+            adapter="milky",
+            group_id="1078565207",
+            user_id="100",
+            nickname="A",
+            content='<forwarded_messages count="2" preview="A: x..."/>',
+            origin=MessageOrigin.human(),
+            forward_content=full_block,
+        )
+        cfg = parse_chat_config({"forward_extract_max_chars": 2000})
+        with patch.object(prompt_builder, "load_chat_config", return_value=cfg):
+            rendered = prompt_builder._render_chat_region(
+                history_rows=[msg], current_rows=[], is_private=False, self_id="999", adapter="milky",
+            )
+        self.assertIn(body, rendered)
+        self.assertNotIn("历史过长已截断", rendered)
 
 
 class ImageCompatibilityTests(unittest.IsolatedAsyncioTestCase):

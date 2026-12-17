@@ -102,11 +102,8 @@ proactive_groups: []
 # MCP 工具 get_recent_messages 单次最多返回的历史消息条数（群聊与私聊共用），默认 50。
 mcp_recent_limit_max: 50
 
-# 解析收到的合并转发消息时，最多展开的子消息节点数，默认 10。
-forward_extract_max_nodes: 10
-
-# 解析收到的合并转发消息时，展开文本的总字符数上限，默认 800。
-forward_extract_max_chars: 800
+# 解析收到的合并转发消息时，展开文本的总字符数上限，默认 2000（按字符预算动态决定展开条数，超限再截断）。
+forward_extract_max_chars: 2000
 
 # 群聊有新成员加入时是否触发一轮响应式判断，由模型自行决定是否发送欢迎语；默认 false。
 greet_on_join: false

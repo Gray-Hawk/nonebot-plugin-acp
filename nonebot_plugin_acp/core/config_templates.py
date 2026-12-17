@@ -550,18 +550,10 @@ YAML_SPECS: dict[str, list[Any]] = {
             type_="int",
         ),
         _Key(
-            "forward_extract_max_nodes",
-            10,
-            [
-                "解析收到的合并转发消息时，最多展开的子消息节点数，默认 10。",
-            ],
-            type_="int",
-        ),
-        _Key(
             "forward_extract_max_chars",
-            800,
+            2000,
             [
-                "解析收到的合并转发消息时，展开文本的总字符数上限，默认 800。",
+                "解析收到的合并转发消息时，展开文本的总字符数上限，默认 2000（按字符预算动态决定展开条数，超限再截断）。",
             ],
             type_="int",
         ),

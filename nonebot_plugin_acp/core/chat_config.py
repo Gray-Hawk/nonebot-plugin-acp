@@ -43,8 +43,7 @@ class ChatConfig:
     proactive_window_sec: int = 300
     proactive_groups: set[str] = field(default_factory=set)
     mcp_recent_limit_max: int = 50
-    forward_extract_max_nodes: int = 10
-    forward_extract_max_chars: int = 800
+    forward_extract_max_chars: int = 2000
     greet_on_join: bool = False
 
     def proactive_group_enabled(self, adapter: str, group_id: str) -> bool:
@@ -106,8 +105,7 @@ def parse_chat_config(doc: dict) -> ChatConfig:
         proactive_window_sec=int_field(doc, "proactive_window_sec", 300, min_v=1),
         proactive_groups=str_set_field(doc, "proactive_groups", set()),
         mcp_recent_limit_max=int_field(doc, "mcp_recent_limit_max", 50, min_v=1),
-        forward_extract_max_nodes=int_field(doc, "forward_extract_max_nodes", 10, min_v=1),
-        forward_extract_max_chars=int_field(doc, "forward_extract_max_chars", 800, min_v=1),
+        forward_extract_max_chars=int_field(doc, "forward_extract_max_chars", 2000, min_v=1),
         greet_on_join=bool_field(doc, "greet_on_join", False),
     )
 

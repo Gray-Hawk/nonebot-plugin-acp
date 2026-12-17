@@ -404,6 +404,8 @@ _forward_full_cache: dict[tuple[str, str, str], tuple[tuple[qqtpc_api.ForwardNod
 
 _FORWARD_UNSUPPORTED_TAG = '<forwarded_messages count="?" status="unsupported"/>'
 _FORWARD_FETCH_FAILED_TAG = '<forwarded_messages count="?" status="fetch_failed"/>'
+# 防极端刷屏转发包的内部硬上限；正常聊天按 forward_extract_max_chars 动态决定展开条数。
+_FORWARD_MAX_NODES_HARD_CAP = 200
 
 
 @dataclass(frozen=True)
@@ -439,7 +441,7 @@ async def _read_forward_snapshot(uni_msg, bot, *, adapter_name, number_base=None
 
     def result(nodes=(), placeholder=None, *, retryable=False):
         return _ForwardSnapshot(nodes, number_base, effective_cap, file_idx_base, file_slots,
-                                cfg.forward_extract_max_nodes, cfg.forward_extract_max_chars, placeholder, retryable)
+                                _FORWARD_MAX_NODES_HARD_CAP, cfg.forward_extract_max_chars, placeholder, retryable)
 
     try:
         reference = qqtpc_api.find_forward_reference(uni_msg, adapter_name)
@@ -567,9 +569,9 @@ def _select_forward_display(snapshot: _ForwardSnapshot) -> tuple[ForwardDisplay,
         if next_len > snapshot.max_chars and lines:
             # Char-limit truncation requires at least one line already collected — better to
             # overshoot max_chars with a single huge first node than to emit a content-less
-            # wrapper. Rare in practice (a 2KB single node under an 800-char cap), but the
-            # policy is "always show something."
-            lines.append("[...因字符上限截断]")
+            # wrapper. Rare in practice, but the policy is "always show something."
+            omitted = total_nodes - i
+            lines.append(f"[...因字符上限截断，另有 {omitted} 条已省略]")
             break
         lines.append(line)
         total_chars = next_len

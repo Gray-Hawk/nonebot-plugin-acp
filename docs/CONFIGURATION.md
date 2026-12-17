@@ -1,6 +1,6 @@
-# nonebot-plugin-acp 配置与运维手册
+# nonebot-plugin-acp 配置
 
-这份手册汇总了 `nonebot-plugin-acp` 的环境变量、YAML 配置、个人订阅账号使用建议、三层审批、反向 MCP 工具、长期记忆以及旧版迁移方法。
+此处汇总了 `nonebot-plugin-acp` 的环境变量、YAML 配置、个人订阅账号使用建议、三层审批、反向 MCP 工具、长期记忆以及旧版迁移方法。
 
 初次配置建议直接运行内置向导和只读检查命令：
 
@@ -29,6 +29,20 @@ nb-acp check     # 只读检查 .env、pyproject.toml 与各 YAML 配置是否�
 ## 1. ACP 后端配置（`.env`）
 
 启动期配置统一使用 `AGENT_` 前缀环境变量（范本见 [.env.example](../.env.example)，完整校验见 [config.py](../nonebot_plugin_acp/config.py)），修改后需要重启 NoneBot2 生效。`AGENT_ACP_BACKEND` 为必填项，按你接入的后端三选一：
+
+### 1.3 `standard`（ACP v2 WebSocket 服务）
+
+连接提供标准 ACP v2 `/acp` 接口的 WebSocket 服务（例如已装 `harness_plugins/hermes-acp-v2-nb` 的 Hermes 网关）：
+
+- 本机回环（`127.0.0.1`、`localhost`、`::1`）可用 `ws://`，`AGENT_ACP_BEARER` 可留空。
+- 远程主机必须使用 `wss://` 并填写 `AGENT_ACP_BEARER`。
+
+```dotenv
+AGENT_ACP_BACKEND=standard
+AGENT_ACP_URL=ws://127.0.0.1:8080/acp
+AGENT_ACP_BEARER=
+AGENT_ACP_CWD=/path/to/agent-workspace
+```
 
 ### 1.1 `standard_stdio`（标准 ACP 本地子进程）
 
@@ -64,20 +78,6 @@ AGENT_ACP_CWD=/path/to/agy-workspace
 AGENT_ACP_MODEL=
 ```
 
-### 1.3 `standard`（ACP v2 WebSocket 服务）
-
-连接提供标准 ACP v2 `/acp` 接口的 WebSocket 服务（例如已装 `harness_plugins/hermes-acp-v2-nb` 的 Hermes 网关）：
-
-- 本机回环（`127.0.0.1`、`localhost`、`::1`）可用 `ws://`，`AGENT_ACP_BEARER` 可留空。
-- 远程主机必须使用 `wss://` 并填写 `AGENT_ACP_BEARER`。
-
-```dotenv
-AGENT_ACP_BACKEND=standard
-AGENT_ACP_URL=ws://127.0.0.1:8080/acp
-AGENT_ACP_BEARER=
-AGENT_ACP_CWD=/path/to/agent-workspace
-```
-
 ### 1.4 模型与上下文开关
 
 - `AGENT_ACP_MODEL`：可选主会话模型标识，留空跟随对端默认；单列表后端填模型名，分组后端填 `提供商/模型`。
@@ -86,43 +86,7 @@ AGENT_ACP_CWD=/path/to/agent-workspace
 
 ---
 
-## 2. 定时巡查、缓存保活与个人订阅账号风险
-
-> 如果你接入的是**个人订阅制 CLI 账号**，部署前务必先读完这一节。
-
-### 2.1 为什么巡查与保活默认关闭
-
-`chat_config.yaml` 中有三项会在“没人主动找机器人”时自动唤醒模型的功能，**默认全部关闭**：
-
-- `proactive_interval_sec: 0`（群聊定时隐性巡查）
-- `session_cache_keepalive_sec: 0`（闲置定时发送静默保活以维持前缀缓存）
-- `greet_on_join: false`（新成员入群时自动生成欢迎语）
-
-这些功能适合按量付费 API 或自托管模型，用在**个人订阅制 CLI 账号**上会带来两个现实风险：
-
-1. **自动化轮询风控**：很多个人订阅 CLI 面向“真人在场交互”，服务条款通常限制无人值守的周期性自动轮询。开启定时巡查或保活后，哪怕群里没人 `@` 机器人，定时器也会按固定间隔向后端发请求，很容易触发风控。
-2. **配额隐形消耗**：个人订阅大多按滚动时间窗限额，定时扫群会在你不注意时悄悄烧掉额度，等到真要干活时反而撞限流。
-
-### 2.2 按账号类型的使用建议
-
-| 账号与计费形态 | 定时巡查与保活 | 群聊旁听插话建议 | 开放范围建议 |
-| --- | --- | --- | --- |
-| **按量付费 API／自托管模型** | 可按需开启（建议在 `proactive_groups` 明确列出目标群，避免留空扫全部允许群） | 可用内置巡查，或配独立小模型插件 [nonebot-plugin-acp-judge](JUDGE_PLUGIN.md) 控成本 | 通过 `allow_groups` 和 `allow_users` 按需控制 |
-| **常见个人订阅制 CLI** | **建议保持 `0`（关闭）**，全部由人类 `@`／引用／私聊触发 | 如需群聊旁听，建议外置给独立按量 API 的 [nonebot-plugin-acp-judge](JUDGE_PLUGIN.md)，不要让主订阅定时轮询 | 对照服务商最新条款自行设定开放范围 |
-| **要求“单人独占”的个人订阅**（如部分个人订阅条款限制） | **必须保持 `0`（关闭）** | 不要向多人群聊开放 | **开启 `gemini_strict_mode: true`** 并在 `user_lists.yaml` 显式填写 `master_users` |
-
-### 2.3 `gemini_strict_mode` 说明
-
-部分个人订阅条款要求服务仅供订阅者本人使用，不得共享给群聊或多用户。为此插件在 `chat_config.yaml` 中提供了 `gemini_strict_mode`（默认 `false`，修改后需重启 NoneBot2 生效）：
-
-- 设为 `true` 后，消息、命令、通知、主动巡查和闲置扫描统一收紧：**只放行 `user_lists.yaml` 中显式列出的 `master_users` 本人私聊**。
-- 所有群聊、未列入 `master_users` 的管理员私聊以及其他私聊都会静默丢弃，不会进入模型。
-- **防呆提醒**：该模式只认 `master_users`，不会回退读取 `admin_users`。开启开关却漏填 `master_users` 时，机器人会拒收所有消息，`nb-acp check` 也会给出告警。
-- 本插件只通过官方客户端或标准接口接入，不提供任何第三方逆向 OAuth；是否开启严格模式与开放范围请按所购服务的最新条款自行配置。
-
----
-
-## 3. 配置文件地图与热重载范围
+## 2. 配置文件地图与热重载范围
 
 运行时配置默认存放在 `nonebot-plugin-localstore` 提供的插件数据目录（Linux 通常为 `~/.local/share/nonebot2/nonebot_plugin_acp/`）；若在 `.env` 指定了 `AGENT_PLUGIN_CUSTOM_DIR`，则统一落在该目录下。
 
@@ -139,6 +103,26 @@ AGENT_ACP_CWD=/path/to/agent-workspace
 | `mcp_tools.yaml`（范本 [mcp_tools.example.yaml](../mcp_tools.example.yaml)） | 可选扩展 MCP 工具集开关 | 是 | 重启生效 |
 | `wake_limits.yaml`（范本 [wake_limits.example.yaml](../wake_limits.example.yaml)） | 主动唤醒频率与额度限制 | 否（缺省用内置默认） | 热重载 |
 | `feedback_rules.yaml`（范本 [feedback_rules.example.yaml](../feedback_rules.example.yaml)） | 可选反馈提示规则（需带 `version: 2`） | 否（缺省用内置默认） | 热重载 |
+
+---
+
+## 3. 群聊触发、活跃窗口与身份标签
+
+### 3.1 触发方式与活跃窗口
+
+- **私聊**：默认 `private_trigger: all`；改成 `allowlist` 后只响应 `user_lists.yaml` 里 `allow_users` 的复合 ID（如 `milky:10001`）。
+- **群聊**：默认 `group_trigger: keyword`，支持 `@`、引用机器人，或在消息本体中包含 `keywords`（默认 `["/ai"]`，不扫引用和合并转发内容）；改成 `at` 后只认 `@` 和引用。
+- **忽略前缀**：以 `ignore_prefix`（默认 `["."]`）开头的消息直接忽略。
+- **滑动活跃窗口**：群聊里机器人被唤起并回复后自动开窗（默认 300 秒，通过 `active_session_ttl_sec` 调整，重启生效）。窗口内有新对话会刷新倒计时；也可设置 `active_session_timeout_sec` 限制隐式续期的最长总时长。
+
+### 3.2 身份标签与结构化 `@`
+
+发给模型的聊天记录会按运行时账号和名单自动贴身份标签，避免改昵称冒充：
+
+- 群聊标签优先级：`[我]`（机器人自己）> `[其他BOT]`（`known_bots` 或其他 bot）> `[主人]` / `[管理员]` / `[普通用户]`。
+- `[主人]` 是 `admin_users` 中由可选 `master_users` 划出的展示标签（未设 `master_users` 时管理员统一标 `[主人]`，显式设 `[]` 则统一标 `[管理员]`）；管理命令权限仍以 `admin_users` 为准（`gemini_strict_mode` 除外，只认显式 `master_users`）。
+- `[有人@我]` 只在群聊消息确实包含指向机器人的结构化 `At` 段时出现，手打 `@`、`@全体` 或引用里的旧 `@` 不会误触发。
+- 复合键 `{adapter}:{id}` 在同一 QQ 协议域内互通（`onebotv11` / `onebotv12` / `milky` / `icqq` / `qqtpc` 互认），官方 QQ 与其他平台相互隔离。
 
 ---
 
@@ -165,23 +149,39 @@ session_idle_reset_exempt: ["private:10001"]
 
 ---
 
-## 5. 群聊触发、活跃窗口与身份标签
+## 5. 定时巡查、缓存保活与个人订阅账号风险
 
-### 5.1 触发方式与活跃窗口
+> 如果你接入的是**个人订阅制 CLI 账号**，部署前务必先读完这一节。
 
-- **私聊**：默认 `private_trigger: all`；改成 `allowlist` 后只响应 `user_lists.yaml` 里 `allow_users` 的复合 ID（如 `milky:10001`）。
-- **群聊**：默认 `group_trigger: keyword`，支持 `@`、引用机器人，或在消息本体中包含 `keywords`（默认 `["/ai"]`，不扫引用和合并转发内容）；改成 `at` 后只认 `@` 和引用。
-- **忽略前缀**：以 `ignore_prefix`（默认 `["."]`）开头的消息直接忽略。
-- **滑动活跃窗口**：群聊里机器人被唤起并回复后自动开窗（默认 300 秒，通过 `active_session_ttl_sec` 调整，重启生效）。窗口内有新对话会刷新倒计时；也可设置 `active_session_timeout_sec` 限制隐式续期的最长总时长。
+### 5.1 为什么巡查与保活默认关闭
 
-### 5.2 身份标签与结构化 `@`
+`chat_config.yaml` 中有三项会在“没人主动找机器人”时自动唤醒模型的功能，**默认全部关闭**：
 
-发给模型的聊天记录会按运行时账号和名单自动贴身份标签，避免改昵称冒充：
+- `proactive_interval_sec: 0`（群聊定时隐性巡查）
+- `session_cache_keepalive_sec: 0`（闲置定时发送静默保活以维持前缀缓存）
+- `greet_on_join: false`（新成员入群时自动生成欢迎语）
 
-- 群聊标签优先级：`[我]`（机器人自己）> `[其他BOT]`（`known_bots` 或其他 bot）> `[主人]` / `[管理员]` / `[普通用户]`。
-- `[主人]` 是 `admin_users` 中由可选 `master_users` 划出的展示标签（未设 `master_users` 时管理员统一标 `[主人]`，显式设 `[]` 则统一标 `[管理员]`）；管理命令权限仍以 `admin_users` 为准（`gemini_strict_mode` 除外，只认显式 `master_users`）。
-- `[有人@我]` 只在群聊消息确实包含指向机器人的结构化 `At` 段时出现，手打 `@`、`@全体` 或引用里的旧 `@` 不会误触发。
-- 复合键 `{adapter}:{id}` 在同一 QQ 协议域内互通（`onebotv11` / `onebotv12` / `milky` / `icqq` / `qqtpc` 互认），官方 QQ 与其他平台相互隔离。
+这些功能适合按量付费 API 或自托管模型，用在**个人订阅制 CLI 账号**上会带来两个现实风险：
+
+1. **自动化轮询风控**：很多个人订阅 CLI 面向“真人在场交互”，服务条款通常限制无人值守的周期性自动轮询。开启定时巡查或保活后，哪怕群里没人 `@` 机器人，定时器也会按固定间隔向后端发请求，很容易触发风控。
+2. **配额隐形消耗**：个人订阅大多按滚动时间窗限额，定时扫群会在你不注意时悄悄烧掉额度，等到真要干活时反而撞限流。
+
+### 5.2 按账号类型的使用建议
+
+| 账号与计费形态 | 定时巡查与保活 | 群聊旁听插话建议 | 开放范围建议 |
+| --- | --- | --- | --- |
+| **按量付费 API／自托管模型** | 可按需开启（建议在 `proactive_groups` 明确列出目标群，避免留空扫全部允许群） | 可用内置巡查，或配独立小模型插件 [nonebot-plugin-acp-judge](JUDGE_PLUGIN.md) 控成本 | 通过 `allow_groups` 和 `allow_users` 按需控制 |
+| **常见个人订阅制 CLI** | **建议保持 `0`（关闭）**，全部由人类 `@`／引用／私聊触发 | 如需群聊旁听，建议外置给独立按量 API 的 [nonebot-plugin-acp-judge](JUDGE_PLUGIN.md)，不要让主订阅定时轮询 | 对照服务商最新条款自行设定开放范围 |
+| **要求“单人独占”的个人订阅**（如部分个人订阅条款限制） | **必须保持 `0`（关闭）** | 不要向多人群聊开放 | **开启 `gemini_strict_mode: true`** 并在 `user_lists.yaml` 显式填写 `master_users` |
+
+### 5.3 `gemini_strict_mode` 说明
+
+部分个人订阅条款要求服务仅供订阅者本人使用，不得共享给群聊或多用户。为此插件在 `chat_config.yaml` 中提供了 `gemini_strict_mode`（默认 `false`，修改后需重启 NoneBot2 生效）：
+
+- 设为 `true` 后，消息、命令、通知、主动巡查和闲置扫描统一收紧：**只放行 `user_lists.yaml` 中显式列出的 `master_users` 本人私聊**。
+- 所有群聊、未列入 `master_users` 的管理员私聊以及其他私聊都会静默丢弃，不会进入模型。
+- **防呆提醒**：该模式只认 `master_users`，不会回退读取 `admin_users`。开启开关却漏填 `master_users` 时，机器人会拒收所有消息，`nb-acp check` 也会给出告警。
+- 本插件只通过官方客户端或标准接口接入，不提供任何第三方逆向 OAuth；是否开启严格模式与开放范围请按所购服务的最新条款自行配置。
 
 ---
 

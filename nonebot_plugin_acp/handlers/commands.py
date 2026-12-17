@@ -321,7 +321,7 @@ async def _set_idle_paused(bot: Bot, event: Event, matcher: Matcher, *, paused: 
     cfg = load_chat_config()
     if not idle_actions_enabled(cfg):
         notice = '当前未运行会话闲置动作，原状态保持不变。'
-    elif cfg.idle_reset_exempt(is_private=target.private, user_id=user, group_id=group):
+    elif cfg.idle_reset_exempt(adapter, is_private=target.private, user_id=user, group_id=group):
         notice = '当前会话已豁免定时清理，原状态保持不变。'
     elif cfg.session_idle_reset_sec <= 0:
         notice = '当前未开启定时清理；其他闲置动作不受此命令影响。'

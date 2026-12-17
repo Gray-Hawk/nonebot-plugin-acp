@@ -120,14 +120,14 @@ check("重载: 恢复默认后 task_anchor_enabled=True", load_chat_config().tas
 
 # --- 3. bot 延迟: 只认 known_bots, reply_delay_users 已删 ---
 _orig_is_known_bot = ul.is_known_bot
-ul.is_known_bot = lambda uid: uid == "90000001"
+ul.is_known_bot = lambda adapter, uid: adapter == "milky" and uid == "90000001"
 try:
-    check("bot延迟: known_bot 命中", msg._is_reply_delayed("90000001") is True)
-    check("bot延迟: 非 bot 不延迟", msg._is_reply_delayed("12345") is False)
+    check("bot延迟: known_bot 命中", msg._is_reply_delayed("milky", "90000001") is True)
+    check("bot延迟: 非 bot 不延迟", msg._is_reply_delayed("milky", "12345") is False)
 finally:
     ul.is_known_bot = _orig_is_known_bot
 _sig = inspect.signature(msg._is_reply_delayed)
-check("bot延迟: 签名只收 user_id(无 adapter_name)", list(_sig.parameters) == ["user_id"], str(list(_sig.parameters)))
+check("bot延迟: 签名收 (adapter_name, user_id)", list(_sig.parameters) == ["adapter_name", "user_id"], str(list(_sig.parameters)))
 
 # --- 4. IM 巡查注册与闲置扫描分离 ---
 try:

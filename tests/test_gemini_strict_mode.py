@@ -318,7 +318,7 @@ class StrictEntryTests(unittest.IsolatedAsyncioTestCase):
                 (message._mcp, 'active_sessions', SimpleNamespace(
                     is_alive_for_trigger=lambda *_: False, touch=lambda *_: None,
                     trigger=lambda *a, **k: None, lease_count=lambda *_: 0)),
-                (message.user_lists, 'is_known_bot', lambda _uid: False),
+                (message.user_lists, 'is_known_bot', lambda _adapter, _uid: False),
                 (message.user_lists, 'is_blacklisted', lambda *_: False),
                 (message.session_manager, 'get_delivery_generation', lambda *_: 0),
                 (message.session_manager, 'get_push_watermark', lambda *a, **k: None),

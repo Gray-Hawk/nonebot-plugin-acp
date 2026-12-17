@@ -676,7 +676,7 @@ async def _handle_reactive_path(
     current_buffered.id = _claim_trigger_id(adapter_name, bot, target, event_msg_id, origin, trigger_db_id)
     render_rows = list(rows or [current_buffered])
 
-    is_commission = addressed_to_bot and not user_lists.is_known_bot(user_id)
+    is_commission = addressed_to_bot and not user_lists.is_known_bot(adapter_name, user_id)
 
     # 图片门控(窄化)：active window + 非直说 + 纯图/纯表情包无文本。
     # 有在跑 turn → 照常 try_enter 入队合并 followup，消息到场但不点火；无在跑 turn

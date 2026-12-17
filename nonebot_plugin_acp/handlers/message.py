@@ -168,12 +168,12 @@ def _build_current_fragment(
     return fragment
 
 
-def _is_reply_delayed(user_id: str) -> bool:
+def _is_reply_delayed(adapter_name: str, user_id: str) -> bool:
     """强制回复延迟名单判定:仅已知 bot(user_lists.yaml 的 known_bots)延迟。
 
-    延迟只应用于已知 bot。
+    延迟只应用于已知 bot（复合 ID 同域匹配）。
     """
-    return user_lists.is_known_bot(user_id)
+    return user_lists.is_known_bot(adapter_name, user_id)
 
 
 def _debounce_arrive(
@@ -471,7 +471,7 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
     # 黑名单:名单账号(按群配置)的消息不置 direct/addressed——
     # 它们的 @ 降级为普通隐式信号,从入口消解 AI 互聊循环的燃料;消息照常入
     # buffer、窗口内跟帖照常可见(人类委托“去跟 X 说”的会话能继续)。
-    sender_blacklisted = _is_blacklisted(group_id, user_id)
+    sender_blacklisted = _is_blacklisted(adapter_name, group_id, user_id)
     if target.private:
         is_direct = True
     else:
@@ -585,7 +585,7 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
     debounce_sec = chat_cfg.reply_debounce_sec
     # 普通防抖仅一个时长，顺延上限从首条起算恒为三倍；群聊仍保持首窗不顺延。
     max_wait_sec = debounce_sec * 3
-    sender_is_bot = _is_reply_delayed(user_id)
+    sender_is_bot = _is_reply_delayed(adapter_name, user_id)
     # 本部署补丁: 强制延迟名单(仅 known_bots)——名单内用户的触发防抖窗提升到
     # reply_delay_for_bot_sec(防抖关闭也强制开窗,bot 交互限速器),
     # 专用 bot 延迟独立于普通 ×3 上限：保留旧语义，必要时抬高硬上限。

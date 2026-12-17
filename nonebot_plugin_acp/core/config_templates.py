@@ -479,14 +479,17 @@ YAML_SPECS: dict[str, list[Any]] = {
             ],
             type_="int",
         ),
-        _Key(
+        _Group(
             "session_idle_reset_exempt",
-            [],
             [
-                "闲置定时清理豁免名单：私聊填 private:<用户id>，群聊填 group:<群号>（如 [\"private:10001\"]，精确区分，空名单表示不豁免）。",
-                "需要长期保留的主人私聊会话建议加入本豁免名单；本名单以及 /delay、/resume 指令只控制定时清理，不影响定时压缩与缓存保活。",
+                "闲置定时清理豁免名单：按 private／group 分开填写复合 ID（格式 <域>:<ID>，推荐加引号，如 \"qqtpc:10001\"）。",
+                "其中 qqtpc 为 QQ 第三方客户端通用域（覆盖 OneBot v11／v12、Milky、icqq，协议互通）；官方 QQ 用 qq，其他平台各自隔离。",
+                "需要长期保留的主人私聊会话建议加入 private 列表；本名单以及 /delay、/resume 指令只控制定时清理，不影响定时压缩与缓存保活。",
             ],
-            type_="list",
+            [
+                _Key("private", [], ["豁免闲置定时清理的私聊账号列表（如 [\"qqtpc:10001\"]）。"], type_="list", target=False),
+                _Key("group", [], ["豁免闲置定时清理的群聊列表（如 [\"qqtpc:20002\"]）。"], type_="list", target=False),
+            ],
         ),
         _Key(
             "session_auto_compress_sec",
@@ -535,7 +538,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             "proactive_groups",
             [],
             [
-                "参与主动巡查的群列表（格式为 <adapter>:<group_id>，同平台协议如 onebotv11／milky／qqtpc 互通匹配）。",
+                "参与主动巡查的群列表（复合 ID 格式：<域>:<group_id>，如 \"qqtpc:10001\"；qqtpc 与 onebotv11／onebotv12／milky／icqq 互通匹配）。",
                 "空列表 = 覆盖当前机器人已加入的全部允许群聊。",
             ],
             type_="list",
@@ -808,15 +811,17 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "# 统一用户名单与权限配置（user_lists.yaml）：白名单、黑名单、已知 bot 与管理员／主人身份。",
                 "# 落位：<AGENT_PLUGIN_CUSTOM_DIR>/user_lists.yaml（未配置目录时落于 localstore 插件数据目录）。",
                 "# 生效：启动时加载并支持管理员热重载；坏档完整校验失败时保留旧快照。",
-                "# 格式：账号与群号仅允许数字、字母、下划线与横线，非法条目会被自动跳过。",
+                "# 格式：所有名单统一使用复合 ID（<域>:<ID>，各段仅允许数字、字母、下划线与横线，如 \"qqtpc:10001\"）。",
+                "# 域说明：qqtpc 为 QQ 第三方客户端通用域（覆盖 OneBot v11／v12、Milky、icqq，协议互通）；官方 QQ 用 qq，其他平台各自隔离。",
+                "# 校验：漏写冒号或格式非法的条目在启动加载时会输出 WARN 日志并跳过。",
             ]
         ),
         _Key(
             "blacklist",
             {},
             [
-                "群聊静默黑名单：{群号: [用户id, ...]}，仅群聊生效，不影响私聊。",
-                "名单内账号的消息不触发主动或显式回复，但仍照常入库并在活跃窗口上下文中可见。",
+                "群聊静默黑名单：{\"qqtpc:<群号>\": [\"qqtpc:<用户id>\", ...]}，群键与成员均须为复合 ID（建议加引号避免冒号后误加空格）。",
+                "仅群聊生效，不影响私聊；名单内账号的消息不触发主动或显式回复，但仍照常入库并在活跃窗口上下文中可见。",
             ],
             type_="dict",
             target=False,
@@ -825,7 +830,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             "known_bots",
             [],
             [
-                "已知机器人账号列表（裸用户 id，全局生效）。",
+                "已知机器人账号列表（复合 id 格式：<域>:<user_id>，如 \"qqtpc:10001\"，同域互通）。",
                 "名单内账号的发言不钉群聊任务锚，并受 chat_config.yaml 的 reply_delay_for_bot_sec 延迟约束，仍可被正常回应。",
             ],
             type_="list",
@@ -835,7 +840,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             "private_allow",
             None,
             [
-                "私聊 MCP 下行白名单（裸用户 id，全局生效）：允许 Agent 通过 send_file／poke_user／recall_message 等工具操作私聊的目标账号。",
+                "私聊 MCP 下行白名单（复合 id 格式：<域>:<user_id>，如 \"qqtpc:10001\"）：允许 Agent 通过 send_file／poke_user／recall_message 等工具操作私聊的目标账号。",
                 "与下方 allow_users（被动聊天白名单）语义独立，互不合并。",
                 "不配置本键时默认回落为 admin_users 中的管理员账号；显式配置为 [] 表示禁止对任何人执行私聊 MCP 下行操作。按需取消注释填写。",
             ],
@@ -848,8 +853,8 @@ YAML_SPECS: dict[str, list[Any]] = {
             "allow_users",
             [],
             [
-                "私聊被动聊天白名单（复合 id 格式：<adapter>:<user_id>，如 onebotv11:10001）。",
-                "仅当 chat_config.yaml 的 private_trigger 为 allowlist 时生效；同业务会话域协议（onebotv11／onebotv12／milky／icqq／qqtpc）自动互通。",
+                "私聊被动聊天白名单（复合 id 格式：<域>:<user_id>，如 \"qqtpc:10001\"）。",
+                "仅当 chat_config.yaml 的 private_trigger 为 allowlist 时生效；同业务会话域协议自动互通。",
             ],
             type_="list",
         ),
@@ -857,7 +862,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             "allow_groups",
             [],
             [
-                "允许响应的群聊白名单（复合 id 格式：<adapter>:<group_id>，同平台协议互通匹配）；空列表 = 允许全部群聊。",
+                "允许响应的群聊白名单（复合 id 格式：<域>:<group_id>，如 \"qqtpc:20002\"，同域互通）；空列表 = 允许全部群聊。",
             ],
             type_="list",
         ),
@@ -865,7 +870,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             "admin_users",
             [],
             [
-                "管理员名单（复合 id 格式：<adapter>:<user_id>，同平台协议互通匹配），空列表默认拒绝所有管理操作。",
+                "管理员名单（复合 id 格式：<域>:<user_id>，如 \"qqtpc:10001\"，同域互通），空列表默认拒绝所有管理操作。",
                 "拥有配置重载、/clear、/delay、/resume、审批等高权限指令；热重载配置时先按旧名单鉴权，重载成功后再切换新名单。",
             ],
             type_="list",
@@ -874,7 +879,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             "master_users",
             None,
             [
-                "可选：从 admin_users 中单独区分“主人”身份的子集（复合 id 格式：<adapter>:<user_id>）。",
+                "可选：从 admin_users 中单独区分“主人”身份的子集（复合 id 格式：<域>:<user_id>，如 \"qqtpc:10001\"）。",
                 "不配置本键时，所有 admin_users 均按主人身份标注；显式配置后，表内标注为主人、其余管理员标注为管理员。",
                 "本键只影响提示词中的身份称呼标注，不改变命令权限判定（权限统一看 admin_users）。",
             ],

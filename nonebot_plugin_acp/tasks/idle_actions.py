@@ -63,10 +63,10 @@ class IdleActionRecord:
 
 
 def _clear_due(ctx: IdleActionContext) -> bool:
-    _, private, user, group = ctx.components
+    adapter, private, user, group = ctx.components
     return (ctx.now - ctx.last_activity > ctx.cfg.session_idle_reset_sec
             and not ctx.manager.is_idle_paused(ctx.internal_id)
-            and not ctx.cfg.idle_reset_exempt(is_private=private, user_id=user, group_id=group))
+            and not ctx.cfg.idle_reset_exempt(adapter, is_private=private, user_id=user, group_id=group))
 
 
 async def _clear(ctx: IdleActionContext) -> bool:
@@ -85,12 +85,12 @@ def _t1_preflush_due(ctx: IdleActionContext) -> bool:
     reset_sec = ctx.cfg.session_idle_reset_sec
     if reset_sec <= T1_MEMORY_PREFLUSH_SEC:
         return False
-    _, private, user, group = ctx.components
+    adapter, private, user, group = ctx.components
     return (
         ctx.now - ctx.last_activity >= reset_sec - T1_MEMORY_PREFLUSH_SEC
         and not _clear_due(ctx)
         and not ctx.manager.is_idle_paused(ctx.internal_id)
-        and not ctx.cfg.idle_reset_exempt(is_private=private, user_id=user, group_id=group)
+        and not ctx.cfg.idle_reset_exempt(adapter, is_private=private, user_id=user, group_id=group)
     )
 
 

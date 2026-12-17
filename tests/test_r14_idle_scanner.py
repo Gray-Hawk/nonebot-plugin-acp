@@ -64,12 +64,13 @@ class IdleScannerTests(unittest.IsolatedAsyncioTestCase):
                 internal, _ = self.seed()
                 self.sessions.set_idle_paused(*PRIVATE, paused, now=100)
                 self.cfg = parse_chat_config(dict(session_idle_reset_sec=1, session_auto_compress_sec=100,
-                    session_cache_keepalive_sec=50, session_idle_reset_exempt=['private:42'] if exempt else []))
+                    session_cache_keepalive_sec=50,
+                    session_idle_reset_exempt={'private': ['qq:42']} if exempt else {}))
                 self.assertEqual([r.action for r in await self.scanner().sweep(200)], ['compress'])
                 self.assertFalse(self.sessions.is_idle_armed(internal))
                 self.seed()
                 self.cfg = parse_chat_config(dict(session_idle_reset_sec=1, session_cache_keepalive_sec=50,
-                    session_idle_reset_exempt=['private:42'] if exempt else []))
+                    session_idle_reset_exempt={'private': ['qq:42']} if exempt else {}))
                 self.assertEqual([r.action for r in await self.scanner().sweep(200)], ['keepalive'])
 
     async def test_keepalive_persists_separate_clock_and_is_hot_reloadable(self):

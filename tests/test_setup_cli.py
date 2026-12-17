@@ -164,7 +164,7 @@ class SetupCliWizardAndCheckTests(unittest.TestCase):
             self.assertTrue(chat_cfg.gemini_strict_mode)
             self.assertEqual(chat_cfg.session_auto_compress_sec, 900)
             self.assertEqual(chat_cfg.session_idle_reset_sec, 7200)
-            self.assertIn("private:10001", chat_cfg.session_idle_reset_exempt)
+            self.assertIn("milky:10001", chat_cfg.session_idle_reset_exempt["private"])
             self.assertEqual(chat_cfg.proactive_interval_sec, 0)
             self.assertEqual(chat_cfg.session_cache_keepalive_sec, 0)
 
@@ -254,6 +254,65 @@ class SetupCliWizardAndCheckTests(unittest.TestCase):
             self.assertIn("master_users", joined)
             self.assertIn("旧插件名", joined)
             self.assertIn("proactive_interval_sec=0", joined)
+
+    def test_check_warns_bare_ids_and_legacy_idle_reset_exempt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "bot"
+            custom = Path(tmp) / "custom"
+            project.mkdir()
+            custom.mkdir()
+            (project / ".env").write_text(
+                "AGENT_ACP_BACKEND=standard\n"
+                "AGENT_ACP_URL=ws://127.0.0.1:8765/acp\n"
+                f"AGENT_ACP_CWD={project}\n",
+                encoding="utf-8",
+            )
+            (project / "pyproject.toml").write_text(
+                "[tool.nonebot.plugins]\nnonebot-plugin-acp = [\"nonebot_plugin_acp\"]\n",
+                encoding="utf-8",
+            )
+            (custom / "chat_config.yaml").write_text(
+                "session_idle_reset_exempt: ['private:10001']\n",
+                encoding="utf-8",
+            )
+            (custom / "user_lists.yaml").write_text(
+                "blacklist:\n  '100': ['200']\n  'qqtpc:101': ['300']\n"
+                "known_bots: ['400', 'qqtpc:401']\n"
+                "private_allow: ['500']\n"
+                "allow_users: ['600']\n",
+                encoding="utf-8",
+            )
+            out: list[str] = []
+            code = setup_cli.run_check(project, custom, output_fn=out.append)
+            joined = "\n".join(out)
+            self.assertEqual(code, 0, joined)
+            self.assertIn("旧列表格式已失效", joined)
+            self.assertIn("blacklist 群键 '100'", joined)
+            self.assertIn("blacklist[qqtpc:101]", joined)
+            self.assertIn("known_bots", joined)
+            self.assertIn("private_allow", joined)
+            self.assertIn("allow_users", joined)
+
+    def test_wizard_defaults_to_qqtpc_domain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "bot"
+            custom = Path(tmp) / "custom"
+            project.mkdir()
+            answers = iter([
+                "1", "/usr/bin/dsh --profile acp", str(project), "", "n",
+                "",       # default domain -> qqtpc
+                "10001", "", "n", "y",
+                "", "", "y",
+                "n", "none", "n", "y",
+            ])
+            out: list[str] = []
+            code = setup_cli.run_wizard(project, custom, input_fn=lambda _p: next(answers), output_fn=out.append)
+            self.assertEqual(code, 0, "\n".join(out))
+            users_doc = yaml.safe_load((custom / "user_lists.yaml").read_text(encoding="utf-8"))
+            chat_doc = yaml.safe_load((custom / "chat_config.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(users_doc["admin_users"], ["qqtpc:10001"])
+            self.assertEqual(users_doc["master_users"], ["qqtpc:10001"])
+            self.assertEqual(chat_doc["session_idle_reset_exempt"], {"private": ["qqtpc:10001"], "group": []})
 
 
 if __name__ == "__main__":

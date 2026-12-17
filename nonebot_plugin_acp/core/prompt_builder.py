@@ -149,7 +149,7 @@ def _identity_label(row: BufferedMessage, ctx: tuple[str, str] | None) -> str | 
     if (
         row.is_bot
         or row.origin.author_kind is AuthorKind.BOT
-        or user_lists.is_known_bot(user_id)
+        or user_lists.is_known_bot(adapter, user_id)
     ):
         return _IDENTITY_OTHER_BOT
     role = user_lists.authority_role(adapter, user_id)

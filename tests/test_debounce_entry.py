@@ -69,7 +69,7 @@ class DebounceEntryTests(unittest.IsolatedAsyncioTestCase):
                 (message, "_dispatch_chat", dispatch),
                 (message._mcp, "message_buffer", object()),
                 (message._mcp, "active_sessions", sessions),
-                (message.user_lists, "is_known_bot", lambda uid: uid in known_bots),
+                (message.user_lists, "is_known_bot", lambda _adapter, uid: uid in known_bots),
                 (message.user_lists, "is_blacklisted", lambda *_: False),
                 (message.session_manager, "get_delivery_generation", lambda *_: 0),
             ]:

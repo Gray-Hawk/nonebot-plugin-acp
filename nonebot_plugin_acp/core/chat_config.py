@@ -35,7 +35,9 @@ class ChatConfig:
     history_message_limit: int = 10
     ignore_prefix: set[str] = field(default_factory=lambda: {"."})
     session_idle_reset_sec: int = 7200
-    session_idle_reset_exempt: set[str] = field(default_factory=set)
+    session_idle_reset_exempt: dict[str, set[str]] = field(
+        default_factory=lambda: {"private": set(), "group": set()}
+    )
     session_auto_compress_sec: int = 900
     session_cache_keepalive_sec: int = 0
     proactive_interval_sec: int = 0
@@ -65,18 +67,48 @@ class ChatConfig:
         )
 
     def idle_reset_exempt(
-        self, *, is_private: bool, user_id: str, group_id: str | None
+        self, adapter: str, *, is_private: bool, user_id: str, group_id: str | None
     ) -> bool:
         """该会话是否豁免会话定时清理(clear)。
 
-        名单条目不区分适配器,只按会话形态精确匹配 ``private:<user_id>`` /
-        ``group:<group_id>``；私聊与群聊即使号码相同也互不豁免。
+        按会话形态读取 ``session_idle_reset_exempt`` 下的 ``private`` / ``group``
+        列表，条目按复合 ID 业务会话域匹配；私聊与群聊互不豁免。
         """
+        from .session import composite_matches
+
         if is_private:
-            return f"private:{user_id}" in self.session_idle_reset_exempt
+            entries = self.session_idle_reset_exempt.get("private", ())
+            return any(composite_matches(entry, adapter, user_id) for entry in entries)
         if not group_id:
             return False
-        return f"group:{group_id}" in self.session_idle_reset_exempt
+        entries = self.session_idle_reset_exempt.get("group", ())
+        return any(composite_matches(entry, adapter, group_id) for entry in entries)
+
+
+def _parse_idle_reset_exempt(raw) -> dict[str, set[str]]:
+    """解析 ``{private: [...], group: [...]}`` 豁免映射；旧列表或坏条目打 WARN 并跳过。"""
+    empty: dict[str, set[str]] = {"private": set(), "group": set()}
+    if raw is None:
+        return empty
+    from nonebot import logger
+
+    from .user_lists import parse_composite_set
+
+    if not isinstance(raw, dict):
+        logger.warning(
+            "[ACP config] chat_config.session_idle_reset_exempt 须为 {private: [...], group: [...]} 映射，"
+            f"当前值 {raw!r} 已忽略（旧列表格式请迁移为分键复合 ID）"
+        )
+        return empty
+    for extra in raw:
+        if extra not in ("private", "group"):
+            logger.warning(
+                f"[ACP config] chat_config.session_idle_reset_exempt 包含未知子键 {extra!r}，已忽略"
+            )
+    return {
+        "private": parse_composite_set(raw.get("private"), "chat_config.session_idle_reset_exempt.private"),
+        "group": parse_composite_set(raw.get("group"), "chat_config.session_idle_reset_exempt.group"),
+    }
 
 
 def parse_chat_config(doc: dict) -> ChatConfig:
@@ -97,7 +129,7 @@ def parse_chat_config(doc: dict) -> ChatConfig:
         history_message_limit=int_field(doc, "history_message_limit", 10, min_v=1),
         ignore_prefix=str_set_field(doc, "ignore_prefix", {"."}),
         session_idle_reset_sec=int_field(doc, "session_idle_reset_sec", 7200),
-        session_idle_reset_exempt=str_set_field(doc, "session_idle_reset_exempt", set()),
+        session_idle_reset_exempt=_parse_idle_reset_exempt(doc.get("session_idle_reset_exempt")),
         session_auto_compress_sec=int_field(doc, "session_auto_compress_sec", 900),
         session_cache_keepalive_sec=int_field(doc, "session_cache_keepalive_sec", 0),
         proactive_interval_sec=int_field(doc, "proactive_interval_sec", 0),

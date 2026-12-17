@@ -80,7 +80,7 @@ class ChatIdentityAtTests(unittest.TestCase):
         self._commit(
             admin_users={"onebotv11:20001", "onebotv11:20002"},
             master_users={"onebotv11:20001"},
-            known_bots=("30001", "999"),
+            known_bots=("qqtpc:30001", "qqtpc:999"),
         )
 
     def tearDown(self) -> None:
@@ -137,7 +137,7 @@ class ChatIdentityAtTests(unittest.TestCase):
         """self_id 精确相等压过 known_bots/权限表；自己不会被标成别家 bot。"""
         self._commit(
             admin_users={"onebotv11:999"}, master_users={"onebotv11:999"},
-            known_bots=(SELF_ID,),
+            known_bots=(f"qqtpc:{SELF_ID}",),
         )
         history = prompt_probe._render_chat_region(history_rows=
             [bot_row()], self_id=SELF_ID, adapter=ADAPTER,
@@ -149,7 +149,7 @@ class ChatIdentityAtTests(unittest.TestCase):
         """known_bots 是既有委托/钉锚排除事实，账号类型压过权限标签。"""
         self._commit(
             admin_users={"onebotv11:30001"}, master_users={"onebotv11:30001"},
-            known_bots=("30001",),
+            known_bots=("qqtpc:30001",),
         )
         self.assertEqual(
             self._current(human("30001", "别家bot")),

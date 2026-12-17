@@ -70,9 +70,16 @@ reply_segment_interval_sec: 3.0
 # 会话最后活动时间与动作资格持久化在 session_keys.db，重启后按原样恢复；清理后须有新对话才重新开放资格。
 session_idle_reset_sec: 7200
 
-# 闲置定时清理豁免名单：私聊填 private:<用户id>，群聊填 group:<群号>（如 ["private:10001"]，精确区分，空名单表示不豁免）。
-# 需要长期保留的主人私聊会话建议加入本豁免名单；本名单以及 /delay、/resume 指令只控制定时清理，不影响定时压缩与缓存保活。
-session_idle_reset_exempt: []
+# 闲置定时清理豁免名单：按 private／group 分开填写复合 ID（格式 <域>:<ID>，推荐加引号，如 "qqtpc:10001"）。
+# 其中 qqtpc 为 QQ 第三方客户端通用域（覆盖 OneBot v11／v12、Milky、icqq，协议互通）；官方 QQ 用 qq，其他平台各自隔离。
+# 需要长期保留的主人私聊会话建议加入 private 列表；本名单以及 /delay、/resume 指令只控制定时清理，不影响定时压缩与缓存保活。
+session_idle_reset_exempt:
+
+  # 豁免闲置定时清理的私聊账号列表（如 ["qqtpc:10001"]）。
+  private: []
+
+  # 豁免闲置定时清理的群聊列表（如 ["qqtpc:20002"]）。
+  group: []
 
 # 闲置定时压缩（秒）：会话无活动超过本值后触发一次标准 ACP 原生压缩命令（仅对端广告支持时执行），默认 900（15 分钟），0 = 关闭。
 # 紧凑默认可避免长上下文闲置冷掉后再冷启动重压缓存；单次压缩完成后关闭本轮压缩资格，待下一次真实对话后再重新开放。
@@ -93,7 +100,7 @@ proactive_jitter_sec: 0
 # 每次定时巡查向前回看新消息的时间窗口（秒），默认 300；窗口内无新消息则不唤醒模型。
 proactive_window_sec: 300
 
-# 参与主动巡查的群列表（格式为 <adapter>:<group_id>，同平台协议如 onebotv11／milky／qqtpc 互通匹配）。
+# 参与主动巡查的群列表（复合 ID 格式：<域>:<group_id>，如 "qqtpc:10001"；qqtpc 与 onebotv11／onebotv12／milky／icqq 互通匹配）。
 # 空列表 = 覆盖当前机器人已加入的全部允许群聊。
 proactive_groups: []
 

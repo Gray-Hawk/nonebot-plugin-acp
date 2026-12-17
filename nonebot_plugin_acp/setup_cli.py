@@ -335,6 +335,10 @@ def run_check(
             warnings.append(
                 "当前使用 agy_stdio 且开启了定时巡查或缓存保活；个人订阅账号建议保持 proactive_interval_sec=0 与 session_cache_keepalive_sec=0"
             )
+        _check_idle_reset_exempt(chat_doc.get("session_idle_reset_exempt"), warnings)
+
+    if isinstance(users_doc, dict):
+        _check_user_lists_composites(users_doc, warnings)
 
     if warnings:
         for w in warnings:
@@ -361,6 +365,55 @@ def _load_yaml_checked(path: Path, issues: list[str]) -> dict[str, Any] | None:
         issues.append(f"{path} 顶层必须是键值映射")
         return None
     return doc or {}
+
+
+def _check_composite_items(field_label: str, raw: Any, warnings: list[str]) -> None:
+    if raw is None:
+        return
+    if not isinstance(raw, list):
+        warnings.append(f"{field_label} 应为列表，当前为 {type(raw).__name__}（将被忽略）")
+        return
+    from .core.user_lists import valid_composite
+
+    for item in raw:
+        if valid_composite(item) is None:
+            warnings.append(f"{field_label} 包含非复合 ID 条目 {item!r}（须为 <域>:<ID>，如 qqtpc:10001；运行期将被跳过）")
+
+
+def _check_user_lists_composites(users_doc: dict[str, Any], warnings: list[str]) -> None:
+    for key in ("known_bots", "private_allow", "allow_users", "allow_groups", "admin_users", "master_users"):
+        _check_composite_items(f"user_lists.yaml.{key}", users_doc.get(key), warnings)
+    bl = users_doc.get("blacklist")
+    if bl is None:
+        return
+    if not isinstance(bl, dict):
+        warnings.append(f"user_lists.yaml.blacklist 应为映射，当前为 {type(bl).__name__}（将被忽略）")
+        return
+    from .core.user_lists import valid_composite
+
+    for gk, gv in bl.items():
+        if valid_composite(gk) is None:
+            warnings.append(
+                f"user_lists.yaml.blacklist 群键 {gk!r} 非复合 ID（须为 <域>:<群号>，如 \"qqtpc:10001\"；运行期将被跳过）"
+            )
+            continue
+        _check_composite_items(f"user_lists.yaml.blacklist[{gk}]", gv, warnings)
+
+
+def _check_idle_reset_exempt(raw: Any, warnings: list[str]) -> None:
+    if raw is None:
+        return
+    if not isinstance(raw, dict):
+        warnings.append(
+            "chat_config.yaml.session_idle_reset_exempt 须为 {private: [...], group: [...]} 映射，"
+            "旧列表格式已失效（运行期将被忽略，请迁移为分键复合 ID）"
+        )
+        return
+    for extra in raw:
+        if extra not in ("private", "group"):
+            warnings.append(f"chat_config.yaml.session_idle_reset_exempt 包含未知子键 {extra!r}（将被忽略）")
+    _check_composite_items("chat_config.yaml.session_idle_reset_exempt.private", raw.get("private"), warnings)
+    _check_composite_items("chat_config.yaml.session_idle_reset_exempt.group", raw.get("group"), warnings)
 
 
 # --------------------------------------------------------------------------- #
@@ -528,7 +581,12 @@ def run_wizard(
 
     # ---- 步骤 3：平台身份与触发策略 ----
     output_fn("\n【步骤 3/5】平台身份与消息触发")
-    adapter_name = _ask("聊天协议适配器名（常见：milky / onebotv11）", "milky", input_fn, output_fn).lower()
+    adapter_name = _ask(
+        "身份域前缀（QQ 第三方客户端填 qqtpc，涵盖 OneBot v11/v12、Milky、icqq；官方 QQ 填 qq）",
+        "qqtpc",
+        input_fn,
+        output_fn,
+    ).lower()
 
     while True:
         master_raw = _ask("主人账号 ID（多个用逗号分隔，例如 10001）", "", input_fn, output_fn)
@@ -563,10 +621,10 @@ def run_wizard(
     compress_sec = _ask_int("闲置自动单次压缩间隔（秒，默认 900 = 15 分钟，0 = 关闭）", 900, input_fn, output_fn)
     reset_sec = _ask_int("闲置自动清理换代间隔（秒，默认 7200 = 2 小时，0 = 关闭）", 7200, input_fn, output_fn)
 
-    reset_exempt: list[str] = []
+    reset_exempt: dict[str, list[str]] = {"private": [], "group": []}
     if reset_sec > 0 and master_bare:
         if _ask_yes_no("是否将主人私聊加入清理豁免名单（避免长期私聊上下文被自动清空）", True, input_fn, output_fn):
-            reset_exempt = [f"private:{uid}" for uid in master_bare]
+            reset_exempt["private"] = _normalize_composite_list(adapter_name, master_bare)
 
     # ---- 步骤 5：反向 MCP、可选扩展工具与长期记忆 ----
     output_fn("\n【步骤 5/5】反向 MCP、可选扩展工具与长期记忆")

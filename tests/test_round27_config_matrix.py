@@ -82,13 +82,46 @@ class ChatConfigMatrix(unittest.TestCase):
         self.assertTrue(empty.proactive_group_enabled('onebot', 'whatever'))
         self.assertEqual(empty.proactive_window_sec, 300)
 
-    def test_idle_reset_exempt_is_shape_precise(self):
-        cfg = parse_chat_config({'session_idle_reset_exempt': ['private:42', 'group:77']})
-        self.assertTrue(cfg.idle_reset_exempt(is_private=True, user_id='42', group_id=None))
-        self.assertFalse(cfg.idle_reset_exempt(is_private=True, user_id='77', group_id=None))
-        self.assertTrue(cfg.idle_reset_exempt(is_private=False, user_id='42', group_id='77'))
-        self.assertFalse(cfg.idle_reset_exempt(is_private=False, user_id='42', group_id='42'))
-        self.assertFalse(ChatConfig().idle_reset_exempt(is_private=True, user_id='42', group_id=None))
+    def test_idle_reset_exempt_is_shape_and_domain_precise(self):
+        cfg = parse_chat_config({
+            'session_idle_reset_exempt': {'private': ['qqtpc:42'], 'group': ['qqtpc:77']},
+        })
+        self.assertTrue(cfg.idle_reset_exempt('milky', is_private=True, user_id='42', group_id=None))
+        self.assertTrue(cfg.idle_reset_exempt('onebotv11', is_private=True, user_id='42', group_id=None))
+        self.assertFalse(cfg.idle_reset_exempt('qq', is_private=True, user_id='42', group_id=None))
+        self.assertFalse(cfg.idle_reset_exempt('milky', is_private=True, user_id='77', group_id=None))
+        self.assertTrue(cfg.idle_reset_exempt('milky', is_private=False, user_id='42', group_id='77'))
+        self.assertFalse(cfg.idle_reset_exempt('milky', is_private=False, user_id='42', group_id='42'))
+        self.assertFalse(ChatConfig().idle_reset_exempt('milky', is_private=True, user_id='42', group_id=None))
+        # Legacy flat list format is rejected/ignored
+        legacy = parse_chat_config({'session_idle_reset_exempt': ['private:42', 'group:77']})
+        self.assertEqual(legacy.session_idle_reset_exempt, {'private': set(), 'group': set()})
+
+    def test_user_lists_strict_composite_domain_matching_and_bare_rejection(self):
+        from unittest.mock import patch
+        from nonebot_plugin_acp.core import user_lists as ul
+
+        parsed = ul.parse_user_lists({
+            'blacklist': {
+                'qqtpc:100': ['qqtpc:200', 'bare_user'],
+                'bare_group': ['qqtpc:201'],
+            },
+            'known_bots': ['qqtpc:300', 'bare_bot'],
+            'private_allow': ['qqtpc:400', 'bare_priv'],
+        })
+        self.assertEqual(parsed.blacklist, {'qqtpc:100': ('qqtpc:200',)})
+        self.assertEqual(parsed.known_bots, ('qqtpc:300',))
+        self.assertEqual(parsed.private_allow, ('qqtpc:400',))
+        with patch.object(ul, 'load_user_lists', return_value=parsed):
+            self.assertTrue(ul.is_blacklisted('milky', '100', '200'))
+            self.assertTrue(ul.is_blacklisted('onebotv11', '100', '200'))
+            self.assertFalse(ul.is_blacklisted('qq', '100', '200'))
+            self.assertFalse(ul.is_blacklisted('milky', '100', 'bare_user'))
+            self.assertFalse(ul.is_blacklisted('milky', None, '200'))
+            self.assertTrue(ul.is_known_bot('milky', '300'))
+            self.assertFalse(ul.is_known_bot('qq', '300'))
+            self.assertTrue(ul.private_allowed('onebotv11', '400'))
+            self.assertFalse(ul.private_allowed('qq', '400'))
 
     def test_boolean_and_number_keys_both_states(self):
         for key in ('long_reply_forward', 'task_anchor_enabled', 'greet_on_join'):

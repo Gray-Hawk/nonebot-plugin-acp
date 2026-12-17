@@ -80,7 +80,7 @@ class IdleCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exempt_private_route_does_not_change_pause(self):
         self.sessions.get_session_key(*SCOPE)
-        cfg = ChatConfig(session_idle_reset_sec=1, session_idle_reset_exempt={'private:42'})
+        cfg = ChatConfig(session_idle_reset_sec=1, session_idle_reset_exempt={'private': {'qqtpc:42'}, 'group': set()})
         with patch.object(commands, 'load_chat_config', return_value=cfg):
             self.assertIn('豁免', await self._command('delay'))
         self.assertEqual(self.store_keys.load_idle_paused(), set())

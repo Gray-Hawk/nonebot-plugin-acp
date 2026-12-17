@@ -72,14 +72,14 @@ def _msg_at_only_other_users(uni_msg: alconna.UniMessage, bot_self_id: str) -> b
     return not _is_bot_at(uni_msg, bot_self_id)
 
 
-def _is_blacklisted(group_id: str | None, user_id: str) -> bool:
+def _is_blacklisted(adapter_name: str, group_id: str | None, user_id: str) -> bool:
     """黑名单判定(本部署补丁)。
 
-    仅群聊生效(名单按群分组);私聊不受名单影响——私聊是显式对话,
+    仅群聊生效(名单按群分组,复合 ID 同域匹配);私聊不受名单影响——私聊是显式对话,
     “不主动对话”语义不适用。名单数据源:core/user_lists.py 的
     user_lists.yaml(启动加载 + 手动重载)。
     """
-    return user_lists.is_blacklisted(group_id, user_id)
+    return user_lists.is_blacklisted(adapter_name, group_id, user_id)
 
 
 # 单条昵称在 prompt 里的最大字符数。

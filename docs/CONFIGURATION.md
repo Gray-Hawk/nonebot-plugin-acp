@@ -14,10 +14,10 @@ nb-acp check     # 只读检查 .env、pyproject.toml 与各 YAML 配置是否�
 ## 目录
 
 1. [ACP 后端配置（.env）](#1-acp-后端配置env)
-2. [定时巡查、缓存保活与个人订阅账号风险](#2-定时巡查缓存保活与个人订阅账号风险)
-3. [配置文件地图与热重载范围](#3-配置文件地图与热重载范围)
+2. [配置文件地图与热重载范围](#2-配置文件地图与热重载范围)
+3. [群聊触发、活跃窗口与身份标签](#3-群聊触发活跃窗口与身份标签)
 4. [闲置自动压缩、清理换代与私聊豁免](#4-闲置自动压缩清理换代与私聊豁免)
-5. [群聊触发、活跃窗口与身份标签](#5-群聊触发活跃窗口与身份标签)
+5. [定时巡查、缓存保活与个人订阅账号风险](#5-定时巡查缓存保活与个人订阅账号风险)
 6. [三层工具审批（L1／L2／L3）](#6-三层工具审批l1l2l3)
 7. [反向 MCP Server 与扩展工具](#7-反向-mcp-server-与扩展工具)
 8. [长期向量记忆与 agent-memory CLI](#8-长期向量记忆与-agent-memory-cli)
@@ -30,7 +30,7 @@ nb-acp check     # 只读检查 .env、pyproject.toml 与各 YAML 配置是否�
 
 启动期配置统一使用 `AGENT_` 前缀环境变量（范本见 [.env.example](../.env.example)，完整校验见 [config.py](../nonebot_plugin_acp/config.py)），修改后需要重启 NoneBot2 生效。`AGENT_ACP_BACKEND` 为必填项，按你接入的后端三选一：
 
-### 1.3 `standard`（ACP v2 WebSocket 服务）
+### 1.1 `standard`（ACP v2 WebSocket 服务）
 
 连接提供标准 ACP v2 `/acp` 接口的 WebSocket 服务（例如已装 `harness_plugins/hermes-acp-v2-nb` 的 Hermes 网关）：
 
@@ -44,7 +44,7 @@ AGENT_ACP_BEARER=
 AGENT_ACP_CWD=/path/to/agent-workspace
 ```
 
-### 1.1 `standard_stdio`（标准 ACP 本地子进程）
+### 1.2 `standard_stdio`（标准 ACP 本地子进程）
 
 需先安装 `[acp-stdio]` 依赖，直接拉起本地 Agent 子进程：
 
@@ -63,7 +63,7 @@ AGENT_ACP_ENV='{"HOME":"/path/to/agent-home"}'
 AGENT_ACP_MODEL=
 ```
 
-### 1.2 `agy_stdio`（官方 Antigravity CLI）
+### 1.3 `agy_stdio`（官方 Antigravity CLI）
 
 直接拉起官方 `agy acp` 进程，无需安装额外对端插件：
 
@@ -110,7 +110,7 @@ AGENT_ACP_MODEL=
 
 ### 3.1 触发方式与活跃窗口
 
-- **私聊**：默认 `private_trigger: all`；改成 `allowlist` 后只响应 `user_lists.yaml` 里 `allow_users` 的复合 ID（如 `milky:10001`）。
+- **私聊**：默认 `private_trigger: all`；改成 `allowlist` 后只响应 `user_lists.yaml` 里 `allow_users` 的复合 ID（如 `qqtpc:10001`，详见下方身份域说明）。
 - **群聊**：默认 `group_trigger: keyword`，支持 `@`、引用机器人，或在消息本体中包含 `keywords`（默认 `["/ai"]`，不扫引用和合并转发内容）；改成 `at` 后只认 `@` 和引用。
 - **忽略前缀**：以 `ignore_prefix`（默认 `["."]`）开头的消息直接忽略。
 - **滑动活跃窗口**：群聊里机器人被唤起并回复后自动开窗（默认 300 秒，通过 `active_session_ttl_sec` 调整，重启生效）。窗口内有新对话会刷新倒计时；也可设置 `active_session_timeout_sec` 限制隐式续期的最长总时长。
@@ -122,7 +122,7 @@ AGENT_ACP_MODEL=
 - 群聊标签优先级：`[我]`（机器人自己）> `[其他BOT]`（`known_bots` 或其他 bot）> `[主人]` / `[管理员]` / `[普通用户]`。
 - `[主人]` 是 `admin_users` 中由可选 `master_users` 划出的展示标签（未设 `master_users` 时管理员统一标 `[主人]`，显式设 `[]` 则统一标 `[管理员]`）；管理命令权限仍以 `admin_users` 为准（`gemini_strict_mode` 除外，只认显式 `master_users`）。
 - `[有人@我]` 只在群聊消息确实包含指向机器人的结构化 `At` 段时出现，手打 `@`、`@全体` 或引用里的旧 `@` 不会误触发。
-- 复合键 `{adapter}:{id}` 在同一 QQ 协议域内互通（`onebotv11` / `onebotv12` / `milky` / `icqq` / `qqtpc` 互认），官方 QQ 与其他平台相互隔离。
+- **统一复合 ID 与身份域**：`user_lists.yaml` 中的全部名单（`blacklist`、`known_bots`、`private_allow`、`allow_users`、`allow_groups`、`admin_users`、`master_users`）统一采用 `<域>:<ID>` 复合 ID，其中 `qqtpc` 为 QQ 第三方客户端通用域（覆盖 `onebotv11`／`onebotv12`／`milky`／`icqq`，协议间互通匹配，填写旧适配器名同样生效）；官方 QQ 使用 `qq`，其他平台各自隔离。`blacklist` 的群键与成员均须带前缀，建议加引号避免冒号后误加空格（如 `{"qqtpc:10001": ["qqtpc:20002"]}`）。漏写冒号或旧版裸 ID 会在启动加载和 `nb-acp check` 中输出告警并跳过。
 
 ---
 
@@ -141,10 +141,12 @@ AGENT_ACP_MODEL=
 `session_idle_reset_sec` 同时覆盖群聊与私聊。如果想长期保留与主人的私聊上下文，在 `chat_config.yaml` 加入豁免名单即可（`nb-acp` 向导第 4 步也能直接勾）：
 
 ```yaml
-session_idle_reset_exempt: ["private:10001"]
+session_idle_reset_exempt:
+  private: ["qqtpc:10001"]
+  group: []
 ```
 
-- 豁免项按 `private:<用户ID>` 与 `group:<群号>` 精确匹配。
+- 豁免项按 `private`（私聊）与 `group`（群聊）两个子键分开填写复合 ID（如 `"qqtpc:10001"`，同域互通；私聊与群聊互不豁免）。旧版扁平列表格式（如 `["private:10001"]`）已失效，启动加载与 `nb-acp check` 会输出告警并忽略。
 - 豁免名单和 `/delay`、`/resume` 命令都只控制定时清理，不影响定时压缩。
 
 ---
@@ -280,6 +282,6 @@ python scripts/migrate_module_rename.py \
 
 - **装完启动没反应**：跑一次 `nb-acp check`，多半是 `pyproject.toml` 没登记 `nonebot_plugin_acp` 或还留着旧包名。
 - **启动报错退出**：检查 `AGENT_ACP_BACKEND` 与对应必填项（远程地址用 `ws://`、stdio 后端多填了 URL 或 bearer、`AGENT_ACP_CWD` 写了相对路径都会直接报错）。
-- **发消息或管理命令没响应**：检查是否开了 `gemini_strict_mode: true` 却漏填 `master_users`、消息开头命中 `ignore_prefix`、`admin_users` 协议前缀不对，或者 `misc_config.yaml` 配了 `bot_name` 命令前缀。
+- **发消息或管理命令没响应**：检查是否开了 `gemini_strict_mode: true` 却漏填 `master_users`、消息开头命中 `ignore_prefix`、`user_lists.yaml` 漏写复合 ID 前缀或前缀不对（可先跑 `nb-acp check` 排查），或者 `misc_config.yaml` 配了 `bot_name` 命令前缀。
 - **`/ping` 超时或失败**：看 NoneBot 日志里的 `[ACP]` 输出；使用 `standard_stdio` 时确认已装 `[acp-stdio]` 且可执行文件有运行权限。
 - **`agent-memory` 连不上**：确认 NoneBot 处于运行状态且开启了 `AGENT_MEMORY_ENABLED=true`；自定义数据目录需通过 `--socket` 或 `AGENT_MEMORY_SOCKET` 指定 socket 路径。

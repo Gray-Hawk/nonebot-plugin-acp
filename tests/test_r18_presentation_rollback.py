@@ -53,7 +53,7 @@ class _UserListsCase(unittest.TestCase):
         user_lists._store.commit(user_lists.UserLists(
             admin_users={f"{ADAPTER}:{MASTER}", f"{ADAPTER}:{ADMIN}"},
             master_users={f"{ADAPTER}:{MASTER}"},
-            known_bots=(OTHER_BOT,),
+            known_bots=(f"{ADAPTER}:{OTHER_BOT}",),
         ))
 
 

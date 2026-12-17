@@ -1654,7 +1654,7 @@ async def _run_reactive_turn(
     # 本部署补丁: 黑名单标记进 runtime_state。
     # 在 turn 内按 (group_id, user_id) 重算而非从 handler 透传——refire/pending
     # 接力链不用为此加字段。
-    sender_blacklisted = _is_blacklisted(group_id, user_id)
+    sender_blacklisted = _is_blacklisted(adapter_name, group_id, user_id)
     # 本部署补丁: 取在钉委托锚(懒式超龄剔除)。
     # 改手动单轨后,入口不再自动钉锚;这里只会读到“之前判断轮已确认
     # 并 pin 成功”的锚。ephemeral 临时 session 不注册进管理器,天然无锚。
@@ -2097,7 +2097,7 @@ async def _run_reactive_turn(
             # (bot 派的活不是真人任务,双 bot 互 @ 下 bot 钉锚会占住双槽)。
             # 门控放调用点不放 pin_anchor 内部:manager 是纯状态机,“谁配钉”
             # 是 handler 的策略判断。merge 归并(加入别人的锚)不在此闸内。
-            if user_lists.is_known_bot(user_id):
+            if user_lists.is_known_bot(adapter_name, user_id):
                 logger.info(
                     f"[ACP reactive] pin_anchor skipped: known_bot (group={group_id} user={user_id})"
                 )

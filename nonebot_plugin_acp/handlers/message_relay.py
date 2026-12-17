@@ -260,10 +260,14 @@ async def _handle_passive_path(
         else:
             # 私聊被动路径的收尾边界先过聚合窗——窗内尾随消息
             # 并入同一条目后一次性开轮;窗内 slot 不释放(见 helper docstring)。
-            pending_entry = await _pop_pending_after_aggregate_window(
-                # 拆批渲染落地后批内每条碎片各自持真实 m:id，私聊被动路径可安全启用聚合窗。
-                key, after_ts=current_buffered.ts, aggregate=is_private
-            )
+            try:
+                pending_entry = await _pop_pending_after_aggregate_window(
+                    # 拆批渲染落地后批内每条碎片各自持真实 m:id，私聊被动路径可安全启用聚合窗。
+                    key, after_ts=current_buffered.ts, aggregate=is_private
+                )
+            except BaseException:
+                _mcp.inflight.exit(key)
+                raise
             if pending_entry is None:
                 _mcp.inflight.exit(key)
             else:
@@ -520,10 +524,11 @@ async def _try_steer_followup(
                 seg.replace("[表情包]", "").strip()
                 for seg in (prow.content or "").split("\n")
             )
-            if seg and not seg.endswith((":", "："))
+            if seg
         ]
         prow.content = "\n".join(kept)
         projected.append(prow)
+    original_of = {id(prow): row for row, prow in zip(frozen, projected)}
     cleaned = [
         prow
         for prow in projected
@@ -541,7 +546,6 @@ async def _try_steer_followup(
         )
     except ValueError:
         return False
-    original_of = {id(prow): row for row, prow in zip(frozen, projected)}
     presentation = SteerPresentation(
         rows=tuple(
             SteerRowPresentation(
@@ -558,7 +562,10 @@ async def _try_steer_followup(
     if not outcome.ok:
         return False
     sent_objects = {id(row) for row in outcome.sent_rows}
-    remaining = [row for row in entry.fragments if id(row) not in sent_objects]
+    cleaned_orig_ids = {id(original_of[id(prow)]) for prow in cleaned}
+    skipped_frozen_ids = {id(row) for row in frozen if id(row) not in cleaned_orig_ids}
+    settled_objects = sent_objects | skipped_frozen_ids
+    remaining = [row for row in entry.fragments if id(row) not in settled_objects]
     entry.fragments = remaining
     if not remaining:
         if inflight.contains_pending(key, entry):
@@ -940,14 +947,18 @@ async def _refire(
             # B012 豁免: try 侧异常已被上方 except 捕获记录,不存在被吞的活异常;
             # refire 是独立 create_task 的旁路接力,CancelledError 窗口仅停机时。
             return  # noqa: B012
-        pending_entry = await _pop_pending_after_aggregate_window(
-            key,
-            after_ts=trigger_msg.ts,
-            # 接力轮的收尾边界是链式连发的另一半——私聊被动接力同样过聚合窗
-            # (mode="passive" 且 group_id is None = 私聊);群聊接力/群聊被动保持不变。
-            # 私聊聚合窗随 alive/103 恢复(拆批落地,批内碎片各有真实 m:id)。
-            aggregate=private_passive,
-        )
+        try:
+            pending_entry = await _pop_pending_after_aggregate_window(
+                key,
+                after_ts=trigger_msg.ts,
+                # 接力轮的收尾边界是链式连发的另一半——私聊被动接力同样过聚合窗
+                # (mode="passive" 且 group_id is None = 私聊);群聊接力/群聊被动保持不变。
+                # 私聊聚合窗随 alive/103 恢复(拆批落地,批内碎片各有真实 m:id)。
+                aggregate=private_passive,
+            )
+        except BaseException:
+            _mcp.inflight.exit(key)
+            raise
         if pending_entry:
             # The retiring turn still owns this slot, but its refire budget
             # does not carry into the new generation after Clear.

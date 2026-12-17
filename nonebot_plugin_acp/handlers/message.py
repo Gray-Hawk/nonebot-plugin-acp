@@ -72,7 +72,7 @@ class _DebounceState:
     (文本换行拼、媒体追加),跨人碎片才“替换”载荷。
     群聊首轮固定窗,其他真人提前到期;私聊仍按原规则顺延。"""
 
-    __slots__ = ("first_mono", "deadline_mono", "payload", "merged", "first_human_id", "retry_steer")
+    __slots__ = ("first_mono", "deadline_mono", "payload", "merged", "first_human_id", "retry_steer", "retired")
 
     def __init__(self, first_mono: float, deadline_mono: float, payload: dict):
         self.first_mono = first_mono          # 首条消息到达时刻(monotonic),硬上限基准
@@ -81,9 +81,40 @@ class _DebounceState:
         self.merged = 0                       # 被合并掉的碎片条数(观测用)
         self.first_human_id: str | None = None  # 不随 bot 替换触发载荷而丢失真人归属
         self.retry_steer = False              # 入口直注被发送批挡住时到期再试一次
+        self.retired = False                  # /clear 维护闸淘汰旧代防抖状态用
 
 
 _debounce_states: dict[tuple[str, str], _DebounceState] = {}
+
+
+def _merge_dedupe_urls(first, second) -> list[str]:
+    """保序去重合并媒体 URL 列表，避免跨人防抖合并丢失先到图片／表情包。"""
+    merged = list(first or [])
+    for url in second or ():
+        if url not in merged:
+            merged.append(url)
+    return merged
+
+
+def _retire_debounce_for_maintenance(key: tuple[str, str]) -> None:
+    """进入 /clear 维护闸时淘汰已在窗的旧代防抖状态，防止与清场后新消息混批。"""
+    old = _debounce_states.pop(key, None)
+    if old is not None:
+        old.retired = True
+
+
+def _promote_maintenance_debounce(key: tuple[str, str], generation: int) -> bool:
+    """将维护闸期间进入防抖窗的新消息提升到 /clear 后的新世代，避免到期被判过期丢弃。"""
+    st = _debounce_states.get(key)
+    if st is None or st.retired:
+        return False
+    prev_gen = st.payload.get("delivery_generation")
+    if prev_gen is not None and prev_gen >= generation:
+        return False
+    st.payload["delivery_generation"] = generation
+    for frag in st.payload.get("fragments") or ():
+        frag.delivery_generation = generation
+    return True
 
 
 def _keyword_soft_hit(keywords, text: str) -> bool:
@@ -201,13 +232,25 @@ def _debounce_arrive(
     elif st.payload.get("user_id") == payload.get("user_id"):
         _merge_fragment_payload(st.payload, payload)
     elif replaceable:
-        # 拆批:跨人替换只换触发归属与外壳,fragments 序列前置保留旧人碎片——
-        # 旧人文本不再只靠 buffer 兜底,current/steer 拆批后逐行各贴真号、各自
-        # 发言人。fragments 是唯一身份轨(旧的平行碎片 ID 轨已删)。
-        prev_frags = list(st.payload.get("fragments") or [])
-        if prev_frags:
-            payload["fragments"] = prev_frags + list(payload.get("fragments") or [])
-        st.payload = payload
+        # 拆批:跨人合并保序保留 fragments 与媒体 URL；若在窗载荷已是直说／点名委托
+        # 而后到者仅为旁观续话，保留原委托的触发归属，不让旁观消息顶掉委托身份。
+        prev_direct = bool(st.payload.get("is_direct") or st.payload.get("addressed_to_bot"))
+        incoming_direct = bool(payload.get("is_direct") or payload.get("addressed_to_bot"))
+        if prev_direct and not incoming_direct:
+            incoming_frags = list(payload.get("fragments") or [])
+            if incoming_frags:
+                st.payload["fragments"] = list(st.payload.get("fragments") or []) + incoming_frags
+            for field in ("image_urls", "sticker_urls"):
+                if st.payload.get(field) or payload.get(field):
+                    st.payload[field] = _merge_dedupe_urls(st.payload.get(field), payload.get(field))
+        else:
+            prev_frags = list(st.payload.get("fragments") or [])
+            if prev_frags:
+                payload["fragments"] = prev_frags + list(payload.get("fragments") or [])
+            for field in ("image_urls", "sticker_urls"):
+                if st.payload.get(field) or payload.get(field):
+                    payload[field] = _merge_dedupe_urls(st.payload.get(field), payload.get(field))
+            st.payload = payload
     st.merged += 1
     if fixed_window_sec is not None:
         if (
@@ -662,6 +705,8 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
                 if remaining <= 0:
                     break
                 await asyncio.sleep(min(remaining, 0.5))
+            if st.retired:
+                return
             logger.debug(
                 f"[ACP debounce] fire (key={debounce_key} merged={st.merged} "
                 f"waited={loop.time() - st.first_mono:.1f}s)"
@@ -671,7 +716,8 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
             # 已过发车点的死状态,随 pop 一并丢弃(私聊文本/@ 委托被无声吞掉,
             # 生产实证三连丢)。提前 pop 后,turn 期间的新消息开新防抖窗正常发车,
             # inflight 占线则进 pending 走现成 refire 接力。
-            _debounce_states.pop(debounce_key, None)
+            if _debounce_states.get(debounce_key) is st:
+                _debounce_states.pop(debounce_key, None)
             if st.retry_steer:
                 payload = st.payload
                 try:
@@ -705,7 +751,8 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
                     return
             await _dispatch_chat(**st.payload)
         finally:
-            _debounce_states.pop(debounce_key, None)  # 睡眠期异常兜底;正常路径已 pop,no-op
+            if _debounce_states.get(debounce_key) is st:
+                _debounce_states.pop(debounce_key, None)  # 睡眠期异常兜底;不误删新消息的活跃状态
         return
 
     # 关闭防抖时直接发起 ACP 回合。

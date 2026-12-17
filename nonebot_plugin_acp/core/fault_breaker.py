@@ -31,8 +31,11 @@ _CRITICAL_HARD_FAULT_PATTERNS = (
     ),
     # 明确认证／计费 HTTP 401/402
     re.compile(r"(?i)(?:\bhttp\b[^0-9]{0,8}|\bstatus(?:[_ ]code)?\b[^0-9]{0,8}|\bcode\s*=\s*)(?:401|402)\b"),
-    # 协议端子进程启动／拉起 worker 失败（例如二进制热更新悬空后自愈仍失败）
-    re.compile(r"(?i)(?:starting worker|fork/exec|no such file or directory|cannot start|无法启动)"),
+    # 协议端子进程启动／拉起 worker 失败（例如二进制热更新悬空后自愈仍失败；裸文件不存在不误熔断）
+    re.compile(
+        r"(?i)(?:starting worker|fork/exec|cannot start|无法启动|"
+        r"(?:failed to start|spawn|exec)[^\n]{0,80}no such file or directory)"
+    ),
 )
 
 # 明确属于单次请求内容审核／安全风控拦截，或单会话工具审批／人机交互等待状态冲突的排除信号。
@@ -54,7 +57,8 @@ _REVIEW_AND_APPROVAL_EXCLUSION_PATTERNS = (
         r"waiting for (?:a )?(?:permission|approval|question|confirmation|user)|"
         r"permission or question answer|"
         r"approval[_ ](?:required|pending|denied|rejected|timeout|expired|cancelled|canceled)|"
-        r"tool[_ ](?:approval|permission)[_ ](?:denied|rejected|required|pending|timeout)"
+        r"tool[_ ](?:approval|permission)[_ ](?:denied|rejected|required|pending|timeout)|"
+        r"context[_ ]length[_ ]exceeded|maximum[_ ]context[_ ]length"
         r")\b"
     ),
     re.compile(
@@ -67,7 +71,7 @@ _REVIEW_AND_APPROVAL_EXCLUSION_PATTERNS = (
 _HARD_FAULT_PATTERNS = (
     re.compile(
         r"(?i)\b(?:"
-        r"permission[_ ]denied|forbidden|invalid[_ ]request[_ ]error|context[_ ]length[_ ]exceeded"
+        r"permission[_ ]denied|forbidden|invalid[_ ]request[_ ]error"
         r")\b"
     ),
     # 明确 HTTP 4xx 故障码（排除 429 请求过多，429 仅在命中上方配额关键词时才算故障）

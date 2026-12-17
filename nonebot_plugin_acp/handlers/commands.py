@@ -29,6 +29,7 @@ from ..core.approvals import (
     pending_count as approvals_pending_count,
 )
 from ..core import platform_compat
+from ..core import task_notes
 from ..core.chat_config import idle_actions_enabled, load_chat_config
 from ..core.fault_breaker import group_fault_breaker
 from ..core.sticker_library import default_sticker_library
@@ -158,6 +159,8 @@ async def handle_native_slash(bot: Bot, event: Event):
 
 # --- /clear ---
 clear_command = _on_bridge_command("clear")
+# per-inflight_key 重入保护：并发双发 /clear 时拒绝第二发，防止重复换代或回退水位。
+_clear_in_progress: set[tuple[str, str]] = set()
 
 
 @clear_command.handle()
@@ -175,26 +178,42 @@ async def handle_clear(bot: Bot, event: Event, matcher: Matcher):
         return
     group_id = None if target.private else target.id
 
-    cutoff_msg_id = None
-    if not target.private:
-        # perception 已先入库；领取命令自身的真实 db id 作瞬态截断水位。
-        cutoff_msg_id = inbound_replay(bot, event, target).claim_row()
-        if cutoff_msg_id is None:
-            logger.warning(f"[ACP] /clear 未取到命令 db id，本轮不设置前文截断 (adapter={adapter_name})")
-
-    old_session_key = session_manager.get_session_key(
-        adapter_name, target.private, user_id, group_id
-    )
     inflight_key = make_inflight_key(adapter_name, target.private, user_id, group_id)
+    if inflight_key in _clear_in_progress:
+        logger.debug(f"[ACP] /clear 并发重入已拦截 key={inflight_key}")
+        await alconna.UniMessage("⏳ 当前会话正在重置中，请稍候。").send(target=target, bot=bot)
+        return
+    _clear_in_progress.add(inflight_key)
+
     inflight = _mcp.inflight
     gate_held = False
-    if inflight is not None and hasattr(inflight, "enter_maintenance_gate"):
-        inflight.enter_maintenance_gate(
-            inflight_key, now_ms=int(time.time() * 1000), retire_pending=True,
-        )
-        gate_held = True
     try:
-        from .message_turns import _MEMORY_FLUSH_TIMEOUT_SEC, flush_scope_memory
+        cutoff_msg_id = None
+        if not target.private:
+            # perception 已先入库；领取命令自身的真实 db id 作瞬态截断水位。
+            cutoff_msg_id = inbound_replay(bot, event, target).claim_row()
+            if cutoff_msg_id is None:
+                logger.warning(f"[ACP] /clear 未取到命令 db id，本轮不设置前文截断 (adapter={adapter_name})")
+
+        old_session_key = session_manager.get_session_key(
+            adapter_name, target.private, user_id, group_id
+        )
+        if inflight is not None and hasattr(inflight, "enter_maintenance_gate"):
+            inflight.enter_maintenance_gate(
+                inflight_key, now_ms=int(time.time() * 1000), retire_pending=True,
+            )
+            gate_held = True
+        from .message import _promote_maintenance_debounce, _retire_debounce_for_maintenance
+        if gate_held:
+            _retire_debounce_for_maintenance(inflight_key)
+
+        # 清场立即松掉群任务锚并清空本 scope 插件便签，避免旧会话状态带进下一代。
+        active_sessions = getattr(_mcp, "active_sessions", None)
+        if not target.private and group_id and active_sessions is not None and hasattr(active_sessions, "release_anchor"):
+            active_sessions.release_anchor(adapter_name, group_id, "all")
+        task_notes.pop_plugin_notes(inflight_key)
+
+        from . import message_turns as _turns_mod
 
         # 记忆收集上界锁死在 /clear 到达瞬间，等小模型收集完再真正换代清场；全程不开信息闸。
         if not target.private and cutoff_msg_id is not None:
@@ -207,8 +226,29 @@ async def handle_clear(bot: Bot, event: Event, matcher: Matcher):
             )
         else:
             extract_upto_id = None
-        if extract_upto_id is None or extract_upto_id > 0:
-            await flush_scope_memory(
+
+        can_cancel = target.private or _is_admin(adapter_name, user_id)
+        should_flush = extract_upto_id is None or extract_upto_id > 0
+        flush_fn = _turns_mod.flush_scope_memory
+        flush_is_sync_noop = (
+            getattr(flush_fn, "__module__", "") == _turns_mod.__name__
+            and getattr(flush_fn, "__name__", "") == "flush_scope_memory"
+            and (
+                not getattr(_turns_mod.plugin_config, "agent_memory_enabled", False)
+                or not _turns_mod._memory_service().started
+            )
+        )
+        cancelled_early = False
+        if can_cancel and should_flush and not flush_is_sync_noop:
+            cancel_fn = getattr(acp_client, "cancel_acp", None)
+            if callable(cancel_fn):
+                try:
+                    cancelled_early = bool(await cancel_fn(old_session_key))
+                except Exception as exc:
+                    logger.warning(f"[ACP] /clear 提前取消在跑回合失败: {exc}")
+
+        if should_flush:
+            await flush_fn(
                 session_key=old_session_key,
                 adapter_name=adapter_name,
                 is_private=target.private,
@@ -216,7 +256,7 @@ async def handle_clear(bot: Bot, event: Event, matcher: Matcher):
                 group_id=group_id,
                 min_messages=1,
                 upto_id=extract_upto_id,
-                timeout_sec=_MEMORY_FLUSH_TIMEOUT_SEC,
+                timeout_sec=_turns_mod._MEMORY_FLUSH_TIMEOUT_SEC,
             )
 
         session_manager.clear_session(
@@ -226,17 +266,22 @@ async def handle_clear(bot: Bot, event: Event, matcher: Matcher):
             group_id=group_id,
             cutoff_msg_id=cutoff_msg_id,
         )
+        new_generation = session_manager.get_delivery_generation(
+            adapter_name, target.private, user_id, group_id
+        )
         if inflight is not None:
             inflight.advance_delivery_generation(
                 inflight_key,
-                session_manager.get_delivery_generation(adapter_name, target.private, user_id, group_id),
+                new_generation,
                 promote_maintenance=True,
             )
+        if gate_held:
+            _promote_maintenance_debounce(inflight_key, new_generation)
 
         # Rotate the NB mapping and fence IM before the first network await.
         # A shared group reset does not grant the administrator's /stop privilege.
         closed = await acp_client.clear_acp_session(
-            old_session_key, cancel=target.private or _is_admin(adapter_name, user_id),
+            old_session_key, cancel=can_cancel and not cancelled_early,
         )
         reply = alconna.UniMessage(
             "✅ 会话已重置，开始新的对话。" if closed else
@@ -247,11 +292,14 @@ async def handle_clear(bot: Bot, event: Event, matcher: Matcher):
 
         await reply.send(target=target, bot=bot)
     finally:
-        if gate_held and inflight is not None:
-            pending = inflight.exit_maintenance_gate(inflight_key)
-            if pending is not None:
-                from .message_relay import _spawn_pending_refire
-                _spawn_pending_refire(inflight_key, pending, depth=1)
+        try:
+            if gate_held and inflight is not None:
+                pending = inflight.exit_maintenance_gate(inflight_key)
+                if pending is not None:
+                    from .message_relay import _spawn_pending_refire
+                    _spawn_pending_refire(inflight_key, pending, depth=1)
+        finally:
+            _clear_in_progress.discard(inflight_key)
 
 
 # --- /delay、/resume(会话定时清理超控,本部署新增) ---
@@ -678,27 +726,43 @@ async def _handle_short_approval(bot: Bot, event: Event, matcher: Matcher, *, ve
         done_ids: list[int] = []
         skipped_forms: list[int] = []
         failed_msgs: list[str] = []
+        multi_scope_entries: list = []
         async with approvals_answer_lock:
             entries = approvals_list_active()
-            for entry in entries:
-                if is_allow and "answer" in entry.choices:
-                    skipped_forms.append(entry.approval_id)
-                    continue
-                if is_allow:
-                    choice = (
-                        "session" if "session" in entry.choices
-                        else ("always" if "always" in entry.choices else "once")
+            scopes = {
+                (entry.adapter, entry.is_private, entry.group_id, entry.scope_desc)
+                for entry in entries
+            }
+            if len(scopes) > 1:
+                multi_scope_entries = list(entries)
+            else:
+                for entry in entries:
+                    if is_allow and "answer" in entry.choices:
+                        skipped_forms.append(entry.approval_id)
+                        continue
+                    if is_allow:
+                        choice = (
+                            "session" if "session" in entry.choices
+                            else ("always" if "always" in entry.choices else "once")
+                        )
+                    else:
+                        choice = "deny_all" if "deny_all" in entry.choices else "deny"
+                    ok, msg = await acp_client.respond_approval(
+                        run_id=entry.run_id, choice=choice, request_id=entry.request_id
                     )
-                else:
-                    choice = "deny_all" if "deny_all" in entry.choices else "deny"
-                ok, msg = await acp_client.respond_approval(
-                    run_id=entry.run_id, choice=choice, request_id=entry.request_id
-                )
-                if ok:
-                    approvals_acknowledge(entry.approval_id)
-                    done_ids.append(entry.approval_id)
-                else:
-                    failed_msgs.append(f"#{entry.approval_id}:{msg}")
+                    if ok:
+                        approvals_acknowledge(entry.approval_id)
+                        done_ids.append(entry.approval_id)
+                    else:
+                        failed_msgs.append(f"#{entry.approval_id}:{msg}")
+        if multi_scope_entries:
+            detail_lines = [
+                f"当前挂起审批涉及多个会话，已拒绝模糊的 {_display_cmd(verb)} all，请按序号单独应答："
+            ]
+            for entry in multi_scope_entries:
+                detail_lines.append(f"- #{entry.approval_id}（{entry.scope_desc or entry.adapter}）")
+            await alconna.UniMessage("\n".join(detail_lines)).send(target=target, bot=bot)
+            return
         if not done_ids and not failed_msgs and not skipped_forms:
             await alconna.UniMessage("当前没有挂起的审批。").send(target=target, bot=bot)
             return

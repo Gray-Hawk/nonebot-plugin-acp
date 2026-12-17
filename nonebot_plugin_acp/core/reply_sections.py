@@ -323,14 +323,15 @@ class SectionStreamSplitter:
     def flush_tail(self) -> list[str]:
         if not self.pending or self.error is not None:
             return []
+        before = self.pending
         try:
             units, self.pending = take_closed_units(
-                self.pending, max_body_chars=self._max_body_chars, flush_tail=True
+                before, max_body_chars=self._max_body_chars, flush_tail=True
             )
         except TextUnitsError as exc:
             self.error = exc
             return []
-        if units:
+        if units or self.pending != before:
             self._ensure_canonical_newline()
             self.tail_flushed = True
         return self._emit(units)
@@ -348,9 +349,15 @@ class SectionStreamSplitter:
                 self.pending = ""
                 return []
             self.pending = ""
+            # 残余段可能含未闭合标记或游离正文，直接拼接后续段会与新段开头 § 错配；
+            # 按已闭合单位重建规范文本，确保 split_text_units(canonical_text) == emitted。
+            emitted_all = [*self.emitted, *units]
+            self._canonical_parts = [f"{SEPARATOR}\n{body}\n{SEPARATOR}\n" for body in emitted_all]
+            self.tail_flushed = True
+            return self._emit(units)
         self._ensure_canonical_newline()
         self.tail_flushed = True
-        return self._emit(units)
+        return []
 
     def finalize(self) -> list[str]:
         if self.error is not None:

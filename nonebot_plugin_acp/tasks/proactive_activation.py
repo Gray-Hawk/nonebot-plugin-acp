@@ -74,8 +74,11 @@ async def _drain_patrol_queue(run_one) -> None:
             adapter, scope_id, kwargs = _patrol_queue.popleft()
             _patrol_queued.discard((adapter, scope_id))
             # 入队到点火可能隔几分钟
-            # (串行队列前车未走),期间窗口转活跃/有 turn 在跑 → 本轮直接弃。
+            # (串行队列前车未走),期间触发熔断、窗口转活跃或有 turn 在跑 → 本轮直接弃。
             # tick 入口的检查只是便宜前置过滤,这道才是执行时的真实闸门。
+            if group_fault_breaker.is_tripped():
+                logger.info(f"[ACP proactive] 点火前复查: 故障熔断已开启,本轮弃 {adapter}/{scope_id}")
+                continue
             recheck_ms = int(time.time() * 1000)
             if _mcp.active_sessions is not None and _mcp.active_sessions.is_alive_for_trigger(adapter, scope_id, recheck_ms):
                 logger.info(f"[ACP proactive] 点火前复查: 窗口已活跃,本轮弃 {adapter}/{scope_id}")
@@ -121,9 +124,20 @@ def register_proactive_activation() -> None:
         now_ms = int(now * 1000)
         interval = cfg.proactive_interval_sec
 
+        from nonebot import get_bot
+
+        def _bot_online(reg_entry) -> bool:
+            if reg_entry is None:
+                return False
+            try:
+                get_bot(reg_entry.bot_self_id)
+                return True
+            except (KeyError, ValueError):
+                return False
+
         # 同一 QQ 群可能有多个 QQTPC transport 路由（断线残留/双驱动）。巡查状态与
-        # 判重按业务会话域——同一域+群只巡查一次，取最近一次真实感知的路由。
-        targets: dict[tuple[str, str], tuple[str, str, int]] = {}
+        # 判重按业务会话域——同一域+群只巡查一次，优先选在线 bot，其次取最近一次真实感知的路由。
+        targets: dict[tuple[str, str], tuple[str, str, int, bool]] = {}
         for adapter, scope, scope_id in _mcp.bot_registry.known():
             if scope != "group":
                 continue
@@ -131,10 +145,12 @@ def register_proactive_activation() -> None:
             key = (domain, scope_id)
             entry = _mcp.bot_registry.get(adapter, "group", scope_id)
             seen_at = int(getattr(entry, "last_seen_at", 0) or 0)
-            if key not in targets or seen_at > targets[key][2]:
-                targets[key] = (adapter, scope_id, seen_at)
+            online = _bot_online(entry)
+            prev = targets.get(key)
+            if prev is None or (online, seen_at) > (prev[3], prev[2]):
+                targets[key] = (adapter, scope_id, seen_at, online)
 
-        for (domain, scope_id), (adapter, _scope_id, _seen) in targets.items():
+        for (domain, scope_id), (adapter, _scope_id, _seen, _online) in targets.items():
             if not cfg.proactive_group_enabled(adapter, scope_id):
                 continue
             gkey = (domain, scope_id)
@@ -155,7 +171,6 @@ def register_proactive_activation() -> None:
                 now_ms - cfg.proactive_window_sec * 1000,
                 int(_last_check_at.get(gkey, 0) * 1000),
             )
-            _last_check_at[gkey] = now
             # get_recent 返回新→旧;过滤保留顺序,条数上限 N2 天然满足(超了取最新)
             msgs = [
                 m
@@ -168,7 +183,6 @@ def register_proactive_activation() -> None:
             entry = _mcp.bot_registry.get(adapter, "group", scope_id)
             if entry is None:
                 continue
-            from nonebot import get_bot
 
             try:
                 bot = get_bot(entry.bot_self_id)
@@ -182,7 +196,7 @@ def register_proactive_activation() -> None:
             )
             # 阶段2c:并发点火 → 全局串行队列。kwargs 与旧 create_task 调用一致,
             # 由 worker 逐个 await(全局同一时刻最多 1 发巡查 turn 占槽)。
-            _enqueue_patrol(
+            if _enqueue_patrol(
                 adapter,
                 scope_id,
                 dict(
@@ -202,7 +216,8 @@ def register_proactive_activation() -> None:
                     origin=MessageOrigin.synthetic(MessageSource.PATROL),
                     recent_override=msgs,
                 ),
-            )
+            ):
+                _last_check_at[gkey] = now
 
         # 队列非空且 worker 未跑 → 点火 worker(单事件循环内 check-then-set 无竞态)
         global _patrol_running

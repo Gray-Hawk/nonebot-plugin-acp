@@ -479,13 +479,14 @@ class SessionKeyStore:
                     float(r["keepalive_last"] or 0.0),
                     r["push_watermark_key"],
                     r["push_watermark"],
+                    bool(r["push_watermark_is_cutoff"]),
                     r["context_floor_key"],
                     r["context_floor_msg_id"],
                 )
                 for r in self._conn.execute(
                     "SELECT internal_id, session_key, generation, updated_at,"
                     " last_activity, idle_armed, keepalive_last,"
-                    " push_watermark_key, push_watermark,"
+                    " push_watermark_key, push_watermark, push_watermark_is_cutoff,"
                     " context_floor_key, context_floor_msg_id FROM session_keys"
                 ).fetchall()
             ]
@@ -529,27 +530,28 @@ class SessionKeyStore:
 
         source = {
             old: (key, generation, updated_at, last_activity, armed, keepalive_last,
-                  push_key, push_value, floor_key, floor_value)
+                  push_key, push_value, push_is_cutoff, floor_key, floor_value)
             for old, key, generation, updated_at, last_activity, armed, keepalive_last, \
-                push_key, push_value, floor_key, floor_value in key_rows
+                push_key, push_value, push_is_cutoff, floor_key, floor_value in key_rows
         }
         try:
             self._conn.execute("BEGIN IMMEDIATE")
             for old_id, new_id in key_plan:
                 (key, generation, updated_at, last_activity, armed, keepalive_last,
-                 push_key, push_value, floor_key, floor_value) = source[old_id]
+                 push_key, push_value, push_is_cutoff, floor_key, floor_value) = source[old_id]
                 if old_id in override_map:
                     key, generation = override_map[old_id]
                 self._conn.execute(
                     "INSERT INTO session_keys (internal_id, session_key, generation, updated_at,"
                     " last_activity, idle_armed, keepalive_last,"
-                    " push_watermark_key, push_watermark,"
+                    " push_watermark_key, push_watermark, push_watermark_is_cutoff,"
                     " context_floor_key, context_floor_msg_id)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         new_id, key, generation, updated_at, last_activity,
                         1 if armed else 0, keepalive_last,
-                        push_key, push_value, floor_key, floor_value,
+                        push_key, push_value, 1 if push_is_cutoff else 0,
+                        floor_key, floor_value,
                     ),
                 )
                 self._conn.execute("DELETE FROM session_keys WHERE internal_id=?", (old_id,))

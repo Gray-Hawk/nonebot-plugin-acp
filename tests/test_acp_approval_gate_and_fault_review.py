@@ -602,6 +602,8 @@ class TestFaultBreakerReviewExclusions(unittest.TestCase):
             (-32603, "Output blocked by moderation filter (recitation)"),
             (400, "请求触发内容安全审核未通过，风控拦截"),
             (-32603, "检测到敏感内容，审核拦截"),
+            (400, "HTTP 400 invalid_request_error: context_length_exceeded"),
+            (-32603, "maximum context length exceeded for this session"),
         ]
         for code, detail in non_breaking_cases:
             with self.subTest(code=code, detail=detail):
@@ -616,7 +618,6 @@ class TestFaultBreakerReviewExclusions(unittest.TestCase):
             (402, "HTTP 402 payment_required: insufficient_quota"),
             (429, "HTTP 429 quota_exceeded: credit_balance is zero"),
             (403, "HTTP 403 Forbidden: permission_denied"),
-            (400, "HTTP 400 invalid_request_error: context_length_exceeded"),
             (-32603, "Failed to start process: starting worker: fork/exec /tmp/bin: no such file or directory"),
             (-32601, "Method not found"),
             (-32603, "Internal server crash without details"),

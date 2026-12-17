@@ -134,7 +134,7 @@ class ImageFetcher:
         if self._worker is not None:
             return
         self._stop.clear()
-        self._client = httpx.AsyncClient(timeout=self._timeout)
+        self._client = httpx.AsyncClient(timeout=self._timeout, follow_redirects=True)
         self._worker = asyncio.create_task(self._run(), name="acp-image-fetcher")
 
     async def stop(self) -> None:

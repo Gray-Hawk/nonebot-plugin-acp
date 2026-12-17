@@ -1432,6 +1432,7 @@ async def _run_passive_turn(
         id(item) for item in (getattr(result, "streamed_decisions", None) or [])
         if isinstance(item, dict)
     }
+    group_fault_breaker.note_success()
     pairs = delivery_plan.units_from_decisions(result.terminal_decisions)
     if not pairs:
         if not streamed_ids:
@@ -1912,16 +1913,13 @@ async def _run_reactive_turn(
         return result
 
     logger.debug(f"[ACP reactive] decision raw: {preview_raw(result.raw_text)!r}")
+    group_fault_breaker.note_success()
     streamed_ids = {
         id(item) for item in (getattr(result, "streamed_decisions", None) or [])
         if isinstance(item, dict)
     }
     decisions = result.terminal_decisions or []
     pairs = delivery_plan.units_from_decisions(decisions)
-    if not any(decision.get("should_reply") for decision in decisions):
-        if not streamed_ids:
-            _settle(result, "silent", "empty_output")
-        return result
     # 轮级退窗：本组任一明确决策带了 should_exit_active，就整组生效一次，且必须在
     # 组内**最后一条发出之后**才真正收窗。逐份立即收窗会被后续份的“发言即开窗”
     # 重新顶开（世代号 +1 后旧世代收窗也会失效），用户侧表现为“说要走却没走”。
@@ -1951,6 +1949,22 @@ async def _run_reactive_turn(
                 f"[ACP reactive] should_exit_active not applied ({branch}): window was "
                 f"re-triggered or already gone (group={group_id})"
             )
+
+    if not any(decision.get("should_reply") for decision in decisions):
+        if chat_cfg.task_anchor_enabled and _mcp.active_sessions is not None:
+            for decision in decisions:
+                release_anchor = control_intent.control_value(decision, "release_anchor")
+                if release_anchor:
+                    who = "all" if release_anchor is True else str(release_anchor)
+                    released = _mcp.active_sessions.release_anchor(adapter_name, group_id, who)
+                    if released:
+                        logger.info(
+                            f"[ACP reactive] anchor released (silent): who={who} count={released} (group={group_id})"
+                        )
+        _close_group_exit_window("silent_turn")
+        if not streamed_ids:
+            _settle(result, "silent", "empty_output")
+        return result
 
     contexts = _observed_terminal_contexts(result, pairs, mode="reactive", group_id=group_id) if pairs else []
     if contexts is None:

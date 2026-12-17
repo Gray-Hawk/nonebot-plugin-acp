@@ -14,6 +14,7 @@ from ..core.fault_breaker import group_fault_breaker
 from ..core.message_origin import MessageSource
 from ..utils import check_isolation, get_adapter_name
 from .message import route_synthesized_input
+from .message_ingress import _is_blacklisted
 
 notice_handler = on_notice(priority=1, block=False)
 
@@ -39,6 +40,11 @@ async def dispatch(bot: Bot, event: Event):
         return
     user_id, group_id = notice.user_id, notice.group_id
     if user_id == str(bot.self_id):
+        return
+    if group_id and isinstance(notice, qqtpc_api.PokeNotice) and _is_blacklisted(group_id, user_id):
+        logger.debug(
+            f"[ACP notice] skip blacklisted group poke group={group_id} user={user_id}"
+        )
         return
     adapter_name = get_adapter_name(bot)
     target = _build_target(adapter_name=adapter_name, user_id=user_id, group_id=group_id)

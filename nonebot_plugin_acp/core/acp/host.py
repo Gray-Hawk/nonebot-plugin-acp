@@ -380,6 +380,8 @@ class ProductionHost:
 
                 def on_stream_unit(unit_decision: dict) -> None:
                     nonlocal stream_unit_index
+                    if stream_queue is None or stream_queue.disabled:
+                        return
                     if not isinstance(unit_decision, dict) or not unit_decision.get('should_reply'):
                         return
                     body = str(unit_decision.get('body') or '').strip()
@@ -390,8 +392,8 @@ class ProductionHost:
                     if idx < len(request.before_control):
                         # 控制边界回执已先登记过该位置的正文：复用同一决策对象，避免重复入队或误吃控制。
                         decision = request.before_control[idx]
-                        if stream_queue is not None:
-                            stream_queue.put(decision, batch=stream_batch)
+                        decision['reply_to'] = control_intent.control_value(decision, 'reply_to')
+                        stream_queue.put(decision, batch=stream_batch)
                         return
                     decision = dict(unit_decision)
                     if control_key is not None:
@@ -399,8 +401,10 @@ class ProductionHost:
                     else:
                         decision['_control_bound'] = True
                     decision['reply_to'] = control_intent.control_value(decision, 'reply_to')
-                    if stream_queue is not None and stream_queue.put(decision, batch=stream_batch):
-                        request.before_control.append(decision)
+                    # 已从 request.ready 消费控制：无论流式落账是否成功都保留到 before_control，
+                    # 防止流式回退终态时丢失已弹出控制。
+                    request.before_control.append(decision)
+                    stream_queue.put(decision, batch=stream_batch)
 
                 def on_tool_boundary(event: dict) -> None:
                     nonlocal stream_batch
@@ -452,7 +456,7 @@ class ProductionHost:
             if images and not explicit_content:
                 # Do not accept body-only delivery when the terminal is multimodal.
                 unobserved_state = 'failed'
-                return ChatResult(raw_text='', parse_failed=True, parse_failed_reason='acp_binary_output_unsupported')
+                return attach_streamed(ChatResult(raw_text='', parse_failed=True, parse_failed_reason='acp_binary_output_unsupported'))
             plan, components = None, ()
             if scope['expect_structured']:
                 section_text = (raw if stream_queue is not None
@@ -474,7 +478,7 @@ class ProductionHost:
                         decisions[0]['_acp_content'] = images
                 if request.invalid_text or not _same_prefix(request.before_control, decisions):
                     unobserved_state = 'failed'
-                    return ChatResult(raw_text='', parse_failed=True, parse_failed_reason='acp_control_boundary_changed')
+                    return attach_streamed(ChatResult(raw_text='', parse_failed=True, parse_failed_reason='acp_control_boundary_changed'))
                 for index, old in enumerate(request.before_control):
                     decisions[index] = old
                 for decision in decisions[len(request.before_control):]:
@@ -482,6 +486,13 @@ class ProductionHost:
                         control_intent.bind_control(decision, control_key, queue=request.ready)
                     else:
                         decision['_control_bound'] = True
+                # 静默轮（如 §\n§）若登记了 submit_control（退窗／松锚），绑定到非回复决策上供下游执行；
+                # units_from_decisions 会忽略 should_reply=False，不产生外发或投递计划单元。
+                if not decisions and control_key is not None:
+                    while request.ready.pending(control_key) > 0:
+                        silent_decision = {'body': '', 'should_reply': False}
+                        control_intent.bind_control(silent_decision, control_key, queue=request.ready)
+                        decisions.append(silent_decision)
                 for decision in decisions:
                     decision['reply_to'] = control_intent.control_value(decision, 'reply_to')
                 pairs = units_from_decisions(decisions)

@@ -311,6 +311,7 @@ class AgyStdioClient:
         self._finishing: set[str] = set()
         self._turn_seq = 0
         self._permission_tasks: set[asyncio.Task] = set()
+        self._pending_permissions: dict[str, int] = {}
         self._disconnected = asyncio.Event()
         self._closed = False
         self._closing = False
@@ -641,8 +642,16 @@ class AgyStdioClient:
             if isinstance(tool_call, dict) and self._auto_allowed_mcp(tool_call, sid):
                 # 只有「本 NB MCP server 的精确来源 + 已知工具名」才自动放行；
                 # 没有 allow_once 就退回 cancelled（安全拒绝，不放行）。
-                await self._reply_permission(request_id, options, allow=True)
+                if sid is not None:
+                    self._pending_permissions[sid] = self._pending_permissions.get(sid, 0) + 1
+                try:
+                    await self._reply_permission(request_id, options, allow=True)
+                finally:
+                    if sid is not None:
+                        self._release_pending_permission(sid)
                 return
+            if sid is not None:
+                self._pending_permissions[sid] = self._pending_permissions.get(sid, 0) + 1
             task = asyncio.create_task(self._ask_permission(request_id, sid, params, options))
             self._permission_tasks.add(task)
             task.add_done_callback(self._permission_tasks.discard)
@@ -662,27 +671,38 @@ class AgyStdioClient:
             return False
         return True
 
+    def _release_pending_permission(self, sid: str) -> None:
+        left = self._pending_permissions.get(sid, 0) - 1
+        if left <= 0:
+            self._pending_permissions.pop(sid, None)
+        else:
+            self._pending_permissions[sid] = left
+
     async def _ask_permission(self, request_id: Any, sid: str | None, params: dict, options: list) -> None:
         """把 AGY 权限请求交给宿主审批通道；没有可交互轮就安全拒绝。"""
-        live = self._live.get(sid) if sid is not None else None
-        turn = (self._streaming_turn.get(live) if live else None) or (self._latest_turn.get(sid) if sid else None)
-        session = self.sessions.get(sid) if sid is not None else None
-        if session is None or turn is None or turn.control or turn.cancelled:
-            await self._reply_permission(request_id, options, allow=False)
-            return
-        tool = params.get("toolCall")
-        preview = session.patch_tool_preview(tool) if isinstance(tool, dict) else {}
-        normalized = {"options": options, "title": preview.get("title") or "Tool permission",
-                      "subject": {"type": "tool_call", "toolCall": preview}}
         try:
-            outcome = await permission_result(self._on_permission, sid, normalized)
-        except Exception:
-            logger.warning("[ACP agy] 审批通道异常，按 cancelled 收尾", exc_info=True)
-            outcome = {"outcome": {"outcome": "cancelled"}}
-        try:
-            await self._send({"jsonrpc": "2.0", "id": request_id, "result": outcome})
-        except ACPError:
-            logger.warning("[ACP agy] 权限应答写入失败（请求保持挂起）")
+            live = self._live.get(sid) if sid is not None else None
+            turn = (self._streaming_turn.get(live) if live else None) or (self._latest_turn.get(sid) if sid else None)
+            session = self.sessions.get(sid) if sid is not None else None
+            if session is None or turn is None or turn.control or turn.cancelled:
+                await self._reply_permission(request_id, options, allow=False)
+                return
+            tool = params.get("toolCall")
+            preview = session.patch_tool_preview(tool) if isinstance(tool, dict) else {}
+            normalized = {"options": options, "title": preview.get("title") or "Tool permission",
+                          "subject": {"type": "tool_call", "toolCall": preview}}
+            try:
+                outcome = await permission_result(self._on_permission, sid, normalized)
+            except Exception:
+                logger.warning("[ACP agy] 审批通道异常，按 cancelled 收尾", exc_info=True)
+                outcome = {"outcome": {"outcome": "cancelled"}}
+            try:
+                await self._send({"jsonrpc": "2.0", "id": request_id, "result": outcome})
+            except ACPError:
+                logger.warning("[ACP agy] 权限应答写入失败（请求保持挂起）")
+        finally:
+            if sid is not None:
+                self._release_pending_permission(sid)
 
     # --- 通知 -------------------------------------------------------------
 
@@ -1787,6 +1807,9 @@ class AgyStdioClient:
             return False
         if sid in self._finishing or not self._reader_loop_started():
             return False
+        if self._pending_permissions.get(sid, 0) > 0:
+            logger.info(f"[ACP agy] 会话存在挂起审批，steer 回落排队 sid={sid}")
+            return False
         latest = self._latest_turn.get(sid)
         if latest is None:
             return False
@@ -1879,6 +1902,7 @@ class AgyStdioClient:
                 # 取消后必须收尾，否则停机时会留 pending task 告警。
                 await asyncio.gather(*tasks, return_exceptions=True)
             self._permission_tasks.clear()
+            self._pending_permissions.clear()
             self._disconnected.set()
         finally:
             self._preserve_mcp_sid = prev_preserve

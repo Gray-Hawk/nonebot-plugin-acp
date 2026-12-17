@@ -130,6 +130,7 @@ class InflightSlot:
     started_at: int
     delivery_generation: int | None = None
     reply_batch_busy: bool = False
+    approval_busy_depth: int = 0
     maintenance_depth: int = 0
     turn_active: bool = True
     live_user_id: str | None = None
@@ -237,6 +238,20 @@ class InflightRegistry:
     def reply_batch_busy(self, key: tuple[str, str]) -> bool:
         slot = self._slots.get(key)
         return slot is not None and (slot.reply_batch_busy or slot.maintenance_depth > 0)
+
+    def set_approval_busy(self, key: tuple[str, str], busy: bool) -> None:
+        """审批评估／等待期间复用执行槽钳制 steer；深度计数支持同轮嵌套或并发审批。"""
+        slot = self._slots.get(key)
+        if slot is None:
+            return
+        if busy:
+            slot.approval_busy_depth += 1
+        else:
+            slot.approval_busy_depth = max(0, slot.approval_busy_depth - 1)
+
+    def is_approval_busy(self, key: tuple[str, str]) -> bool:
+        slot = self._slots.get(key)
+        return slot is not None and slot.approval_busy_depth > 0
 
     def enter_maintenance_gate(
         self,
@@ -467,8 +482,8 @@ class InflightRegistry:
                 queued.fragments = merged_fragments
                 return "queued"
         if len(slot.commissions) >= MAX_PENDING_COMMISSIONS:
-            if slot.reply_batch_busy:
-                # 发送批期间暂存进已有 followup 合并槽，不因原委托上限丢掉可 steer 的消息；
+            if slot.reply_batch_busy or slot.approval_busy_depth > 0:
+                # 发送批或审批钳制期间暂存进已有 followup 合并槽，不因原委托上限丢掉排队消息；
                 # 逐行身份与媒体由 fragments 保留。
                 self._merge_into_followup(
                     slot,
@@ -506,7 +521,7 @@ class InflightRegistry:
             return None
         if slot.commissions:
             return slot.commissions[0]
-        if slot.followup is not None and slot.followup.msg.ts > after_ts:
+        if slot.followup is not None and (slot.followup.addressed_to_bot or slot.followup.msg.ts > after_ts):
             return slot.followup
         return None
 
@@ -526,7 +541,7 @@ class InflightRegistry:
         if slot.followup is not None:
             entry = slot.followup
             slot.followup = None
-            if entry.msg.ts > after_ts:
+            if entry.addressed_to_bot or entry.msg.ts > after_ts:
                 return entry
             logger.info(f"[ACP inflight] 丢弃 1 条陈旧跟帖 key={key}(已被当前 turn 覆盖)")
         return None

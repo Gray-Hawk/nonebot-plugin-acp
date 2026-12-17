@@ -3,6 +3,7 @@
 from nonebot import logger
 from nonebot.adapters import Bot
 
+from .. import mcp as _mcp
 from ..core import platform_compat
 from ..core import qqtpc_api
 from ..core import task_notes
@@ -111,11 +112,18 @@ async def _fire_continuation(
 
 
 def _make_approval_notify(
-    bot: Bot, adapter_name: str, scope_desc: str, *, is_private: bool, group_id: str | None
+    bot: Bot,
+    adapter_name: str,
+    scope_desc: str,
+    *,
+    is_private: bool,
+    group_id: str | None,
+    inflight_key: tuple[str, str] | None = None,
 ):
     """ACP approval_callback 工厂——登记挂起审批并私聊通知管理员。
 
     群聊侧不发任何消息(审批是管理员私事);通知失败只记日志,不拖垮主 turn。
+    传入 inflight_key 时同步暴露 set_busy 钩子，供 ACP 审批全程钳制 steer。
     """
     async def _notify(approval: dict) -> None:
         entry = approvals_add_pending(
@@ -145,6 +153,14 @@ def _make_approval_notify(
             f"[ACP approval] 审批挂起 #{entry.approval_id} run={entry.run_id} "
             f"scope={scope_desc} 通知管理员 {sent} 人"
         )
+
+    if inflight_key is not None:
+        def _set_busy(busy: bool) -> None:
+            inflight = getattr(_mcp, "inflight", None)
+            if inflight is not None and hasattr(inflight, "set_approval_busy"):
+                inflight.set_approval_busy(inflight_key, busy)
+
+        _notify.set_busy = _set_busy  # type: ignore[attr-defined]
 
     return _notify
 

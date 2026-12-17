@@ -102,6 +102,8 @@ class _Turn:
     splitter: SectionStreamSplitter | None = None
     session_key: str = ''
     permission_evaluator: Callable[[str, dict], Awaitable[tuple[str, str]]] | None = None
+    on_permission_busy: Callable[[bool], None] | None = None
+    active_permissions: int = 0
     _idle_flush_handle: asyncio.TimerHandle | None = None
     _stream_v2_msg_id: str | None = None
     _stream_v2_lengths: dict[str, int] = field(default_factory=dict)
@@ -752,60 +754,74 @@ class Candidate:
         if not choices:
             return None
 
-        layered = False
-        notice_choices = list(choices)
-        if parse_form is None and turn.permission_evaluator is not None:
-            action, reason = await turn.permission_evaluator(preview, params)
-            # 评估期间回合可能已结束或换代，二次确认回合仍有效。
-            if (self._turns.get(sid) is not turn or turn.permission_epoch != epoch
-                    or not self._accept_foreground_permission(sid)):
-                return None
-            if action == 'allow':
-                return choices.get('once')
-            if action == 'deny':
-                return choices.get('deny')
-            if reason:
-                preview = f'{preview}\n审批说明: {reason}'
-            # L3 四档人工选项（NB 内存按 session_key 管 24h 会话记忆，永不向对端传 allow_always）。
-            choices.pop('always', None)
-            if turn.session_key and 'once' in choices:
-                layered = True
-                notice_choices = ['once', 'session', 'deny', 'deny_all']
-
-        # One local correlation token, not an upstream execution ID on the wire.
-        token = f'acp-{uuid.uuid4().hex}'
-        answer: asyncio.Future[str | dict | None] = asyncio.get_running_loop().create_future()
-        pending = self._permissions[token] = _Permission(
-            turn, choices, answer, parse_form=parse_form,
-            session_key=turn.session_key, layered_choices=layered,
-        )
-        from ..approvals import _approval_expiry_sec
-        notify = turn.approval
-
-        async def publish() -> None:
-            if self._permissions.get(token) is not pending:
-                return
-            await notify({
-                'run_id': token, 'request_id': token, 'command': preview,
-                'choices': notice_choices,
-            })
-
-        notice = pending.notice = asyncio.create_task(publish())
-
-        async def wait_for_answer() -> str | dict | None:
-            await asyncio.wait((answer, notice), return_when=asyncio.FIRST_COMPLETED)
-            if answer.done():
-                return answer.result()
-            notice.result()
-            return await answer
-
+        turn.active_permissions += 1
+        if turn.active_permissions == 1 and turn.on_permission_busy is not None:
+            turn.on_permission_busy(True)
         try:
-            return await asyncio.wait_for(wait_for_answer(), _approval_expiry_sec())
-        except asyncio.TimeoutError:
-            return None
+            layered = False
+            notice_choices = list(choices)
+            if parse_form is None and turn.permission_evaluator is not None:
+                action, reason = await turn.permission_evaluator(preview, params)
+                # 评估期间回合可能已结束或换代，二次确认回合仍有效。
+                if (self._turns.get(sid) is not turn or turn.permission_epoch != epoch
+                        or not self._accept_foreground_permission(sid)):
+                    return None
+                if action == 'allow':
+                    return choices.get('once')
+                if action == 'deny':
+                    return choices.get('deny')
+                if reason:
+                    preview = f'{preview}\n审批说明: {reason}'
+                # L3 四档人工选项（NB 内存按 session_key 管 24h 会话记忆，永不向对端传 allow_always）。
+                choices.pop('always', None)
+                if turn.session_key and 'once' in choices:
+                    layered = True
+                    notice_choices = ['once', 'session', 'deny', 'deny_all']
+
+            # One local correlation token, not an upstream execution ID on the wire.
+            token = f'acp-{uuid.uuid4().hex}'
+            answer: asyncio.Future[str | dict | None] = asyncio.get_running_loop().create_future()
+            pending = self._permissions[token] = _Permission(
+                turn, choices, answer, parse_form=parse_form,
+                session_key=turn.session_key, layered_choices=layered,
+            )
+            from ..approvals import _approval_expiry_sec
+            expiry_sec = _approval_expiry_sec()
+            notify = turn.approval
+
+            async def publish() -> None:
+                if self._permissions.get(token) is not pending:
+                    return
+                await notify({
+                    'run_id': token, 'request_id': token, 'command': preview,
+                    'choices': notice_choices,
+                })
+
+            notice = pending.notice = asyncio.create_task(publish())
+
+            async def wait_for_answer() -> str | dict | None:
+                await asyncio.wait((answer, notice), return_when=asyncio.FIRST_COMPLETED)
+                if answer.done():
+                    return answer.result()
+                notice.result()
+                return await answer
+
+            try:
+                return await asyncio.wait_for(wait_for_answer(), expiry_sec)
+            except asyncio.TimeoutError:
+                timeout_outcome = None if parse_form is not None else choices.get('deny')
+                logger.info(
+                    f"[ACP approval] 审批超时自动拒绝 token={token} sid={sid} "
+                    f"timeout={expiry_sec}s outcome={'reject_once' if timeout_outcome else 'cancelled'}"
+                )
+                return timeout_outcome
+            finally:
+                self._finish_permission(token, pending, None)
+                await asyncio.gather(notice, return_exceptions=True)
         finally:
-            self._finish_permission(token, pending, None)
-            await asyncio.gather(notice, return_exceptions=True)
+            turn.active_permissions = max(0, turn.active_permissions - 1)
+            if turn.active_permissions == 0 and turn.on_permission_busy is not None:
+                turn.on_permission_busy(False)
 
     def respond(self, token: str, request_id: str, choice: str) -> tuple[bool, str]:
         pending = self._permissions.get(token)
@@ -921,7 +937,8 @@ class Candidate:
                    idempotency_key: str, approval_callback=None, activity_callback=None,
                    on_completed=None, recover_compactions=False, native_command=None,
                    issue_mcp=None, on_tool=None, turn_context=None, parent_session=None,
-                   on_unit=None, on_tool_boundary=None, permission_evaluator=None) -> tuple[str, list[str]]:
+                   on_unit=None, on_tool_boundary=None, permission_evaluator=None,
+                   on_permission_busy=None) -> tuple[str, list[str]]:
         if not session_key:
             raise CandidateRefusal('候选 ACP 需要现有 NB 会话标识')
         try:
@@ -943,7 +960,8 @@ class Candidate:
                                         approval_callback, activity_callback,
                                         on_completed, lifetime, recover_compactions, native_command, issue_mcp, on_tool,
                                         turn_context, parent_session, on_unit, on_tool_boundary,
-                                        permission_evaluator=permission_evaluator)
+                                        permission_evaluator=permission_evaluator,
+                                        on_permission_busy=on_permission_busy)
             except PromptNotSubmitted as exc:
                 raise CandidateRefusal(str(exc)) from None
             finally:
@@ -952,7 +970,8 @@ class Candidate:
     async def _chat(self, session_key: str, blocks: list[dict], system_prompt: str, idempotency_key: str,
                     approval_callback, activity_callback, on_completed, lifetime: _ChatLifetime, recover_compactions,
                     native_command, issue_mcp, on_tool, turn_context, parent_session, on_unit=None,
-                    on_tool_boundary=None, *, permission_evaluator=None) -> tuple[str, list[str]]:
+                    on_tool_boundary=None, *, permission_evaluator=None,
+                    on_permission_busy=None) -> tuple[str, list[str]]:
         # A slash request only addresses the live attachment. Never connect, resume,
         # or inject policies around the command text; an unadvertised prompt can chat.
         if parent_session is not None:
@@ -1070,7 +1089,8 @@ class Candidate:
         splitter = SectionStreamSplitter(on_unit) if on_unit is not None else None
         turn = _Turn(approval_callback, activity_callback, on_tool=on_tool,
                      on_tool_boundary=on_tool_boundary, splitter=splitter,
-                     session_key=session_key, permission_evaluator=permission_evaluator)
+                     session_key=session_key, permission_evaluator=permission_evaluator,
+                     on_permission_busy=on_permission_busy)
         self._turns[sid] = turn
         if complete := getattr(client, 'prompt_to_completion', None):
             turn.terminal_rpc = True
@@ -1228,6 +1248,8 @@ class Candidate:
             return False
         turn = self._turns.get(sid)
         if turn is None or not turn.terminal_rpc or turn.done.is_set() or turn.retired:
+            return False
+        if turn.active_permissions > 0 or any(p.turn is turn for p in self._permissions.values()):
             return False
         extension = getattr(wire, 'extension', None)
         if extension is None or 'steer' not in getattr(extension, 'capabilities', frozenset()):

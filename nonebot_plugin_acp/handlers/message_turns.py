@@ -1313,6 +1313,7 @@ async def _run_passive_turn(
         approval_callback=_make_approval_notify(
             bot, adapter_name, f"私聊 {user_id}" if is_private else f"群 {group_id}",
             is_private=is_private, group_id=group_id,
+            inflight_key=make_inflight_key(adapter_name, is_private, user_id, group_id),
         ),
         stream_callback=_live_deliver,
     )
@@ -1824,6 +1825,7 @@ async def _run_reactive_turn(
         **_turn_context_kwargs(user_content_renderer),
         approval_callback=_make_approval_notify(
             bot, adapter_name, f"群 {group_id}", is_private=False, group_id=group_id,
+            inflight_key=make_inflight_key(adapter_name, False, user_id, group_id),
         ),
         stream_callback=_live_deliver,
     )

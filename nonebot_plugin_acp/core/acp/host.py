@@ -426,6 +426,7 @@ class ProductionHost:
                         params=perm_params,
                     )
 
+            on_permission_busy = getattr(approval_callback, 'set_busy', None)
             try:
                 raw, images = await self.candidate.chat(
                     session_key=session_key, content=content, system_prompt=prompt_blocks,
@@ -440,6 +441,7 @@ class ProductionHost:
                     **({'on_unit': on_stream_unit} if on_stream_unit is not None else {}),
                     **({'on_tool_boundary': on_tool_boundary} if on_tool_boundary is not None else {}),
                     **({'permission_evaluator': eval_permission} if eval_permission is not None else {}),
+                    **({'on_permission_busy': on_permission_busy} if callable(on_permission_busy) else {}),
                 )
             except (CandidateInterrupted, StaleGenerationError):
                 stream_cancelled = True

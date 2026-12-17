@@ -20,20 +20,58 @@ from .misc_config import startup_command_prefix
 from .session import composite_target_ids
 from .user_lists import load_user_lists
 
-# 明确属于配额／计费／账号／鉴权故障的强信号（优先级高于 429 临时限流排除）。
-_HARD_FAULT_PATTERNS = (
+# 不可豁免的配额／计费／账号封禁／核心鉴权／进程启动硬故障（最高优先，即使带审核词也必须熔断）。
+_CRITICAL_HARD_FAULT_PATTERNS = (
     re.compile(
         r"(?i)\b(?:"
         r"insufficient[_ ]quota|quota[_ ]exceeded|billing|credit[_ ]balance|out of credits|"
         r"payment[_ ]required|account[_ ]suspended|account[_ ]disabled|account[_ ]banned|"
-        r"invalid[_ ]api[_ ]key|authentication[_ ]failed|unauthorized|permission[_ ]denied|"
-        r"forbidden|model[_ ]not[_ ]found|invalid[_ ]request[_ ]error|context[_ ]length[_ ]exceeded"
+        r"invalid[_ ]api[_ ]key|authentication[_ ]failed|unauthorized|model[_ ]not[_ ]found"
+        r")\b"
+    ),
+    # 明确认证／计费 HTTP 401/402
+    re.compile(r"(?i)(?:\bhttp\b[^0-9]{0,8}|\bstatus(?:[_ ]code)?\b[^0-9]{0,8}|\bcode\s*=\s*)(?:401|402)\b"),
+    # 协议端子进程启动／拉起 worker 失败（例如二进制热更新悬空后自愈仍失败）
+    re.compile(r"(?i)(?:starting worker|fork/exec|no such file or directory|cannot start|无法启动)"),
+)
+
+# 明确属于单次请求内容审核／安全风控拦截，或单会话工具审批／人机交互等待状态冲突的排除信号。
+# 这类错误只影响单条消息或单个会话，即使外层包装成 HTTP 400/403/422、invalid_request_error 或 -32603，
+# 也不应触发全局群聊熔断。
+_REVIEW_AND_APPROVAL_EXCLUSION_PATTERNS = (
+    re.compile(
+        r"(?i)\b(?:"
+        r"content[_ ]policy(?:[_ ]violation)?|policy[_ ]violation|usage[_ ]policy|"
+        r"content[_ ]filter\w*|content[_ ]moderat\w*|content[_ ]management[_ ]policy|"
+        r"safety[_ ](?:filter|block\w*|system|setting\w*|check|policy|violation|rating)|"
+        r"blocked[_ ]by[_ ](?:safety|content|filter|moderation|policy)|"
+        r"prohibited[_ ]content|inappropriate[_ ]content|sensitive[_ ]content|unsafe[_ ]content|"
+        r"harm[_ ]category|data[_ ]inspection[_ ]failed|content[_ ]exists[_ ]risk|"
+        r"(?:input|output|request|response)[_ ]blocked|responsible[_ ]ai|"
+        r"moderat(?:ion|ed)[_ ](?:block\w*|reject\w*|flag\w*|fail\w*)|"
+        r"violat(?:es?|ing)[_ ](?:our[_ ])?(?:usage[_ ]|content[_ ]|safety[_ ])?polic(?:y|ies)|"
+        r"recitation|jailbreak|"
+        r"waiting for (?:a )?(?:permission|approval|question|confirmation|user)|"
+        r"permission or question answer|"
+        r"approval[_ ](?:required|pending|denied|rejected|timeout|expired|cancelled|canceled)|"
+        r"tool[_ ](?:approval|permission)[_ ](?:denied|rejected|required|pending|timeout)"
+        r")\b"
+    ),
+    re.compile(
+        r"内容安全|内容审核|敏感内容|违规内容|不适当内容|审核未通过|审核不通过|审核拦截|"
+        r"安全审核|安全策略|风控拦截|审批超时|审批被拒|等待审批"
+    ),
+)
+
+# 其余明确属于故障的次级信号（在排除内容审核与审批冲突后命中）。
+_HARD_FAULT_PATTERNS = (
+    re.compile(
+        r"(?i)\b(?:"
+        r"permission[_ ]denied|forbidden|invalid[_ ]request[_ ]error|context[_ ]length[_ ]exceeded"
         r")\b"
     ),
     # 明确 HTTP 4xx 故障码（排除 429 请求过多，429 仅在命中上方配额关键词时才算故障）
-    re.compile(r"(?i)(?:\bhttp\b[^0-9]{0,8}|\bstatus(?:[_ ]code)?\b[^0-9]{0,8}|\bcode\s*=\s*)(?:400|401|402|403|404|422)\b"),
-    # 协议端子进程启动／拉起 worker 失败（例如二进制热更新悬空后自愈仍失败）
-    re.compile(r"(?i)(?:starting worker|fork/exec|no such file or directory|cannot start|无法启动)"),
+    re.compile(r"(?i)(?:\bhttp\b[^0-9]{0,8}|\bstatus(?:[_ ]code)?\b[^0-9]{0,8}|\bcode\s*=\s*)(?:400|403|404|422)\b"),
 )
 
 # 明确属于服务端临时繁忙、请求过多或单次超时的排除信号（不触发熔断）。
@@ -71,25 +109,35 @@ def is_circuit_breaking_fault(code: int | None, detail: str) -> bool:
     """判定一次 transport_error 是否属于应触发群聊熔断的结构性故障／限额错误。
 
     判定顺序：
-    1. 命中配额／计费／鉴权／4xx（非 429）／进程启动失败强信号 → True。
-    2. 命中临时繁忙／请求过多（429）／502-504／529／超时信号或临时错误码 → False。
-    3. 其余落入已知故障码（如 ACP -32603、-32601、400-404、422）→ True。
-    4. 未知或空细节保守返回 False，避免短暂网络抖动误关全群。
+    1. 命中配额／计费／账号封禁／核心鉴权（401/402）／进程启动失败 → True。
+    2. 命中单次内容审核／安全风控拦截或单会话工具审批状态冲突 → False。
+    3. 命中其余明确故障文案（如 permission_denied、forbidden、400/403/404/422）→ True。
+    4. 命中临时繁忙／请求过多（429）／502-504／529／超时信号或临时错误码 → False。
+    5. 其余落入已知故障码（如 ACP -32603、-32601、400-404、422）→ True。
+    6. 未知或空细节保守返回 False，避免短暂网络抖动误关全群。
     """
     text = (detail or "").strip()
     if code == -32800:
         return False
-    # 1. 配额／计费／鉴权／worker 启动故障优先识别（即使外层状态码写成 429 或 -32603）。
+    # 1. 配额／计费／账号封禁／核心鉴权／worker 启动故障优先识别（即使带审核词或包成 429/-32603）。
+    for pat in _CRITICAL_HARD_FAULT_PATTERNS:
+        if pat.search(text):
+            return True
+    # 2. 排除单次内容审核／安全策略拦截与单会话工具审批／交互等待冲突。
+    for pat in _REVIEW_AND_APPROVAL_EXCLUSION_PATTERNS:
+        if pat.search(text):
+            return False
+    # 3. 其余明确硬故障文案。
     for pat in _HARD_FAULT_PATTERNS:
         if pat.search(text):
             return True
-    # 2. 排除临时繁忙、普通 429 限流、502/503/504/529 与单次超时（即便被包成 -32603）。
+    # 4. 排除临时繁忙、普通 429 限流、502/503/504/529 与单次超时（即便被包成 -32603）。
     if code in _TRANSIENT_CODES:
         return False
     for pat in _TRANSIENT_PATTERNS:
         if pat.search(text):
             return False
-    # 3. 明确故障错误码（如未匹配临时文案的 ACP -32603/-32601 或 HTTP 4xx）。
+    # 5. 明确故障错误码（如未匹配临时文案的 ACP -32603/-32601 或 HTTP 4xx）。
     if code in _HARD_FAULT_CODES:
         return True
     return False

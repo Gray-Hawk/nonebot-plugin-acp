@@ -150,7 +150,7 @@ class ApprovalLifetimeTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.wait_for(verified.wait(), 1)
                     self.assertIsNone(next(iter(approvals._pending.values()), None))
                     self.assertFalse(candidate.respond(token, token, 'once')[0])
-                    if action in ('once', 'deny'):
+                    if action in ('once', 'deny', 'approval_timeout'):
                         self.assertEqual(outcomes[5], {'outcome': 'selected', 'optionId': 'yes' if action == 'once' else 'no'})
                     elif action != 'disconnect':
                         self.assertEqual(outcomes[5], {'outcome': 'cancelled'})

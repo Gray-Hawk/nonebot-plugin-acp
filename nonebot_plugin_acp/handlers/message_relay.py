@@ -378,6 +378,8 @@ async def _steer_text_into_live_run(
     key = make_inflight_key(adapter_name, is_private, user_id, group_id)
     if inflight is None or not inflight.is_inflight(key):
         return SteerInjection(False)
+    if getattr(inflight, "is_approval_busy", None) is not None and inflight.is_approval_busy(key) is True:
+        return SteerInjection(False)
     if inflight.reply_batch_busy(key) is True:
         return SteerInjection(False, blocked_by_batch=True)
     text = render_steer_batch(presentation.rows)
@@ -580,8 +582,12 @@ async def _release_acp_batch_inputs(
     inflight = getattr(_mcp, "inflight", None)
     if inflight is None or inflight.reply_batch_busy(key) is True:
         return
+    if getattr(inflight, "is_approval_busy", None) is not None and inflight.is_approval_busy(key) is True:
+        return
     for entry in inflight.steer_pending(key):
         if inflight.reply_batch_busy(key) is True:
+            break
+        if getattr(inflight, "is_approval_busy", None) is not None and inflight.is_approval_busy(key) is True:
             break
         if not inflight.contains_pending(key, entry):
             continue

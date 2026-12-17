@@ -1,106 +1,102 @@
 # nonebot-plugin-acp
 
-面向 IM（QQ 等聊天平台）的 NoneBot2 插件，通过标准 [ACP（Agent Client Protocol）](https://agentclientprotocol.com/) 将外部 AI Agent / Harness 可靠接入群聊与私聊。聊天链路严格只走 ACP，通信失败不静默切换其他协议。
+将支持 [ACP（Agent Client Protocol）](https://agentclientprotocol.com/) 的外部 AI Agent 接入 QQ 等聊天平台的 NoneBot2 插件，支持群聊与私聊。
 
-## 核心特性
+## 主要功能
 
-- **多 ACP 后端支持**：支持 `standard_stdio`（标准 ACP v2／v1 本地子进程）、`agy_stdio`（官方 Antigravity CLI 独立适配器）与 `standard`（ACP v2 WebSocket 服务），所有后端共用同一套 IM 业务与交付账本。
-- **开箱即用的配置向导**：随包附带零 NoneBot 依赖的交互式实用程序 `nb-acp`（支持交互引导、`--dry-run` 预览、`nb-acp check` 只读体检、`.env` 按键安全合并以及 `pyproject.toml` 插件登记检查）。
-- **自然的群聊与私聊交互**：支持 `@`/引用/关键词激活、滑动活跃窗口、多段流式拆分发送、防抖聚合、任务锚点与身份标签动态标注。
-- **三层工具审批（L1／L2／L3）**：机械白名单自动放行安全只读与沙箱操作 → 可选独立辅助模型智能审单 → 人工 `/allow` 与 `/deny` 兜底。
-- **反向 MCP 与可选扩展工具集**：内嵌回环 MCP Server（13 个常驻聊天桥工具），并支持通过 `mcp_tools.yaml` 按需勾选内置视觉放大／二维码、网页抓取、图站与以图搜图等扩展工具。
-- **可选本地长期向量记忆**：基于 SQLite 事实库 + 本地嵌入检索 + `agent-memory` 本机管理 CLI，默认按会话域硬隔离。
+- **多种接入方式**：支持本地子进程（`standard_stdio`，兼容 ACP v2／v1）、WebSocket 服务（`standard`，ACP v2）和官方 Antigravity CLI（`agy_stdio`）。
+- **交互式配置向导**：自带 `nb-acp` 命令行工具，按提示生成 `.env` 和 YAML 配置，支持 `--dry-run` 预览与 `nb-acp check` 检查配置。
+- **群聊与私聊交互**：支持 `@`、引用与关键词触发、群内连续对话窗口、长回复自动分段、短时间连续消息合并，以及群成员身份识别。
+- **分级工具审批**：支持白名单自动放行只读操作、可选外接辅助模型预审，以及在聊天中用 `/allow`、`/deny` 手动审批。
+- **内置 MCP 工具集**：自带聊天桥接 MCP 服务（收发消息、拉取上下文、发文件与表情包等），并可在 `mcp_tools.yaml` 中按需启用局部看图、二维码识别、网页抓取、图站检索与以图搜图等扩展工具。
+- **本地长期记忆（可选）**：基于 SQLite 与本地向量检索记录长期事实，按群聊与私聊分别隔离，附带 `agent-memory` 命令行工具。
 
-## 快速上手（5 分钟）
+## 快速上手
 
-### 1. 环境要求与安装
+### 1. 安装
 
-需要 Python `>= 3.10`、NoneBot2 `>= 2.3.0`，以及对应的 IM 适配器（如 `nonebot-adapter-milky`、`nonebot-adapter-onebot`）。
+需要 Python `>= 3.10`、NoneBot2 `>= 2.3.0`，以及对应的 IM 适配器（如 `nonebot-adapter-milky` 或 `nonebot-adapter-onebot`）。
 
 ```bash
-# 基础安装（从源码仓或 GitHub）
+# 基础安装
 pip install git+https://github.com/Gray-Hawk/nonebot-plugin-acp.git
 
 # 需要本地 stdio 子进程（standard_stdio）和／或长期记忆（memory）时附加 extras
 pip install "nonebot-plugin-acp[acp-stdio,memory] @ git+https://github.com/Gray-Hawk/nonebot-plugin-acp.git"
 ```
 
-如需离线构建并安装经逐文件审计的 wheel（输出目录须在源码树之外，见 [scripts/pack_wheel.py](scripts/pack_wheel.py)）：
+如果需要本地打包 wheel 后离线安装（输出目录需放在源码目录之外，脚本见 [scripts/pack_wheel.py](scripts/pack_wheel.py)）：
 
 ```bash
 /path/to/build-venv/bin/python scripts/pack_wheel.py --dist /path/to/dist
 /path/to/bot-venv/bin/pip install '/path/to/dist/nonebot_plugin_acp-0.1.0rc1-py3-none-any.whl[acp-stdio,memory]'
 ```
 
-### 2. 运行 `nb-acp` 交互式配置向导
+### 2. 初始化配置
 
-在你的 NoneBot2 项目根目录下运行：
+在 NoneBot2 项目根目录下运行：
 
 ```bash
 nb-acp
 ```
 
-向导会分 5 步完成后端选型、订阅合规提醒、主人／管理员身份、闲置压缩与清理节奏、反向 MCP 与扩展工具配置，并自动检查 `pyproject.toml` 是否登记了 `nonebot_plugin_acp`（已有文件修改前会自动生成带时间戳备份）。配置完成后可运行只读体检：
+向导会引导选择后端、配置主人与管理员、设置会话清理周期并启用需要的 MCP 工具，同时检查 `pyproject.toml` 中的插件登记。修改已有配置文件前会自动备份。配完后可以跑一次检查：
 
 ```bash
 nb-acp check
 ```
 
-如需手工登记插件，请在项目 `pyproject.toml` 中添加：
+如果更习惯手动登记插件，在项目 `pyproject.toml` 中加上：
 
 ```toml
 [tool.nonebot.plugins]
 nonebot-plugin-acp = ["nonebot_plugin_acp"]
 ```
 
-### 3. 启动与验证
+### 3. 启动与常用命令
 
-启动 NoneBot2 后，在私聊或群聊中发送：
+启动 NoneBot2 后，可以在私聊或群聊里发送以下命令验证和使用：
 
-- `/ping`：探测当前 ACP 接入点是否可达。
+- `/ping`：检查后端连接是否正常。
 - `/help`：按当前身份列出可用命令。
-- `/clear`：轮换当前业务会话映射（不删除历史消息与长期记忆）。
-- `/stop`（管理员）：取消当前正在运行的远端回合。
-- `/allow #<序号>`、`/allow all`、`/deny #<序号>`、`/deny all`（管理员）：应答待审工具权限请求。
-- `/reload-config`（管理员）：热重载支持热更新的 YAML 配置。
+- `/clear`：开启新对话（保留历史消息与长期记忆）。
+- `/stop`（管理员）：取消当前运行中的回复或任务。
+- `/allow #<序号>`、`/allow all`、`/deny #<序号>`、`/deny all`（管理员）：批准或拒绝待审批的工具调用。
+- `/reload-config`（管理员）：重载支持热更新的 YAML 配置。
 - `/acp-status`（管理员）：查看当前后端、连接与会话状态。
 
-> 若在 `misc_config.yaml` 中设置了 `bot_name`（多机器人同群防撞），命令形态变为 `/<bot_name> <命令>`。
+> 同群有多个机器人时，在 `misc_config.yaml` 中设置 `bot_name` 后，命令形式会变为 `/<bot_name> <命令>`。
 
-## 套件全景与详细文档
+## 详细文档
 
-本项目的完整配置细节、运维与排障已独立拆分，按需查阅：
-
-| 文档／组件 | 说明 |
+| 文档 | 内容 |
 | --- | --- |
-| **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)** | **完整配置与运维手册**：三大后端 `.env` 范本、全量 YAML 键地图、**定时巡查与订阅风险详解**、三层审批、扩展 MCP 工具集、长期记忆与 `agent-memory`、冷迁移与排障 |
-| **[docs/HARNESS_PLUGINS.md](docs/HARNESS_PLUGINS.md)** | **对端 Harness 配套插件**：`hermes-acp-v2-nb`（Hermes 网关）与 `dsh-acp-v2-nb`（DeepSeek Harness）安装、构建与隔离测试 |
-| **[docs/TESTING.md](docs/TESTING.md)** | **离线测试指南**：全部使用合成数据与本机回环，不接触生产账号 |
-| **[docs/JUDGE_PLUGIN.md](docs/JUDGE_PLUGIN.md)** | **附属审查与插话插件（`nonebot-plugin-acp-judge`）**：源码位于 `nonebot-plugin-acp-judge/`，使用外部按量小模型 API 进行群聊智能旁听插话、出站外审与主动退窗 |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | 配置与运维手册：三大后端 `.env` 示例、YAML 配置项说明、定时巡查与订阅风险、分级审批、MCP 扩展工具、长期记忆、迁移与排障 |
+| [docs/HARNESS_PLUGINS.md](docs/HARNESS_PLUGINS.md) | 对端配套插件：`hermes-acp-v2-nb`（Hermes 网关）与 `dsh-acp-v2-nb`（DeepSeek Harness）的安装、构建与测试 |
+| [docs/JUDGE_PLUGIN.md](docs/JUDGE_PLUGIN.md) | 附属插话与审查插件（`nonebot-plugin-acp-judge`，源码在 `nonebot-plugin-acp-judge/`）：接入独立小模型做群聊旁听插话、出站审查与主动退窗 |
+| [docs/TESTING.md](docs/TESTING.md) | 离线测试说明 |
 
-### 对端网关插件安装脚本
+### 对端网关插件
 
-`harness_plugins/` 独立于 NoneBot wheel，仅对接原生标准 ACP 后端时无需安装。需要为 Hermes 安装 `hermes-acp-v2-nb` 时，使用显式路径脚本（脚本不探测本机路径、不重启服务）：
+直接对接原生支持标准 ACP 的后端时，不需要安装 `harness_plugins/` 目录下的配套插件。如果需要为 Hermes 网关安装 `hermes-acp-v2-nb`，可使用仓库自带的安装脚本：
 
 ```bash
 python scripts/install_gateway_plugin.py <plugin-name> --plugins-dir /path/to/gateway/plugins
 python scripts/install_gateway_plugin.py <plugin-name> --dest /path/to/gateway/plugins/<plugin-name>
 ```
 
-附加 `--check` 可只做只读校验；各对端插件的详细构建、配置与隔离测试见 [docs/HARNESS_PLUGINS.md](docs/HARNESS_PLUGINS.md)。
+加上 `--check` 可校验目标目录的文件是否一致。更多构建与配置细节见 [docs/HARNESS_PLUGINS.md](docs/HARNESS_PLUGINS.md)。
 
-## 特定订阅服务条款与合规使用声明
+## 订阅与合规说明
 
-- **官方桥接边界**：本插件仅作为本地 IM 桥接层，经由用户自行安装的官方 ACP 客户端或标准服务端通信，不绕过官方客户端，不集成或推荐第三方 OAuth 逆向接入方案。
-- **个人订阅与按量 API 差异**：部分个人订阅制 CLI 服务条款对“单人独占使用”和“无人值守的周期性自动轮询”有严格限制，与按量付费 API／自托管模型存在明显边界差异。
-- **内置合规保护选项**：
-  - 针对明确要求仅限订阅者本人私聊独享的特定个人订阅（如部分面向个人订阅的 Gemini／Antigravity 使用场景），插件在 `chat_config.yaml` 提供 `gemini_strict_mode` 开关（配合显式 `master_users`），开启后仅放行主人本人私聊，全部群聊与其他私聊静默跳过且不进入模型。
-  - 全部主动巡查（`proactive_interval_sec`）与定时保活（`session_cache_keepalive_sec`）默认保持 `0`（关闭），避免在无人触发时周期性自动请求对端。
-- **使用责任**：具体开放范围与功能开关由部署者自行决定与配置，请在启用前核对所购服务的最新服务条款（ToS）。详细风险拆解与推荐配置见 [docs/CONFIGURATION.md#2-定时巡查缓存保活与个人订阅账号风险](docs/CONFIGURATION.md#2-定时巡查缓存保活与个人订阅账号风险)。
+- 本插件桥接用户自行安装的官方 ACP 客户端或标准服务端，不包含第三方逆向 OAuth 方案。
+- 个人订阅类 CLI 与按量 API、自托管模型的使用条款不同，部分订阅限制多人共用或无人值守的周期性轮询，部署前请自行核对所购服务的最新服务条款（ToS）。
+- 针对要求仅限本人私聊使用的个人订阅场景，可在 `chat_config.yaml` 中开启 `gemini_strict_mode`（配合 `master_users`），开启后仅放行主人私聊，跳过其余群聊与其他私聊。
+- 定时巡查（`proactive_interval_sec`）与缓存保活（`session_cache_keepalive_sec`）默认均为 `0`（关闭），避免无人触发时自动向对端发请求。详细说明见 [docs/CONFIGURATION.md#2-定时巡查缓存保活与个人订阅账号风险](docs/CONFIGURATION.md#2-定时巡查缓存保活与个人订阅账号风险)。
 
-## 许可证与归因
+## 许可证
 
-本项目采用 MIT 许可证，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+本项目采用 MIT 协议开源，详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 
-- 当前独立演进分支：Gray-Hawk
+- 维护者：Gray-Hawk
 - 上游原作者：gsskk

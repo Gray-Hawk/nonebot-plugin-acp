@@ -95,6 +95,7 @@ class _AuxEntry:
     model: str
     last_used: float
     turns: int = 0
+    idle_ttl_sec: float = 120.0
 
 
 class AuxSessionPool:
@@ -111,6 +112,8 @@ class AuxSessionPool:
     def __init__(self) -> None:
         self._entries: dict[str, _AuxEntry] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._sweep_handle: asyncio.TimerHandle | None = None
+        self._sweep_task: asyncio.Task | None = None
 
     def _lock_for(self, scope_key: str) -> asyncio.Lock:
         lock = self._locks.get(scope_key)
@@ -118,15 +121,89 @@ class AuxSessionPool:
             lock = self._locks[scope_key] = asyncio.Lock()
         return lock
 
+    def _prune_lock(self, scope_key: str, lock: asyncio.Lock) -> None:
+        if (
+            scope_key not in self._entries
+            and self._locks.get(scope_key) is lock
+            and not lock.locked()
+            and not getattr(lock, '_waiters', None)
+        ):
+            self._locks.pop(scope_key, None)
+
+    def _cancel_sweep_timer(self) -> None:
+        handle = self._sweep_handle
+        if handle is not None:
+            self._sweep_handle = None
+            handle.cancel()
+
+    def _reschedule_sweep(self) -> None:
+        self._cancel_sweep_timer()
+        if not self._entries:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        now = time.monotonic()
+        deadlines = [
+            entry.last_used + max(0.0, float(entry.idle_ttl_sec))
+            for key, entry in self._entries.items()
+            if not ((lock := self._locks.get(key)) is not None and lock.locked())
+        ]
+        if not deadlines:
+            return
+        delay = max(0.0, min(deadlines) - now)
+        self._sweep_handle = loop.call_later(delay, self._trigger_sweep)
+
+    def _trigger_sweep(self) -> None:
+        self._sweep_handle = None
+        if not self._entries:
+            return
+        if self._sweep_task is not None and not self._sweep_task.done():
+            return
+        try:
+            self._sweep_task = asyncio.create_task(self._sweep_expired())
+        except RuntimeError:
+            return
+
+    async def _sweep_expired(self) -> None:
+        try:
+            now = time.monotonic()
+            expired_keys = [
+                key for key, entry in list(self._entries.items())
+                if (now - entry.last_used) >= max(0.0, float(entry.idle_ttl_sec))
+            ]
+            for key in expired_keys:
+                lock = self._locks.get(key)
+                if lock is None:
+                    if key not in self._entries:
+                        continue
+                    lock = self._lock_for(key)
+                if lock.locked():
+                    continue
+                async with lock:
+                    entry = self._entries.get(key)
+                    if entry is None:
+                        continue
+                    if (time.monotonic() - entry.last_used) >= max(0.0, float(entry.idle_ttl_sec)):
+                        self._entries.pop(key, None)
+                        await self._dispose_entry(entry)
+                self._prune_lock(key, lock)
+        finally:
+            self._sweep_task = None
+            self._reschedule_sweep()
+
     async def _dispose_entry(self, entry: _AuxEntry) -> None:
         try:
-            await entry.candidate.clear_session(entry.aux_key, cancel=True)
-        except Exception:
-            pass
-        try:
-            await entry.candidate.close()
-        except Exception:
-            pass
+            try:
+                await entry.candidate.clear_session(entry.aux_key, cancel=True)
+            except Exception:
+                pass
+        finally:
+            try:
+                await entry.candidate.close()
+            except Exception:
+                pass
 
     async def _open_entry(self, config, timeout: float, *, model: str) -> _AuxEntry:
         candidate = standard_candidate(config, timeout)
@@ -178,57 +255,83 @@ class AuxSessionPool:
         idle_ttl_sec: float = 120.0,
         max_turns: int = 10,
     ) -> str:
+        ttl = max(0.0, float(idle_ttl_sec))
         lock = self._lock_for(scope_key)
-        async with lock:
-            now = time.monotonic()
-            entry = self._entries.get(scope_key)
-            if entry is not None:
-                expired = (now - entry.last_used) > max(0.0, float(idle_ttl_sec))
-                exhausted = max_turns > 0 and entry.turns >= max_turns
-                disconnected = entry.candidate._client is None or entry.candidate._client.disconnected
-                if expired or exhausted or disconnected or entry.model != model:
+        try:
+            async with lock:
+                now = time.monotonic()
+                entry = self._entries.get(scope_key)
+                if entry is not None:
+                    expired = (now - entry.last_used) > ttl
+                    exhausted = max_turns > 0 and entry.turns >= max_turns
+                    disconnected = entry.candidate._client is None or entry.candidate._client.disconnected
+                    if expired or exhausted or disconnected or entry.model != model:
+                        self._entries.pop(scope_key, None)
+                        await self._dispose_entry(entry)
+                        entry = None
+                if entry is None:
+                    entry = await self._open_entry(config, timeout, model=model)
+                    entry.idle_ttl_sec = ttl
+                    self._entries[scope_key] = entry
+                else:
+                    entry.idle_ttl_sec = ttl
+
+                def completed(_sid, terminal, _input, _turn):
+                    if terminal.get('stopReason') != 'end_turn':
+                        raise CandidateFailed(None)
+
+                try:
+                    reply, attachments = await asyncio.wait_for(
+                        entry.candidate.chat(
+                            session_key=entry.aux_key,
+                            content=text,
+                            system_prompt='',
+                            idempotency_key=uuid4().hex,
+                            on_completed=completed,
+                        ),
+                        timeout=timeout,
+                    )
+                    if not reply.strip() or attachments:
+                        raise CandidateFailed(None)
+                    entry.last_used = time.monotonic()
+                    entry.idle_ttl_sec = ttl
+                    entry.turns += 1
+                    return reply
+                except BaseException:
                     self._entries.pop(scope_key, None)
                     await self._dispose_entry(entry)
-                    entry = None
-            if entry is None:
-                entry = await self._open_entry(config, timeout, model=model)
-                self._entries[scope_key] = entry
-
-            def completed(_sid, terminal, _input, _turn):
-                if terminal.get('stopReason') != 'end_turn':
-                    raise CandidateFailed(None)
-
-            try:
-                reply, attachments = await asyncio.wait_for(
-                    entry.candidate.chat(
-                        session_key=entry.aux_key,
-                        content=text,
-                        system_prompt='',
-                        idempotency_key=uuid4().hex,
-                        on_completed=completed,
-                    ),
-                    timeout=timeout,
-                )
-                if not reply.strip() or attachments:
-                    raise CandidateFailed(None)
-                entry.last_used = time.monotonic()
-                entry.turns += 1
-                return reply
-            except BaseException:
-                self._entries.pop(scope_key, None)
-                await self._dispose_entry(entry)
-                raise
+                    raise
+        finally:
+            self._prune_lock(scope_key, lock)
+            self._reschedule_sweep()
 
     async def close_session(self, scope_key: str) -> None:
-        lock = self._lock_for(scope_key)
-        async with lock:
-            entry = self._entries.pop(scope_key, None)
-            if entry is not None:
-                await self._dispose_entry(entry)
+        if scope_key not in self._entries and scope_key not in self._locks:
+            return
+        lock = self._locks.get(scope_key)
+        if lock is None:
+            lock = self._lock_for(scope_key)
+        try:
+            async with lock:
+                entry = self._entries.pop(scope_key, None)
+                if entry is not None:
+                    await self._dispose_entry(entry)
+        finally:
+            self._prune_lock(scope_key, lock)
+            self._reschedule_sweep()
 
     async def close_all(self) -> None:
+        self._cancel_sweep_timer()
+        sweep = self._sweep_task
+        if sweep is not None and not sweep.done():
+            sweep.cancel()
+            await asyncio.gather(sweep, return_exceptions=True)
+        self._sweep_task = None
         for key in list(self._entries):
             await self.close_session(key)
+        for key, lock in list(self._locks.items()):
+            self._prune_lock(key, lock)
+        self._cancel_sweep_timer()
 
 
 aux_session_pool = AuxSessionPool()

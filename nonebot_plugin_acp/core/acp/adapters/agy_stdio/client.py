@@ -34,6 +34,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 from typing import Any, Callable, Mapping, Sequence
 
 from nonebot import logger
@@ -311,10 +312,14 @@ class AgyStdioClient:
         self._finishing: set[str] = set()
         self._turn_seq = 0
         self._permission_tasks: set[asyncio.Task] = set()
+        self._permission_tasks_by_sid: dict[str, set[asyncio.Task]] = {}
         self._pending_permissions: dict[str, int] = {}
+        self._compact_procs: dict[str, asyncio.subprocess.Process] = {}
+        self._compact_cancelled: set[str] = set()
         self._disconnected = asyncio.Event()
         self._closed = False
         self._closing = False
+        self._restarting = False
         self.extension = AgyExtension(self._declared_capabilities(), self._declared_limitations(), self)
 
     # --- 能力声明 ---------------------------------------------------------
@@ -382,7 +387,7 @@ class AgyStdioClient:
 
     @property
     def disconnected(self) -> bool:
-        return self._disconnected.is_set()
+        return self._closed or (self._disconnected.is_set() and not self._restarting)
 
     async def wait_disconnected(self) -> None:
         await self._disconnected.wait()
@@ -470,14 +475,20 @@ class AgyStdioClient:
             logger.warning(
                 f"[ACP agy] 检测到二进制已更新/悬空（{reason}），当前无其他在跑轮次，自动重启常驻 agy acp 进程"
             )
-            await self._terminate_process(keep_sid=keep_sid)
-            for sid, session in self.sessions.items():
-                if sid != keep_sid:
-                    session.state = "unknown"
-            await self._start_locked()
-            return True
+            self._restarting = True
+            try:
+                await self._terminate_process(keep_sid=keep_sid)
+                for sid, session in self.sessions.items():
+                    if sid != keep_sid:
+                        session.state = "unknown"
+                await self._start_locked()
+                return True
+            finally:
+                self._restarting = False
 
     async def _start_locked(self) -> None:
+        if self._closed:
+            raise ACPDisconnected("agy acp 客户端已关闭")
         if self._proc is not None and self._proc.returncode is None:
             return
         self._workspace.mkdir(parents=True, exist_ok=True)
@@ -485,7 +496,7 @@ class AgyStdioClient:
         env = self._prepare_sandbox_env()
         binary_stat = self._resolve_binary_stat(self._cli_path)
         try:
-            self._proc = await asyncio.create_subprocess_exec(
+            proc = await asyncio.create_subprocess_exec(
                 *argv,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
@@ -493,13 +504,17 @@ class AgyStdioClient:
                 cwd=str(self._workspace),
                 env=env,
                 limit=_MAX_FRAME,
+                start_new_session=True,
             )
         except (OSError, ValueError) as exc:
             self._proc = None
             self._binary_stat = None
             raise ACPDisconnected(f"无法启动 {self._cli_path}: {exc}") from exc
+        if self._closed:
+            await self._kill_subprocess(proc)
+            raise ACPDisconnected("agy acp 客户端已关闭")
+        self._proc = proc
         self._binary_stat = binary_stat
-        self._closed = False
         self._closing = False
         self._disconnected = asyncio.Event()
         self._reader_task = asyncio.create_task(self._reader_loop())
@@ -654,7 +669,19 @@ class AgyStdioClient:
                 self._pending_permissions[sid] = self._pending_permissions.get(sid, 0) + 1
             task = asyncio.create_task(self._ask_permission(request_id, sid, params, options))
             self._permission_tasks.add(task)
-            task.add_done_callback(self._permission_tasks.discard)
+            if sid is not None:
+                self._permission_tasks_by_sid.setdefault(sid, set()).add(task)
+
+            def _cleanup_perm_task(done_task: asyncio.Task, task_sid: str | None = sid) -> None:
+                self._permission_tasks.discard(done_task)
+                if task_sid is not None:
+                    per_sid = self._permission_tasks_by_sid.get(task_sid)
+                    if per_sid is not None:
+                        per_sid.discard(done_task)
+                        if not per_sid:
+                            self._permission_tasks_by_sid.pop(task_sid, None)
+
+            task.add_done_callback(_cleanup_perm_task)
             return
         # 未知 agent 请求按方法不存在拒绝，防挂起。
         await self._send({"jsonrpc": "2.0", "id": request_id,
@@ -677,6 +704,12 @@ class AgyStdioClient:
             self._pending_permissions.pop(sid, None)
         else:
             self._pending_permissions[sid] = left
+
+    def _cancel_permission_tasks(self, sid: str) -> None:
+        tasks = list(self._permission_tasks_by_sid.pop(sid, ()))
+        for task in tasks:
+            if not task.done():
+                task.cancel()
 
     async def _ask_permission(self, request_id: Any, sid: str | None, params: dict, options: list) -> None:
         """把 AGY 权限请求交给宿主审批通道；没有可交互轮就安全拒绝。"""
@@ -926,10 +959,13 @@ class AgyStdioClient:
         if proc is None or proc.stdin is None or proc.returncode is not None:
             raise ACPDisconnected("agy acp 进程不可用")
         data = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+        drain_timeout = min(self._rpc_timeout, 30.0)
         async with self._write_lock:
             try:
                 proc.stdin.write(data)
-                await proc.stdin.drain()
+                await asyncio.wait_for(proc.stdin.drain(), timeout=drain_timeout)
+            except TimeoutError:
+                raise ACPTimeout("agy acp stdin 写入超时") from None
             except (BrokenPipeError, ConnectionResetError) as exc:
                 raise ACPDisconnected("agy acp stdin 已关闭") from exc
 
@@ -1352,8 +1388,16 @@ class AgyStdioClient:
     def retire_session(self, sid: str) -> None:
         event = self._retired.setdefault(sid, asyncio.Event())
         event.set()
+        self._cancel_permission_tasks(sid)
+        compact_proc = self._compact_procs.get(sid)
+        if compact_proc is not None and compact_proc.returncode is None:
+            try:
+                compact_proc.terminate()
+            except ProcessLookupError:
+                pass
 
     def forget_session(self, sid: str) -> None:
+        self._cancel_permission_tasks(sid)
         live = self._live.pop(sid, None)
         if live is not None:
             self._sid_of_live.pop(live, None)
@@ -1398,6 +1442,13 @@ class AgyStdioClient:
             self.forget_session(sid)
 
     async def cancel(self, sid: str) -> bool:
+        self._cancel_permission_tasks(sid)
+        compact_proc = self._compact_procs.get(sid)
+        if compact_proc is not None:
+            self._compact_cancelled.add(sid)
+            await self._kill_subprocess(compact_proc)
+            logger.info(f"[ACP agy] 已终止在跑 headless /compact sid={sid}")
+            return True
         if sid in self._finishing or not self._reader_loop_started():
             return False
         turn = self._latest_turn.get(sid)
@@ -1517,6 +1568,10 @@ class AgyStdioClient:
                 continue
         return None
 
+    def _is_compact_aborted(self, sid: str) -> bool:
+        retired = self._retired.get(sid)
+        return self._closed or sid not in self.sessions or (retired is not None and retired.is_set())
+
     async def _run_headless_compact(self, sid: str, prompt_text: str) -> tuple[str, tuple[str, list[str]]]:
         """透明补全自定义 ``--agent`` 在 ACP 模式下缺失的 ``/compact``：
         ``session/close`` 释放会话 → 官方 ``agy -r <live> --agent <name> -p=/compact`` 生成真 CHECKPOINT
@@ -1529,13 +1584,20 @@ class AgyStdioClient:
         session.state = "running"
         session._tool_previews.clear()
         self._control_turns[sid] = False
+        self._compact_cancelled.discard(sid)
 
         # 1. 先在 ACP 侧释放该会话（保留内存绑定与 MCP 凭据，不触发退役）。
         try:
             await self._rpc("session/close", {"sessionId": live})
         except BaseException:
-            session.state = "unknown"
+            if sid in self.sessions:
+                self.sessions[sid].state = "unknown"
             raise
+
+        if self._is_compact_aborted(sid):
+            if sid in self.sessions:
+                self.sessions[sid].state = "unknown"
+            raise ACPRequestError(-32800, "ACP headless /compact 会话已退役")
 
         # 2. 用相同白名单环境与同模型调官方 headless CLI 执行 /compact。
         argv = self._headless_compact_argv(live, prompt_text)
@@ -1547,17 +1609,38 @@ class AgyStdioClient:
             stderr=asyncio.subprocess.PIPE,
             cwd=cwd,
             env=env,
+            start_new_session=True,
         )
+        self._compact_procs[sid] = proc
+        if self._is_compact_aborted(sid) or sid in self._compact_cancelled:
+            self._compact_procs.pop(sid, None)
+            self._compact_cancelled.discard(sid)
+            await self._kill_subprocess(proc)
+            if sid in self.sessions:
+                self.sessions[sid].state = "unknown"
+            raise ACPRequestError(-32800, "ACP headless /compact 已取消或会话已退役")
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(proc.communicate(), timeout=self._prompt_timeout)
         except TimeoutError:
             await self._kill_subprocess(proc)
-            session.state = "unknown"
+            if sid in self.sessions:
+                self.sessions[sid].state = "unknown"
             raise ACPTimeout("AGY headless /compact 超时") from None
         except asyncio.CancelledError:
             await self._kill_subprocess(proc)
-            session.state = "unknown"
+            if sid in self.sessions:
+                self.sessions[sid].state = "unknown"
             raise
+        finally:
+            if self._compact_procs.get(sid) is proc:
+                self._compact_procs.pop(sid, None)
+            cancelled = sid in self._compact_cancelled
+            self._compact_cancelled.discard(sid)
+
+        if cancelled or self._is_compact_aborted(sid):
+            if sid in self.sessions:
+                self.sessions[sid].state = "unknown"
+            raise ACPRequestError(-32800, "ACP headless /compact 已取消或会话已退役")
 
         stdout_text = stdout_bytes.decode("utf-8", errors="replace")
         stderr_text = stderr_bytes.decode("utf-8", errors="replace").strip()
@@ -1581,8 +1664,14 @@ class AgyStdioClient:
             session.state = "unknown"
             raise ACPError("AGY headless /compact 未生成压缩摘要")
 
+        if self._is_compact_aborted(sid):
+            if sid in self.sessions:
+                self.sessions[sid].state = "unknown"
+            raise ACPRequestError(-32800, "ACP headless /compact 会话已退役")
+
         # 3. 同一 ACP 进程无缝 resume 接回：session/close 已释放旧活会话，
-        # 需重挂已缓存的 systemPrompt.append（对端直接覆写，不叠加）。
+        # 需重挂已缓存的 systemPrompt.append（对端直接覆写，不叠加），并清空模型缓存以便重设。
+        self._models.pop(sid, None)
         params: dict[str, Any] = {"sessionId": live, "cwd": cwd, "mcpServers": self._mcp_servers(mcp_bearer)}
         cached_prompt = self._system_prompts.get(sid) or ""
         if cached_prompt:
@@ -1590,9 +1679,9 @@ class AgyStdioClient:
         self._commands_events[sid] = asyncio.Event()
 
         def reattach(result: dict) -> None:
-            session_obj = self.sessions.get(sid)
-            if session_obj is None:
-                session_obj = self.sessions[sid] = AgySession(state="unknown")
+            if self._is_compact_aborted(sid):
+                raise ACPRequestError(-32800, "ACP headless /compact 会话已退役")
+            session_obj = self.sessions[sid]
             self._live[sid] = live
             self._sid_of_live[live] = sid
             self._retired.setdefault(sid, asyncio.Event()).clear()
@@ -1637,21 +1726,38 @@ class AgyStdioClient:
         return "end_turn", ("", [])
 
     @staticmethod
-    async def _kill_subprocess(proc: asyncio.subprocess.Process) -> None:
+    def _force_kill_process_group(proc: asyncio.subprocess.Process, *, fallback_kill: bool) -> None:
+        pid = getattr(proc, "pid", None)
+        killed_pg = False
+        if isinstance(pid, int) and pid > 0 and pid != os.getpid() and pid != os.getpgrp():
+            try:
+                os.killpg(pid, signal.SIGKILL)
+                killed_pg = True
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+        if fallback_kill and not killed_pg:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+
+    @classmethod
+    async def _kill_subprocess(cls, proc: asyncio.subprocess.Process) -> None:
         if proc.returncode is not None:
+            cls._force_kill_process_group(proc, fallback_kill=False)
             return
         try:
             proc.terminate()
         except ProcessLookupError:
+            cls._force_kill_process_group(proc, fallback_kill=False)
             return
         try:
             await asyncio.wait_for(proc.wait(), timeout=3.0)
         except TimeoutError:
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                return
+            cls._force_kill_process_group(proc, fallback_kill=True)
             await proc.wait()
+        finally:
+            cls._force_kill_process_group(proc, fallback_kill=False)
 
     def _control_command(self, sid: str, blocks: list[dict]) -> str | None:
         # 只有对端当次广告过的旧候选已验证命令才算控制轮（无硬编码命令表）。
@@ -1879,11 +1985,17 @@ class AgyStdioClient:
                 try:
                     await asyncio.wait_for(proc.wait(), timeout=5.0)
                 except TimeoutError:
-                    try:
-                        proc.kill()
-                    except ProcessLookupError:
-                        pass
+                    self._force_kill_process_group(proc, fallback_kill=True)
                     await proc.wait()
+                finally:
+                    self._force_kill_process_group(proc, fallback_kill=False)
+            elif proc is not None:
+                self._force_kill_process_group(proc, fallback_kill=False)
+            compact_procs = list(self._compact_procs.values())
+            self._compact_procs.clear()
+            self._compact_cancelled.clear()
+            for cproc in compact_procs:
+                await self._kill_subprocess(cproc)
             for task in (self._reader_task, self._stderr_task):
                 if task is not None and not task.done():
                     task.cancel()
@@ -1893,6 +2005,7 @@ class AgyStdioClient:
                         pass
             self._reader_task = None
             self._stderr_task = None
+            self._models.clear()
             self._fail_pending(ACPDisconnected("agy acp 进程已关闭"))
             self._retired_all(keep_sid=keep_sid)
             tasks = [task for task in self._permission_tasks if not task.done()]
@@ -1902,6 +2015,7 @@ class AgyStdioClient:
                 # 取消后必须收尾，否则停机时会留 pending task 告警。
                 await asyncio.gather(*tasks, return_exceptions=True)
             self._permission_tasks.clear()
+            self._permission_tasks_by_sid.clear()
             self._pending_permissions.clear()
             self._disconnected.set()
         finally:
@@ -1917,7 +2031,10 @@ class AgyStdioClient:
         if self._closed:
             return
         self._closed = True
-        await self._terminate_process()
+        if self._start_lock.locked():
+            await self._terminate_process()
+        async with self._start_lock:
+            await self._terminate_process()
 
     async def healthy(self) -> bool:
         try:

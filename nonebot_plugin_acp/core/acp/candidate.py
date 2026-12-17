@@ -104,10 +104,30 @@ class _Turn:
     permission_evaluator: Callable[[str, dict], Awaitable[tuple[str, str]]] | None = None
     on_permission_busy: Callable[[bool], None] | None = None
     active_permissions: int = 0
+    busy_held: bool = False
+    stream_suppressed: bool = False
     _idle_flush_handle: asyncio.TimerHandle | None = None
     _stream_v2_msg_id: str | None = None
     _stream_v2_lengths: dict[str, int] = field(default_factory=dict)
     _v2_text_break: bool = False
+
+    def acquire_permission_busy(self) -> None:
+        self.active_permissions += 1
+        if (not self.busy_held and not self.permissions_closed
+                and not self.retired and not self.done.is_set()):
+            self.busy_held = True
+            if self.on_permission_busy is not None:
+                self.on_permission_busy(True)
+
+    def release_permission_busy(self, *, force: bool = False) -> None:
+        if force:
+            self.active_permissions = 0
+        else:
+            self.active_permissions = max(0, self.active_permissions - 1)
+        if self.active_permissions == 0 and self.busy_held:
+            self.busy_held = False
+            if self.on_permission_busy is not None:
+                self.on_permission_busy(False)
 
     def cancel_idle_flush(self) -> None:
         handle = self._idle_flush_handle
@@ -117,8 +137,8 @@ class _Turn:
 
     def _arm_idle_flush(self) -> None:
         self.cancel_idle_flush()
-        if (self.splitter is None or self.done.is_set() or self.retired
-                or not self.splitter.has_flushable_tail()):
+        if (self.splitter is None or self.stream_suppressed or self.done.is_set()
+                or self.retired or not self.splitter.has_flushable_tail()):
             return
         try:
             loop = asyncio.get_running_loop()
@@ -129,19 +149,19 @@ class _Turn:
 
     def _fire_idle_flush(self) -> None:
         self._idle_flush_handle = None
-        if self.done.is_set() or self.retired or self.foreground_conflicts:
+        if self.stream_suppressed or self.done.is_set() or self.retired or self.foreground_conflicts:
             return
         self.stream_flush_tail()
 
     def stream_feed(self, text: str) -> None:
-        if self.splitter is None or not text:
+        if self.splitter is None or self.stream_suppressed or not text:
             return
         self.cancel_idle_flush()
         self.splitter.feed(text)
         self._arm_idle_flush()
 
     def stream_flush_tail(self) -> None:
-        if self.splitter is None:
+        if self.splitter is None or self.stream_suppressed:
             return
         self.cancel_idle_flush()
         self.splitter.flush_tail()
@@ -158,7 +178,7 @@ class _Turn:
             self.splitter.finalize()
 
     def _sync_v2_message(self, target: _Foreground, message_id: str) -> None:
-        if self.splitter is None or message_id not in target.messages:
+        if self.splitter is None or self.stream_suppressed or message_id not in target.messages:
             return
         full = ''.join(
             block['text'] for block in target.messages[message_id]
@@ -715,6 +735,7 @@ class Candidate:
         for token, pending in tuple(self._permissions.items()):
             if pending.turn is turn:
                 self._finish_permission(token, pending, None)
+        turn.release_permission_busy(force=True)
 
     def _finish_permission(self, token: str, pending: _Permission, outcome: str | dict | None) -> None:
         from ..approvals import settle_permission
@@ -754,9 +775,7 @@ class Candidate:
         if not choices:
             return None
 
-        turn.active_permissions += 1
-        if turn.active_permissions == 1 and turn.on_permission_busy is not None:
-            turn.on_permission_busy(True)
+        turn.acquire_permission_busy()
         try:
             layered = False
             notice_choices = list(choices)
@@ -819,9 +838,8 @@ class Candidate:
                 self._finish_permission(token, pending, None)
                 await asyncio.gather(notice, return_exceptions=True)
         finally:
-            turn.active_permissions = max(0, turn.active_permissions - 1)
-            if turn.active_permissions == 0 and turn.on_permission_busy is not None:
-                turn.on_permission_busy(False)
+            if turn.permission_epoch == epoch:
+                turn.release_permission_busy()
 
     def respond(self, token: str, request_id: str, choice: str) -> tuple[bool, str]:
         pending = self._permissions.get(token)
@@ -880,11 +898,23 @@ class Candidate:
     async def idle_turn(self, session_key: str, action: Literal['compress', 'keepalive'], *, reminder='',
                         is_current: Callable[[], bool] = lambda: True) -> None:
         """Use only the current ACP session; do not create a replacement for idle work."""
-        sid = self._session_ids.get(session_key)
-        if sid is None or not is_current():
+        if not is_current():
             raise CandidateRefusal('没有可恢复的 ACP 会话')
-        system_prompt = self._system_prompts[session_key]
+        sid = self._session_ids.get(session_key)
+        restored_binding = None
+        if sid is None:
+            restored_binding = session_manager.get_acp_binding(session_key)
+            if restored_binding is None:
+                raise CandidateRefusal('没有可恢复的 ACP 会话')
         wire = await self._connection()
+        if sid is None:
+            if not getattr(wire, 'persists_acp_session', False):
+                raise CandidateRefusal('没有可恢复的 ACP 会话')
+            sid = restored_binding[0]
+            seed = getattr(wire, 'remember_system_digest', None)
+            if callable(seed):
+                seed(sid, restored_binding[1])
+        system_prompt = self._system_prompts.get(session_key, '')
         extension = getattr(wire, 'extension', None)
         caps = getattr(extension, 'capabilities', frozenset())
         native_compact_ext = action == 'compress' and 'native_compact' in caps
@@ -893,7 +923,28 @@ class Candidate:
         if sid not in wire.sessions or wire.sessions[sid].state == 'unknown':
             if not is_current():
                 raise CandidateInterrupted('ACP idle eligibility changed')
-            await wire.resume_session(sid, self.cwd, system_prompt=system_prompt)
+            cred = self._mcp_credentials.get(sid)
+            mcp = {'mcp_bearer': cred.token} if cred is not None else {}
+            previous_sid = sid
+            resumed = await wire.resume_session(sid, self.cwd, system_prompt=system_prompt, **mcp)
+            if not is_current() or (restored_binding is None and self._session_ids.get(session_key) != previous_sid):
+                raise CandidateInterrupted('ACP session retired by Clear')
+            if isinstance(resumed, str) and resumed and resumed != previous_sid:
+                self._attachment_retired(previous_sid)
+                session_manager.reset_context_bounds_for_key(
+                    session_key, preserve_clear_cutoff=False)
+                sid = resumed
+                self._session_ids[session_key] = sid
+                self._system_prompts.setdefault(session_key, system_prompt)
+                self._remember_acp_session(session_key, wire)
+            elif restored_binding is not None:
+                self._session_ids[session_key] = sid
+                self._system_prompts.setdefault(session_key, system_prompt)
+                self._remember_acp_session(session_key, wire)
+        elif restored_binding is not None:
+            self._session_ids[session_key] = sid
+            self._system_prompts.setdefault(session_key, system_prompt)
+            self._remember_acp_session(session_key, wire)
         if self._session_ids.get(session_key) != sid or not is_current():
             raise CandidateInterrupted('ACP session retired by Clear')
         commands = {item.get('name') for item in wire.sessions[sid].available_commands
@@ -1228,6 +1279,8 @@ class Candidate:
         turn = self._turns.get(sid)
         if not self._can_cancel(turn):
             return False
+        turn.stream_suppressed = True
+        turn.cancel_idle_flush()
         self._retire_turn_permissions(turn, close=True)
         try:
             sent = await wire.cancel(sid)
@@ -1279,7 +1332,6 @@ class Candidate:
         from ..approval_policy import session_approval_grants
         from .internal_task import aux_session_pool
         session_approval_grants.clear(session_key)
-        await aux_session_pool.close_session(f'approval:{session_key}')
         credential = self._mcp_credentials.get(self._session_ids.get(session_key))
         if credential is not None:
             credential.closing = True
@@ -1292,6 +1344,7 @@ class Candidate:
             turn.retired = True
             self._retire_turn_permissions(turn, close=True)
             turn.done.set()
+        await aux_session_pool.close_session(f'approval:{session_key}')
         # Collect any pending setup's native ID, but never submit its prompt.
         if lifetime is not None and lifetime.entered and not lifetime.setup_done.is_set():
             await lifetime.setup_done.wait()

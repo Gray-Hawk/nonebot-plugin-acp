@@ -968,27 +968,25 @@ def build_mcp_app(
     if "web_fetch" in enabled_optional:
         mcp.tool()(web_fetch)
 
-    http_app = mcp.http_app()
+    http_app = mcp.http_app(stateless_http=True)
 
-    # Bearer 中间件 — 在 ASGI 层裹一层。
+    # Bearer 中间件——在 ASGI 层裹一层。
     #
-    # 这里**只做鉴权**(认不出 → 401),不做授权:调用方能操作哪些群由每个工具用
-    # caller_scope_from_request() 逐请求解析。不要改成在这里把 scope 塞进 ContextVar ——
-    # stateful streamable HTTP 的工具体跑在 session 创建时 spawn 的 server task 里,
-    # ContextVar 会被钉死在建 session 那一次请求上(实测),后续换 token 的调用读到旧值。
+    # 启用无状态 Streamable HTTP（stateless_http=True）后，服务端不再签发或缓存
+    # Mcp-Session-Id，长连客户端不会撞 30 分钟 session 过期 404。
+    # 这里只做鉴权（认不出则返回 401），不做授权：调用方能操作哪些群由每个工具通过
+    # caller_scope_from_request() 逐请求解析当前 Authorization 头决定。
     async def bearer_middleware(scope, receive, send):
         if scope["type"] != "http":
             return await http_app(scope, receive, send)
         headers = {k.decode(): v.decode() for k, v in scope.get("headers", [])}
-        # Keep the original SDK principal for its own legacy transport DELETE only.
+        # Keep the original SDK principal for legacy transport DELETE compatibility.
         terminating = scope['method'] == 'DELETE' and bool(headers.get('mcp-session-id'))
         caller = resolve_mcp_scope(headers.get("authorization"), setup=True, closing_transport=terminating)
         if caller is None:
             response = JSONResponse({"error": "token mismatch"}, status_code=401)
             return await response(scope, receive, send)
         if (credential := caller.acp) is not None:
-            # Bind a legacy HTTP session through the MCP SDK's existing
-            # credential ownership. Modern MCP has no HTTP session ID.
             principal = 'acp-session:' + sha256(credential.token.encode('ascii')).hexdigest()
             scope = {**scope, 'user': AuthenticatedUser(AccessToken(token='', client_id=principal, scopes=[]))}
         return await http_app(scope, receive, send)

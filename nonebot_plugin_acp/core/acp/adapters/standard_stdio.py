@@ -31,6 +31,7 @@ class _Stdio:
         self.process = process
         self.timeout = timeout
         self._closing = None
+        self._write_lock = asyncio.Lock()
 
     async def receive(self):
         try:
@@ -47,11 +48,12 @@ class _Stdio:
         line = (text + '\n').encode('utf-8')
         if len(line) > _MAX_FRAME:
             raise ACPError('ACP stdio frame exceeds limit')
-        self.process.stdin.write(line)
-        try:
-            await asyncio.wait_for(self.process.stdin.drain(), self.timeout)
-        except asyncio.TimeoutError:
-            raise ACPTimeout('ACP stdio write timed out') from None
+        async with self._write_lock:
+            self.process.stdin.write(line)
+            try:
+                await asyncio.wait_for(self.process.stdin.drain(), self.timeout)
+            except asyncio.TimeoutError:
+                raise ACPTimeout('ACP stdio write timed out') from None
 
     async def close(self):
         if self._closing is None:

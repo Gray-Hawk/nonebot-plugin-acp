@@ -2,25 +2,23 @@
 
 源码目录：[nonebot-plugin-acp-judge/](../nonebot-plugin-acp-judge/)。
 
-`nonebot-plugin-acp-judge` 是面向群聊的超轻量附属 NoneBot2 插件。它挂载一个独立的 OpenAI 兼容按量 API Key，通过主插件 `nonebot_plugin_acp.bridge_api` 公开桥接层承担三项轻量群聊决策：
+`nonebot-plugin-acp-judge` 是一个面向群聊的轻量附属 NoneBot2 插件。它接入一个独立的 OpenAI 兼容按量 API，替主插件分担三项群聊快速判断：
 
-1. **智能插话判定**：未开窗时旁听群聊，判断是否值得唤醒主插件插一句话。
-2. **群聊出站外审**：主插件发送群聊回复前交由独立小模型快速外审，可放行、阻断和／或顺带退窗；超时或异常一律 fail-open 放行。
-3. **活跃窗口主动退窗**：主插件处于活跃窗口时，群内话题偏离或冷场后主动调用主插件退窗原语结束监听。
+1. **智能插话**：没开窗时旁听群聊，觉得值得搭话再唤醒主插件。
+2. **出站外审**：主插件往群里发消息前快速过一遍，可放行、拦截或顺手关窗；超时或出错默认放行，不卡正常聊天。
+3. **主动退窗**：活跃窗口内如果话题转开或冷场，主动帮主插件结束本轮监听。
 
-> 若主插件连接的是个人订阅制 CLI 后端（不适合开启内置定时巡查），推荐把群聊旁听判断外置到本插件，用独立按量小模型接口承担高频筛选，仅在确认需要参与时再交棒主插件。详见 [CONFIGURATION.md](CONFIGURATION.md#2-定时巡查缓存保活与个人订阅账号风险)。
+> 主插件如果接的是个人订阅制 CLI 账号，建议把群聊旁听交给本插件，用便宜的按量小模型做筛选，确认要回复再交给主模型，避免主账号高频轮询。详见 [CONFIGURATION.md](CONFIGURATION.md#2-定时巡查缓存保活与个人订阅账号风险)。
 
-## 设计边界
+## 特点
 
-- **零 JSON、零 tools 的纯文本契约**：回复固定为两行纯文本（第一行只写当前模式允许的英文动作词，第二行写一句简短理由），避免小模型拼坏 JSON 信封，也避免动态切换 `tools` 击穿前缀缓存。
-- **三模式共享前缀缓存**：插话判定（`INTERJECT`／`SILENT`）、出站外审（`ALLOW`／`ALLOW_EXIT`／`BLOCK`／`BLOCK_EXIT`）、退窗判定（`KEEP`／`EXIT`）共享同一份固定系统提示词与每群独立追加滑窗，后端按当前模式做白名单校验。
-- 只用 API Key 方式的 `chat/completions`，不碰订阅、OAuth 与 ACP。
-- 不依赖外部 tokenizer：token 估算纯 Python 实现，非 ASCII 字符按 1.0、ASCII 字符按 0.3，叠加每条消息固定 6 token 的封装开销并向上取整。
-- 未配置 `api_key`、`model` 或 `api_base_url` 时静默待机：不注册外审回调、零外网请求、零额外延迟。
+- 独立走 API Key 的 `chat/completions` 接口，与主插件的 ACP 后端解耦。
+- 未配置 `api_key`、`model` 或 `api_base_url` 时自动待机，零外网请求、零额外延迟。
+- 纯表情回复直接放行，不烧外审请求；外审并发读取群上下文快照，不阻塞出站发送。
 
 ## 安装
 
-先安装主插件 `nonebot-plugin-acp`，再从本仓库子目录安装本插件：
+先装好主插件 `nonebot-plugin-acp`，再安装本插件：
 
 ```bash
 # 直接从 GitHub 安装子目录包
@@ -30,65 +28,55 @@ pip install "git+https://github.com/Gray-Hawk/nonebot-plugin-acp.git#subdirector
 pip install ./nonebot-plugin-acp-judge
 ```
 
-在 NoneBot2 项目中同时启用主插件与本插件（在 `pyproject.toml` 的 `[tool.nonebot.plugins]` 中登记 `nonebot_plugin_acp_judge`，或通过 `nonebot.load_plugin("nonebot_plugin_acp_judge")` 加载）。主插件必须先启用，本插件通过它的公开桥接层查询群态、交棒插话、执行出站外审与主动退窗。
+在 NoneBot2 项目的 `pyproject.toml` 的 `[tool.nonebot.plugins]` 中同时登记 `nonebot_plugin_acp` 和 `nonebot_plugin_acp_judge`（或用 `nonebot.load_plugin` 依次加载，主插件需先启用）。
 
 ## 配置
 
-配置文件路径：
+配置文件按以下顺序查找：
 
-1. 环境变量 `ACP_JUDGE_CONFIG_PATH` 指向的路径；
-2. 否则落在 `nonebot-plugin-localstore` 的插件配置目录下的 `judge_config.yaml`，首次加载自动写出带中文注释的默认模板（与示例文件 [judge_config.example.yaml](../nonebot-plugin-acp-judge/judge_config.example.yaml) 完全一致）。
+1. 环境变量 `ACP_JUDGE_CONFIG_PATH` 指定的路径。
+2. 默认落在 `nonebot-plugin-localstore` 插件配置目录下的 `judge_config.yaml`，首次启动会自动生成带中文注释的模板（范本见 [judge_config.example.yaml](../nonebot-plugin-acp-judge/judge_config.example.yaml)）。
 
-API Key 优先级：环境变量 `ACP_JUDGE_API_KEY` 高于 YAML 里的 `api_key`，生产环境推荐用环境变量注入，避免明文写入配置文件：
+API Key 支持通过环境变量 `ACP_JUDGE_API_KEY` 注入（优先级高于 YAML 中的 `api_key`），推荐这样避免把密钥写进配置文件：
 
 ```bash
 export ACP_JUDGE_API_KEY="按量接口的 Key"
 ```
 
-主要配置项（完整说明见 [judge_config.example.yaml](../nonebot-plugin-acp-judge/judge_config.example.yaml)）：
+常用配置项：
 
-| 键 | 默认值 | 含义 |
+| 配置键 | 默认值 | 说明 |
 | --- | --- | --- |
-| `enabled` | `true` | 总开关；关闭后插件静默待机且注销外审回调 |
-| `interject_enabled` | `true` | 智能插话判定开关 |
+| `enabled` | `true` | 总开关；关闭后静默待机并撤下外审回调 |
+| `interject_enabled` | `true` | 智能插话开关 |
 | `outbound_review_enabled` | `true` | 群聊出站外审开关 |
-| `active_exit_enabled` | `true` | 活跃窗口主动退窗判定开关 |
-| `api_base_url` | OpenAI 兼容根地址 | 判定接口根地址，末尾拼接 `/chat/completions` |
-| `model` | 空 | 判定模型名；留空即待机 |
-| `request_timeout_sec` | `12.0` | 插话／退窗判定请求超时（秒） |
-| `outbound_review_timeout_sec` | `3.5` | 出站外审单次超时（秒，建议低于主插件 4.0s fail-open 上限） |
-| `max_output_tokens` | `80` | 判定最大输出 token |
-| `context_max_tokens` | `6000` | 每群滑窗总量上限，超过即从头部裁剪 |
-| `context_keep_tokens` | `2000` | 截断后保留的最近预算，必须严格小于上限 |
-| `context_idle_trim_sec` | `900` | 静默超过该秒数，下次判定前先裁到最近预算 |
-| `batch_message_threshold` | `5` | 攒够多少条新消息立即判定 |
-| `batch_debounce_sec` | `8.0` | 未攒够时静默多少秒后判定（每条新消息都会重置） |
-| `min_judge_interval_sec` | `15.0` | 同一群两次判定的最小间隔 |
-| `interject_cooldown_sec` | `180.0` | 交棒插话成功后的冷却 |
+| `active_exit_enabled` | `true` | 活跃窗口主动退窗开关 |
+| `api_base_url` | OpenAI 兼容根地址 | 接口根地址，会自动拼接 `/chat/completions` |
+| `model` | 空 | 判定用的模型名；留空即待机 |
+| `request_timeout_sec` | `12.0` | 插话与退窗请求超时（秒） |
+| `outbound_review_timeout_sec` | `3.5` | 出站外审超时（秒，建议低于主插件 4.0 秒放行上限） |
+| `max_output_tokens` | `80` | 判定回复最大输出 token |
+| `context_max_tokens` | `6000` | 单群滑窗上限，超出后从头部裁剪 |
+| `context_keep_tokens` | `2000` | 裁剪后保留的预算，须小于上限 |
+| `context_idle_trim_sec` | `900` | 群内静默超过该秒数后，下次判定前先裁到保留预算 |
+| `batch_message_threshold` | `5` | 攒够多少条新消息立即触发判定 |
+| `batch_debounce_sec` | `8.0` | 未攒够时静默多少秒后判定（有新消息重置） |
+| `min_judge_interval_sec` | `15.0` | 同群两次判定的最小间隔 |
+| `interject_cooldown_sec` | `180.0` | 成功交棒插话后的冷却时间 |
 | `min_meaningful_chars` | `4` | 去掉媒体占位与空白后的最少有效字数 |
-| `recent_fetch_limit` | `30` | 每次从主插件读取的近期消息上限 |
-| `enabled_groups` | `[]` | 非空时只在这些群启用，支持裸群号或 `adapter:群号` |
-| `disabled_groups` | `[]` | 始终排除，优先级高于 `enabled_groups` |
-| `bot_persona_hint` | 空 | 可选一句话，说明机器人称呼与群内角色 |
-| `evaluation_rubric` | 空 | 入场插话与退场退窗共用评估表；留空用内置默认表，非空完整覆盖 |
-| `outbound_review_rubric` | 空 | 出站外审独立评估表；留空用内置默认表，非空完整覆盖 |
-| `system_prompt_override` | 空 | 高级选项，非空时完整替换整段系统提示词 |
+| `recent_fetch_limit` | `30` | 每次从主插件拉取的近期消息上限 |
+| `enabled_groups` | `[]` | 非空时只在列表内群启用，支持裸群号或 `adapter:群号` |
+| `disabled_groups` | `[]` | 强制排除的群，优先级高于 `enabled_groups` |
+| `bot_persona_hint` | 空 | 可选一句话，告诉小模型机器人的称呼与群内定位 |
+| `evaluation_rubric` | 空 | 自定义插话与退窗判断标准；留空用内置默认 |
+| `outbound_review_rubric` | 空 | 自定义出站外审标准；留空用内置默认 |
+| `system_prompt_override` | 空 | 高级项，非空时整段替换系统提示词 |
 
-防呆规则：`context_max_tokens` 下限为 `512`，`context_keep_tokens` 下限为 `256` 且必须严格小于上限；非法组合自动钳位为 `min(keep, max // 2)` 并记 `WARNING`。
-
-## 动作契约与防错机制
-
-- **模式标签**：每轮用户输入首行自动附加 `[模式:插话判定]`、`[模式:出站外审]` 或 `[模式:退窗判定]`。
-- **首行动作词白名单**：只接受当前模式允许的动作词（也兼容 `ACTION: 理由`／`ACTION：理由` 写法），跨模式越权词或夹带自然语言前缀的回复一律拒绝并走安全兜底：
-  - 插话判定兜底：保持静默（不触发插话）；
-  - 出站外审兜底：fail-open 放行（不阻断、不退窗）；
-  - 退窗判定兜底：保持留窗（不误关窗）。
-- **纯表情零开销放行**：外审收到无正文的纯表情出站时直接放行，不发起请求。
-- **外审无锁等待**：若该群滑窗正被定时判定持锁，外审直接读取快照并发判定，避免拖慢出站响应。
+防呆限制：`context_max_tokens` 下限为 `512`，`context_keep_tokens` 下限为 `256` 且必须小于上限；配错时会自动修正为 `min(keep, max // 2)` 并打 `WARNING` 日志。
 
 ## 测试
 
-在主仓库根目录下执行（全离线，使用 `httpx.MockTransport` 与桥接替身，不发起任何外网请求）：
+在主仓库根目录执行（全离线，不发外网请求）：
 
 ```bash
 PYTHONPATH="nonebot-plugin-acp-judge:." python -B -m unittest discover -s nonebot-plugin-acp-judge/tests -t nonebot-plugin-acp-judge/tests -v

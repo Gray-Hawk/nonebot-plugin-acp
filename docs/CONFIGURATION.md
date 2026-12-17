@@ -110,19 +110,46 @@ AGENT_ACP_MODEL=
 
 ### 3.1 触发方式与活跃窗口
 
-- **私聊**：默认 `private_trigger: all`；改成 `allowlist` 后只响应 `user_lists.yaml` 里 `allow_users` 的复合 ID（如 `qqtpc:10001`，详见下方身份域说明）。
-- **群聊**：默认 `group_trigger: keyword`，支持 `@`、引用机器人，或在消息本体中包含 `keywords`（默认 `["/ai"]`，不扫引用和合并转发内容）；改成 `at` 后只认 `@` 和引用。
-- **忽略前缀**：以 `ignore_prefix`（默认 `["."]`）开头的消息直接忽略。
-- **滑动活跃窗口**：群聊里机器人被唤起并回复后自动开窗（默认 300 秒，通过 `active_session_ttl_sec` 调整，重启生效）。窗口内有新对话会刷新倒计时；也可设置 `active_session_timeout_sec` 限制隐式续期的最长总时长。
+以下配置项均位于 `chat_config.yaml`：
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `private_trigger` | `all` | 私聊触发模式：`all`（全部）或 `allowlist`（仅响应 `user_lists.yaml` 中的 `allow_users`，见 3.3） |
+| `group_trigger` | `keyword` | 群聊触发模式：`keyword`（`@`、引用或正文含 `keywords`，不扫引用与合并转发）或 `at`（仅 `@` 与引用） |
+| `keywords` | `["/ai"]` | 群聊触发关键词列表，仅在 `group_trigger: keyword` 时生效 |
+| `ignore_prefix` | `["."]` | 以这些前缀开头的公私聊消息直接忽略 |
+| `active_session_ttl_sec` | `300` | 群聊被唤起并回复后的滑动活跃窗口时长（秒），窗口内新对话刷新倒计时（重启生效） |
+| `active_session_timeout_sec` | `0` | 活跃窗口隐式续期的最长总时长（秒），`0` 表示不限 |
 
 ### 3.2 身份标签与结构化 `@`
 
-发给模型的聊天记录会按运行时账号和名单自动贴身份标签，避免改昵称冒充：
+发给模型的聊天记录会按运行时账号和名单自动贴标签，避免改昵称冒充（身份标签按优先级由高到低命中）：
 
-- 群聊标签优先级：`[我]`（机器人自己）> `[其他BOT]`（`known_bots` 或其他 bot）> `[主人]` / `[管理员]` / `[普通用户]`。
-- `[主人]` 是 `admin_users` 中由可选 `master_users` 划出的展示标签（未设 `master_users` 时管理员统一标 `[主人]`，显式设 `[]` 则统一标 `[管理员]`）；管理命令权限仍以 `admin_users` 为准（`gemini_strict_mode` 除外，只认显式 `master_users`）。
-- `[有人@我]` 只在群聊消息确实包含指向机器人的结构化 `At` 段时出现，手打 `@`、`@全体` 或引用里的旧 `@` 不会误触发。
-- **统一复合 ID 与身份域**：`user_lists.yaml` 中的全部名单（`blacklist`、`known_bots`、`private_allow`、`allow_users`、`allow_groups`、`admin_users`、`master_users`）统一采用 `<域>:<ID>` 复合 ID，其中 `qqtpc` 为 QQ 第三方客户端通用域（覆盖 `onebotv11`／`onebotv12`／`milky`／`icqq`，协议间互通匹配，填写旧适配器名同样生效）；官方 QQ 使用 `qq`，其他平台各自隔离。`blacklist` 的群键与成员均须带前缀，建议加引号避免冒号后误加空格（如 `{"qqtpc:10001": ["qqtpc:20002"]}`）。漏写冒号或旧版裸 ID 会在启动加载和 `nb-acp check` 中输出告警并跳过。
+| 标签 | 优先级 | 判定来源与说明 |
+| --- | --- | --- |
+| `[我]` | 1（最高） | 机器人自身账号 |
+| `[其他BOT]` | 2 | 命中 `known_bots` 或平台标记为 bot 的账号 |
+| `[主人]` | 3 | 命中 `admin_users` 且属于可选子集 `master_users`（未设 `master_users` 时管理员统一标 `[主人]`） |
+| `[管理员]` | 4 | 命中 `admin_users` 且不在显式 `master_users` 中（显式设 `[]` 时全部标 `[管理员]`） |
+| `[普通用户]` | 5 | 其余账号 |
+| `[有人@我]` | 独立标记 | 仅群聊消息包含指向机器人的结构化 `At` 段时出现；手打 `@`、`@全体` 或引用里的旧 `@` 不触发 |
+
+> 权限口径：`[主人]` 与 `[管理员]` 仅影响提示词展示标签，管理命令权限统一看 `admin_users`（`gemini_strict_mode` 除外，只认显式 `master_users`）。
+
+### 3.3 统一复合 ID 与身份域
+
+`user_lists.yaml` 中的全部名单统一采用 `<域>:<ID>` 复合 ID，漏写冒号或旧版裸 ID 会在启动加载与 `nb-acp check` 中输出告警并跳过：
+
+| 身份域前缀 | 适用平台／协议 | 互通说明 |
+| --- | --- | --- |
+| `qqtpc` | QQ 第三方客户端（`onebotv11`、`onebotv12`、`milky`、`icqq`） | 同域内自动互通；填写旧适配器名（如 `milky:10001`）同样生效 |
+| `qq` | 官方 QQ 适配器 | 与 `qqtpc` 及其他平台严格隔离 |
+| `<adapter>` | 其他 NoneBot 适配器 | 按适配器名各自隔离 |
+
+| 名单键（`user_lists.yaml`） | 格式与示例 |
+| --- | --- |
+| `allow_users`、`allow_groups`、`admin_users`、`master_users`、`known_bots`、`private_allow` | 复合 ID 列表，如 `["qqtpc:10001"]` |
+| `blacklist` | 群键与成员均须为复合 ID，建议加引号避免冒号后误加空格，如 `{"qqtpc:10001": ["qqtpc:20002"]}` |
 
 ---
 

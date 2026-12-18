@@ -63,9 +63,10 @@ class JudgeConfig:
     api_base_url: str = DEFAULT_API_BASE_URL
     api_key: str = ""
     model: str = ""
+    reasoning_effort: str = "low"
     request_timeout_sec: float = 12.0
     outbound_review_timeout_sec: float = 3.5
-    max_output_tokens: int = 80
+    max_output_tokens: int = 256
     temperature: float = 0.2
     context_max_tokens: int = 6000
     context_keep_tokens: int = 2000
@@ -159,9 +160,10 @@ def render_config_yaml() -> str:
         'api_base_url: "https://api.openai.com/v1"\n'
         'api_key: ""\n'
         'model: ""\n'
+        'reasoning_effort: "low"          # 推理等级；不需要时设 "" 可跳过上送\n'
         "request_timeout_sec: 12.0\n"
         "outbound_review_timeout_sec: 3.5 # 外审单次请求上限，建议低于主插件 4.0s 超时\n"
-        "max_output_tokens: 80\n"
+        "max_output_tokens: 256\n"
         "temperature: 0.2\n"
         "\n"
         "# 追加滑窗上下文（前缀缓存友好：未触发截断时历史前缀逐字节不变）\n"
@@ -288,11 +290,12 @@ def parse_config(doc: dict, *, api_key_override: str | None = None) -> JudgeConf
         or DEFAULT_API_BASE_URL,
         api_key=api_key,
         model=_as_str(doc.get("model"), "").strip(),
+        reasoning_effort=_as_str(doc.get("reasoning_effort"), "low").strip().lower(),
         request_timeout_sec=_as_float(doc.get("request_timeout_sec"), 12.0, minimum=0.1),
         outbound_review_timeout_sec=_as_float(
             doc.get("outbound_review_timeout_sec"), 3.5, minimum=0.2
         ),
-        max_output_tokens=_as_int(doc.get("max_output_tokens"), 80, minimum=1),
+        max_output_tokens=_as_int(doc.get("max_output_tokens"), 256, minimum=1),
         temperature=_as_float(doc.get("temperature"), 0.2),
         context_max_tokens=max_tokens,
         context_keep_tokens=keep_tokens,

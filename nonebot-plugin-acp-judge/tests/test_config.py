@@ -51,6 +51,8 @@ class ConfigTemplateTests(unittest.TestCase):
         self.assertEqual(doc["outbound_review_rubric"], "")
         self.assertNotIn("exit_window_rubric", doc)
         self.assertEqual(doc["api_key"], "")
+        self.assertEqual(doc["reasoning_effort"], "low")
+        self.assertEqual(doc["max_output_tokens"], 256)
 
     def test_template_comments_contain_all_default_rubrics(self) -> None:
         text = render_config_yaml()
@@ -91,6 +93,8 @@ class ConfigLoadTests(unittest.TestCase):
         self.assertEqual(config.api_base_url, "https://api.openai.com/v1")
         self.assertEqual(config.api_key, "")
         self.assertEqual(config.model, "")
+        self.assertEqual(config.reasoning_effort, "low")
+        self.assertEqual(config.max_output_tokens, 256)
         self.assertEqual(config.outbound_review_timeout_sec, 3.5)
         self.assertEqual(config.context_max_tokens, 6000)
         self.assertEqual(config.context_keep_tokens, 2000)
@@ -148,6 +152,7 @@ class ConfigLoadTests(unittest.TestCase):
         self._dump(
             {
                 "interject_enabled": False,
+                "reasoning_effort": " HIGH ",
                 "outbound_review_enabled": False,
                 "active_exit_enabled": False,
                 "outbound_review_timeout_sec": 2.2,
@@ -166,6 +171,8 @@ class ConfigLoadTests(unittest.TestCase):
         config = load_config(self.path)
 
         self.assertFalse(config.interject_enabled)
+        self.assertEqual(config.reasoning_effort, "high")
+        self.assertEqual(parse_config({"reasoning_effort": ""}).reasoning_effort, "")
         self.assertFalse(config.outbound_review_enabled)
         self.assertFalse(config.active_exit_enabled)
         self.assertEqual(config.outbound_review_timeout_sec, 2.2)

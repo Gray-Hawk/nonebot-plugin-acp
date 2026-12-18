@@ -107,12 +107,16 @@ def build_system_prompt(config: JudgeConfig) -> str:
 
 def build_payload(config: JudgeConfig, messages: list[dict]) -> dict:
     """纯文本请求体：不传 response_format 与 tools，兼容一切 OpenAI 兼容端点。"""
-    return {
+    payload: dict = {
         "model": config.model,
         "messages": messages,
         "max_tokens": config.max_output_tokens,
         "temperature": config.temperature,
     }
+    effort = config.reasoning_effort.strip()
+    if effort:
+        payload["reasoning_effort"] = effort
+    return payload
 
 
 def parse_decision(

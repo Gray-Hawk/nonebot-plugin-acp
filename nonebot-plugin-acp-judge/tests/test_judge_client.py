@@ -90,6 +90,13 @@ class SystemPromptTests(unittest.TestCase):
         self.assertEqual(payload["temperature"], 0.1)
         self.assertNotIn("response_format", payload)
         self.assertNotIn("tools", payload)
+        self.assertEqual(payload["reasoning_effort"], "low")
+
+    def test_payload_omits_reasoning_effort_when_empty(self) -> None:
+        config = make_config(reasoning_effort="")
+        payload = judge_client.build_payload(config, [{"role": "user", "content": "hi"}])
+
+        self.assertNotIn("reasoning_effort", payload)
 
 
 class ParseDecisionTests(unittest.TestCase):

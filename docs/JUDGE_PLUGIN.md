@@ -53,9 +53,10 @@ export ACP_JUDGE_API_KEY="按量接口的 Key"
 | `active_exit_enabled` | `true` | 活跃窗口主动退窗开关 |
 | `api_base_url` | OpenAI 兼容根地址 | 接口根地址，会自动拼接 `/chat/completions` |
 | `model` | 空 | 判定用的模型名；留空即待机 |
+| `reasoning_effort` | `low` | 推理等级（解析时去空格转小写）；设 `""` 可跳过上送 |
 | `request_timeout_sec` | `12.0` | 插话与退窗请求超时（秒） |
 | `outbound_review_timeout_sec` | `3.5` | 出站外审超时（秒，建议低于主插件 4.0 秒放行上限） |
-| `max_output_tokens` | `80` | 判定回复最大输出 token |
+| `max_output_tokens` | `256` | 判定回复最大输出 token（部分接口会将推理 token 计入该上限） |
 | `context_max_tokens` | `6000` | 单群滑窗上限，超出后从头部裁剪 |
 | `context_keep_tokens` | `2000` | 裁剪后保留的预算，须小于上限 |
 | `context_idle_trim_sec` | `900` | 群内静默超过该秒数后，下次判定前先裁到保留预算 |

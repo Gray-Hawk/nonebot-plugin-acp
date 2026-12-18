@@ -19,7 +19,7 @@ STAGE_ROOT_FILES = (
     "media_config.example.yaml", "user_lists.example.yaml", "approval_policy.example.yaml",
     "mcp_tools.example.yaml", "wake_limits.example.yaml", "feedback_rules.example.yaml",
 )
-_TOP_LEVEL_RUNTIME = {"__init__.py", "adapter_norm.py", "bridge_api.py", "config.py", "setup_cli.py", "utils.py", "cli.py"}
+_TOP_LEVEL_RUNTIME = {"__init__.py", "adapter_norm.py", "bridge_api.py", "config.py", "setup_cli.py", "setup_tui.py", "utils.py", "cli.py"}
 _RUNTIME_DIRS = {"core", "handlers", "mcp", "memory", "tasks", "skill"}
 
 

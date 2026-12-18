@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterable, Protocol, Sequence, runtime_checkable
@@ -19,7 +20,9 @@ __all__ = [
     "EmbeddingError",
     "EmbeddingWorker",
     "FastEmbedBackend",
+    "apply_hf_endpoint",
     "model_fingerprint",
+    "normalize_hf_endpoint",
 ]
 
 DEFAULT_MODEL_NAME = "BAAI/bge-small-zh-v1.5"
@@ -41,6 +44,32 @@ class EmbeddingBackend(Protocol):
 
     def close(self) -> None:  # pragma: no cover - 协议
         ...
+
+
+def normalize_hf_endpoint(raw: str | None) -> str:
+    """校验并规整 Hugging Face 下载源地址；空串表示沿用默认官方源。"""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    lowered = text.lower()
+    if lowered.startswith("https://"):
+        prefix_len = 8
+    elif lowered.startswith("http://"):
+        prefix_len = 7
+    else:
+        raise ValueError("HF endpoint must start with http:// or https://")
+    cleaned = text.rstrip("/")
+    if len(cleaned) <= prefix_len:
+        raise ValueError("HF endpoint host is empty")
+    return cleaned
+
+
+def apply_hf_endpoint(raw: str | None) -> str:
+    """在首次导入 huggingface_hub 之前写入 HF_ENDPOINT；留空时不覆盖现有环境。"""
+    cleaned = normalize_hf_endpoint(raw)
+    if cleaned:
+        os.environ["HF_ENDPOINT"] = cleaned
+    return cleaned
 
 
 def model_fingerprint(
@@ -195,10 +224,12 @@ class FastEmbedBackend:
         *,
         cache_dir: str | None = None,
         threads: int | None = None,
+        endpoint: str | None = None,
     ) -> None:
         self.model_name = model_name
         self.cache_dir = cache_dir
         self.threads = threads
+        self.endpoint = str(endpoint or "").strip()
         self._model: Any = None
         self._load_lock = threading.Lock()
 
@@ -212,6 +243,11 @@ class FastEmbedBackend:
         with self._load_lock:
             if self._model is not None:
                 return self._model
+            if self.endpoint:
+                try:
+                    apply_hf_endpoint(self.endpoint)
+                except ValueError as exc:
+                    raise EmbeddingError(f"invalid AGENT_MEMORY_HF_ENDPOINT: {exc}") from exc
             try:
                 from fastembed import TextEmbedding  # noqa: PLC0415 - 懒加载
             except Exception as exc:  # noqa: BLE001 - 依赖缺失
@@ -223,7 +259,9 @@ class FastEmbedBackend:
                     threads=self.threads,
                 )
             except Exception as exc:  # noqa: BLE001 - 模型不可用
-                raise EmbeddingError(f"fastembed load failed: {type(exc).__name__}") from exc
+                raise EmbeddingError(
+                    f"fastembed load failed: {type(exc).__name__} (check network or AGENT_MEMORY_HF_ENDPOINT)"
+                ) from exc
         return self._model
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:

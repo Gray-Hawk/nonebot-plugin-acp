@@ -288,7 +288,7 @@ class StrictEntryTests(unittest.IsolatedAsyncioTestCase):
         clear_startup_snapshot()
         self.addCleanup(clear_startup_snapshot)
 
-    async def deliver(self, uid, *, private, strict, lists, text='hello'):
+    async def deliver(self, uid, *, private, strict, lists, text='hello', to_me=False):
         chat_cfg = parse_chat_config({'gemini_strict_mode': strict, 'reply_debounce_sec': 0})
         clear_startup_snapshot()
         dispatched = []
@@ -301,7 +301,7 @@ class StrictEntryTests(unittest.IsolatedAsyncioTestCase):
             sent.append(str(message))
             return SimpleNamespace(msg_ids=[])
 
-        evt = SimpleNamespace(message=UniMessage(text), get_user_id=lambda: uid, is_tome=lambda: False)
+        evt = SimpleNamespace(message=UniMessage(text), get_user_id=lambda: uid, is_tome=lambda: to_me)
         with ExitStack() as stack:
             for obj, name, value in [
                 (chat_config, 'load_chat_config', lambda: chat_cfg),
@@ -353,8 +353,8 @@ class StrictEntryTests(unittest.IsolatedAsyncioTestCase):
         dispatched, _ = await self.deliver('44', private=True, strict=False, lists=lists)
         self.assertEqual(len(dispatched), 1)  # private_trigger 缺省 all
         dispatched, _ = await self.deliver('44', private=False, strict=False, lists=lists,
-                                           text='/ai hello')
-        self.assertEqual(len(dispatched), 1)  # 群 allow_groups 空集 = 全部群 + keyword 触发
+                                           text='hello', to_me=True)
+        self.assertEqual(len(dispatched), 1)  # 群 allow_groups 空集 = 全部群 + 默认 at 触发
 
     async def test_notice_uses_the_same_gate(self):
         from nonebot.adapters.onebot.v11 import PokeNotifyEvent

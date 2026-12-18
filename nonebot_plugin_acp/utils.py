@@ -2,9 +2,10 @@ import nonebot_plugin_alconna as alconna
 from nonebot.adapters import Event
 
 from .adapter_norm import normalize_adapter_name
+from .config import configured_scope
 from .core.chat_config import gemini_strict_mode, load_chat_config
-from .core.session import composite_matches
-from .core.user_lists import load_user_lists
+from .core.session import composite_matches, same_session_domain
+from .core.user_lists import is_blacklisted, load_user_lists
 
 
 def get_adapter_name(source) -> str:
@@ -49,6 +50,12 @@ def check_isolation(event: Event, target: alconna.Target) -> bool:
     # 匿名/异形事件直接被隔离检查拒绝(不再折叠进 "user" 公共桶)。
     user_id = event.get_user_id() or ""
     adapter_name = get_adapter_name(target)
+
+    if not same_session_domain(adapter_name, configured_scope()):
+        return False
+
+    if target.private and is_blacklisted(adapter_name, None, user_id):
+        return False
 
     if gemini_strict_mode():
         return bool(target.private) and strict_master_allowed(adapter_name, user_id)

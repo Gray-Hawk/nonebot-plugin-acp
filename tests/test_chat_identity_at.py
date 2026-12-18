@@ -183,17 +183,21 @@ class ChatIdentityAtTests(unittest.TestCase):
 
     def test_master_users_parse_semantics(self) -> None:
         absent = user_lists.parse_user_lists(
-            {"admin_users": ["onebotv11:1"]}
+            {"admin_users": ["1"]}
         )
         self.assertIsNone(absent.master_users)  # 缺键 = 沿用整组管理员为主人
         explicit_empty = user_lists.parse_user_lists(
-            {"admin_users": ["onebotv11:1"], "master_users": []}
+            {"admin_users": ["1"], "master_users": []}
         )
         self.assertEqual(explicit_empty.master_users, set())
         split = user_lists.parse_user_lists(
-            {"admin_users": ["onebotv11:1", "onebotv11:2"], "master_users": ["onebotv11:1"]}
+            {"admin_users": ["1", "2"], "master_users": ["1"]}
         )
-        self.assertEqual(split.master_users, {"onebotv11:1"})
+        self.assertEqual(split.master_users, {"qqtpc:1"})
+        multi = user_lists.parse_user_lists(
+            {"admin_users": ["1", "2"], "master_users": ["1", "2"]}
+        )
+        self.assertEqual(multi.master_users, {"qqtpc:1"})
 
     # --- 真实 @ ---
     def test_at_me_mark_sits_before_m_id(self) -> None:

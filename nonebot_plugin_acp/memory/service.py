@@ -149,6 +149,7 @@ class MemoryServiceConfig:
     data_dir: Path | None = None
     model_name: str = DEFAULT_MODEL_NAME
     embedding_cache_dir: Path | None = None
+    hf_endpoint: str = ""
     model_dim: int = 512
     embed_timeout: float = DEFAULT_TIMEOUT_SECONDS
     extract_model: str = ""
@@ -189,6 +190,7 @@ def config_from_plugin_config(plugin_config: Any) -> MemoryServiceConfig:
             if str(getattr(plugin_config, "agent_memory_embedding_cache_dir", "") or "").strip()
             else None
         ),
+        hf_endpoint=str(getattr(plugin_config, "agent_memory_hf_endpoint", "") or "").strip(),
         extract_model=resolve_aux_model(plugin_config),
         admin_enabled=True,
         cross_scope_enabled=bool(
@@ -322,7 +324,11 @@ class MemoryService:
             except OSError as exc:
                 logger.warning("memory: embedding cache dir unavailable ({}): {}", cache_dir, exc)
             self._embedding = EmbeddingWorker(
-                FastEmbedBackend(self._config.model_name, cache_dir=str(cache_dir)),
+                FastEmbedBackend(
+                    self._config.model_name,
+                    cache_dir=str(cache_dir),
+                    endpoint=self._config.hf_endpoint,
+                ),
                 timeout_seconds=self._config.embed_timeout,
                 dim=self._config.model_dim,
             )

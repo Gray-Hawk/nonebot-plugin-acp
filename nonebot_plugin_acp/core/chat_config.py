@@ -8,7 +8,6 @@ from ..config import resolve_custom_dir
 from .config_fields import (
     bool_field,
     choice_field,
-    float_field,
     int_field,
     str_field,
     str_set_field,
@@ -20,14 +19,14 @@ from .config_templates import CHAT_CONFIG_TEMPLATE
 @dataclass(frozen=True)
 class ChatConfig:
     gemini_strict_mode: bool = False  # 重启生效，启动期快照
-    reply_debounce_sec: float = 3.0
-    reply_segment_interval_sec: float = 3.0
+    reply_debounce_sec: int = 3
+    reply_segment_interval_sec: int = 3
     private_trigger: str = "all"
-    group_trigger: str = "keyword"
-    keywords: set[str] = field(default_factory=lambda: {"/ai"})
+    group_trigger: str = "at"
+    keywords: set[str] = field(default_factory=set)
     anchor_max_age_sec: int = 150
     task_anchor_enabled: bool = True
-    reply_delay_for_bot_sec: float = 0.0
+    reply_delay_for_bot_sec: int = 0
     long_reply_forward: bool = True
     rate_limit_emoji_id: int = 96
     active_session_timeout_sec: int = 0
@@ -51,20 +50,14 @@ class ChatConfig:
     def proactive_group_enabled(self, adapter: str, group_id: str) -> bool:
         """该群是否在主动发言范围内（空集 = 全部群）。
 
-        ``proactive_groups`` 条目是 ``adapter:group_id`` 复合键：adapter 段按
-        业务会话域比较（OneBot/Milky/icqq 同域），新旧写法都生效；无冒号的裸
-        群号保留为旧配置兼容。官方 QQ 与其它平台各自隔离。
+        ``proactive_groups`` 在配置中填写裸群号，加载时按 ``AGENT_SCOPE`` 拼为
+        ``{scope}:{group_id}`` 并按业务会话域匹配。
         """
         if not self.proactive_groups:
             return True
         from .session import composite_matches
 
-        return any(
-            composite_matches(entry, adapter, group_id)
-            if ":" in str(entry)
-            else str(entry) == str(group_id)
-            for entry in self.proactive_groups
-        )
+        return any(composite_matches(entry, adapter, group_id) for entry in self.proactive_groups)
 
     def idle_reset_exempt(
         self, adapter: str, *, is_private: bool, user_id: str, group_id: str | None
@@ -92,12 +85,12 @@ def _parse_idle_reset_exempt(raw) -> dict[str, set[str]]:
         return empty
     from nonebot import logger
 
-    from .user_lists import parse_composite_set
+    from .user_lists import parse_scoped_id_set
 
     if not isinstance(raw, dict):
         logger.warning(
             "[ACP config] chat_config.session_idle_reset_exempt 须为 {private: [...], group: [...]} 映射，"
-            f"当前值 {raw!r} 已忽略（旧列表格式请迁移为分键复合 ID）"
+            f"当前值 {raw!r} 已忽略（旧列表格式请迁移为分键裸 ID）"
         )
         return empty
     for extra in raw:
@@ -106,22 +99,24 @@ def _parse_idle_reset_exempt(raw) -> dict[str, set[str]]:
                 f"[ACP config] chat_config.session_idle_reset_exempt 包含未知子键 {extra!r}，已忽略"
             )
     return {
-        "private": parse_composite_set(raw.get("private"), "chat_config.session_idle_reset_exempt.private"),
-        "group": parse_composite_set(raw.get("group"), "chat_config.session_idle_reset_exempt.group"),
+        "private": parse_scoped_id_set(raw.get("private"), "chat_config.session_idle_reset_exempt.private"),
+        "group": parse_scoped_id_set(raw.get("group"), "chat_config.session_idle_reset_exempt.group"),
     }
 
 
 def parse_chat_config(doc: dict) -> ChatConfig:
+    from .user_lists import parse_scoped_id_set
+
     return ChatConfig(
         gemini_strict_mode=bool_field(doc, "gemini_strict_mode", False),
-        reply_debounce_sec=float_field(doc, "reply_debounce_sec", 3.0),
-        reply_segment_interval_sec=float_field(doc, "reply_segment_interval_sec", 3.0, min_v=0.0),
+        reply_debounce_sec=int_field(doc, "reply_debounce_sec", 3),
+        reply_segment_interval_sec=int_field(doc, "reply_segment_interval_sec", 3, min_v=0),
         private_trigger=choice_field(doc, "private_trigger", "all", ("all", "allowlist")),
-        group_trigger=choice_field(doc, "group_trigger", "keyword", ("keyword", "at")),
-        keywords=str_set_field(doc, "keywords", {"/ai"}),
+        group_trigger=choice_field(doc, "group_trigger", "at", ("keyword", "at")),
+        keywords=str_set_field(doc, "keywords", set()),
         anchor_max_age_sec=int_field(doc, "anchor_max_age_sec", 150, min_v=1),
         task_anchor_enabled=bool_field(doc, "task_anchor_enabled", True),
-        reply_delay_for_bot_sec=float_field(doc, "reply_delay_for_bot_sec", 0.0),
+        reply_delay_for_bot_sec=int_field(doc, "reply_delay_for_bot_sec", 0),
         long_reply_forward=bool_field(doc, "long_reply_forward", True),
         rate_limit_emoji_id=int_field(doc, "rate_limit_emoji_id", 96),
         active_session_timeout_sec=int_field(doc, "active_session_timeout_sec", 0),
@@ -135,7 +130,7 @@ def parse_chat_config(doc: dict) -> ChatConfig:
         proactive_interval_sec=int_field(doc, "proactive_interval_sec", 0),
         proactive_jitter_sec=int_field(doc, "proactive_jitter_sec", 0),
         proactive_window_sec=int_field(doc, "proactive_window_sec", 300, min_v=1),
-        proactive_groups=str_set_field(doc, "proactive_groups", set()),
+        proactive_groups=parse_scoped_id_set(doc.get("proactive_groups"), "chat_config.proactive_groups"),
         mcp_recent_limit_max=int_field(doc, "mcp_recent_limit_max", 50, min_v=1),
         forward_extract_max_chars=int_field(doc, "forward_extract_max_chars", 2000, min_v=1),
         greet_on_join=bool_field(doc, "greet_on_join", False),

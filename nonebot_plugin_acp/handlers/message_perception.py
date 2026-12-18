@@ -203,6 +203,15 @@ async def handle_perception(bot: Bot, event: Event):
     if user_id == str(bot.self_id):
         return
 
+    from ..config import configured_scope
+    from ..core.session import same_session_domain
+    from ..core.user_lists import is_blacklisted
+
+    if not same_session_domain(adapter_name, configured_scope()):
+        return
+    if target.private and is_blacklisted(adapter_name, None, user_id):
+        return
+
     try:
         uni_msg = alconna.UniMessage.generate_without_reply(event=event, bot=bot)
     except Exception:

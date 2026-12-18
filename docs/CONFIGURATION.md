@@ -5,7 +5,8 @@
 初次配置建议直接运行内置向导和只读检查命令：
 
 ```bash
-nb-acp           # 交互式配置向导（加 --dry-run 可先预览）
+nb-acp           # 全屏 TUI 配置实用程序（--plain 退回纯文本，--dry-run 仅预览）
+nb-acp init      # 直达“初始化配置”标签页（首次部署推荐）
 nb-acp check     # 只读检查 .env、pyproject.toml 与各 YAML 配置是否一致
 ```
 
@@ -80,7 +81,8 @@ AGENT_ACP_MODEL=
 
 ### 1.4 模型与上下文开关
 
-- `AGENT_ACP_MODEL`：可选主会话模型标识，留空跟随对端默认；单列表后端填模型名，分组后端填 `提供商/模型`。
+- `AGENT_SCOPE`：本实例绑定的唯一业务平台作用域（默认 `qqtpc`，覆盖 `onebotv11`／`onebotv12`／`milky`／`icqq`；官方 QQ 填 `qq`，其他平台填对应适配器名），重启生效。其他作用域的入站事件会被忽略。
+- `AGENT_ACP_MODEL`：可选主会话模型名称，留空跟随对端默认；根据不同后端传入要求填写模型名或 `提供商/模型`。
 - `AGENT_AUX_MODEL`：可选辅助轻量模型，供长期记忆后台抽取和 L2 智能审批共用；留空跟随对端默认。
 - `AGENT_ACP_COMPAT_MODE` / `AGENT_ACP_COMPAT_INCLUDE`：当对端不支持自定义动态上下文扩展时，会自动以独立文本块附带动态信息；设为 `true` 可强制文本模式，并按需挑选段落（`memory`、`recentReferences`、`taskNotes`、`pinnedTasks`）。
 
@@ -90,13 +92,13 @@ AGENT_ACP_MODEL=
 
 运行时配置默认存放在 `nonebot-plugin-localstore` 提供的插件数据目录（Linux 通常为 `~/.local/share/nonebot2/nonebot_plugin_acp/`）；若在 `.env` 指定了 `AGENT_PLUGIN_CUSTOM_DIR`，则统一落在该目录下。
 
-首次启动会自动补齐核心 YAML 模板。管理员发送 `/reload-config` 可热重载运行期配置，若文件校验出错会保留上一份有效配置，不会把服务打挂。
+首次启动会自动补齐核心 YAML 模板，每项配置的首行注释均以 `【中文名】` 标注，与 `nb-acp` 界面保持同一套中文名称。管理员发送 `/reload-config` 可热重载运行期配置，若文件校验出错会保留上一份有效配置，不会把服务打挂。
 
 | 文件 | 作用 | 自动生成 | 生效方式 |
 | --- | --- | --- | --- |
 | `.env`（范本 [.env.example](../.env.example)） | 后端类型、启动命令／URL、工作区、模型、MCP 监听、记忆开关与外部 Key | 否（可用 `nb-acp` 生成） | 重启生效 |
 | `chat_config.yaml`（范本 [chat_config.example.yaml](../chat_config.example.yaml)） | 触发方式、防抖节流、闲置压缩／清理、主动巡查、`gemini_strict_mode` | 是 | 热重载（`gemini_strict_mode`、`active_session_ttl_sec` 需重启） |
-| `user_lists.yaml`（范本 [user_lists.example.yaml](../user_lists.example.yaml)） | 白名单、群黑名单、已知 bot、`admin_users` 与 `master_users` | 是 | 热重载 |
+| `user_lists.yaml`（范本 [user_lists.example.yaml](../user_lists.example.yaml)） | 白名单、黑名单、已知 bot、`admin_users` 与 `master_users` | 是 | 热重载 |
 | `misc_config.yaml`（范本 [misc_config.example.yaml](../misc_config.example.yaml)） | 文本截断、单条长度、群档案开关、表情库开关、`bot_name` 指令前缀 | 是 | 热重载（`sticker_enabled` 等启动期项需重启） |
 | `media_config.yaml`（范本 [media_config.example.yaml](../media_config.example.yaml)） | 图片压缩阶梯、动图抽帧上限、本地媒体白名单目录 | 是 | 热重载（缓存目录等需重启） |
 | `approval_policy.yaml`（范本 [approval_policy.example.yaml](../approval_policy.example.yaml)） | L1／L2／L3 三层审批开关、只读白名单目录、L2 自定义自然语言规则 | 是 | 热重载 |
@@ -115,8 +117,8 @@ AGENT_ACP_MODEL=
 | 配置项 | 类型 | 配置 | 说明 |
 | --- | --- | --- | --- |
 | `private_trigger` | `str`（枚举） | `all`\*／`allowlist` | 私聊触发模式：`all`（全部）或 `allowlist`（仅响应 `user_lists.yaml` 中的 `allow_users`，见 3.3） |
-| `group_trigger` | `str`（枚举） | `keyword`\*／`at` | 群聊触发模式：`keyword`（`@`、引用或正文含 `keywords`，不扫引用与合并转发）或 `at`（仅 `@` 与引用） |
-| `keywords` | `list[str]` | `["/ai"]`\* | 群聊触发关键词列表，仅在 `group_trigger: keyword` 时生效 |
+| `group_trigger` | `str`（枚举） | `at`\*／`keyword` | 群聊触发模式：`at`（仅 `@` 与引用）或 `keyword`（`@`、引用或正文含 `keywords`，不扫引用与合并转发） |
+| `keywords` | `list[str]` | `[]`\* | 群聊触发关键词列表，仅在 `group_trigger: keyword` 时生效 |
 | `ignore_prefix` | `list[str]` | `["."]`\* | 以这些前缀开头的公私聊消息直接忽略 |
 | `active_session_ttl_sec` | `int`（≥ 1） | `300`\* | 群聊被唤起并回复后的滑动活跃窗口时长（秒），窗口内新对话刷新倒计时（重启生效） |
 | `active_session_timeout_sec` | `int`（≥ 0） | `0`\* | 活跃窗口隐式续期的最长总时长（秒），`0` 表示不限 |
@@ -129,27 +131,26 @@ AGENT_ACP_MODEL=
 | --- | --- | --- |
 | `[我]` | 1（最高） | 机器人自身账号 |
 | `[其他BOT]` | 2 | 命中 `known_bots` 或平台标记为 bot 的账号 |
-| `[主人]` | 3 | 命中 `admin_users` 且属于可选子集 `master_users`（未设 `master_users` 时管理员统一标 `[主人]`） |
+| `[主人]` | 3 | 命中 `admin_users` 且为可选键 `master_users` 指定的唯一主人（仅第一条有效条目生效，未设时管理员统一标 `[主人]`） |
 | `[管理员]` | 4 | 命中 `admin_users` 且不在显式 `master_users` 中（显式设 `[]` 时全部标 `[管理员]`） |
 | `[普通用户]` | 5 | 其余账号 |
 | `[有人@我]` | 独立标记 | 仅群聊消息包含指向机器人的结构化 `At` 段时出现；手打 `@`、`@全体` 或引用里的旧 `@` 不触发 |
 
-> 权限口径：`[主人]` 与 `[管理员]` 仅影响提示词展示标签，管理命令权限统一看 `admin_users`（`gemini_strict_mode` 除外，只认显式 `master_users`）。
+> 权限口径：`[主人]` 与 `[管理员]` 仅影响提示词展示标签，`master_users` 仅支持单个主人账号（填写多项时按书写顺序仅第一条生效并输出告警）；管理命令权限统一看 `admin_users`（`gemini_strict_mode` 除外，只认显式 `master_users`）。
 
-### 3.3 统一复合 ID 与身份域
+### 3.3 平台作用域与裸 ID
 
-`user_lists.yaml` 中的全部名单统一采用 `<域>:<ID>` 复合 ID，漏写冒号或旧版裸 ID 会在启动加载与 `nb-acp check` 中输出告警并跳过：
+单实例通过 `.env` 的 `AGENT_SCOPE` 绑定唯一业务平台作用域（默认 `qqtpc`）。`user_lists.yaml` 与 `chat_config.yaml` 中的全部名单统一填写**不含域前缀的裸 ID**（如 `"10001"`），插件加载进内存时自动附加作用域前缀；带冒号或格式非法的条目会在启动加载与 `nb-acp check` 中输出告警并跳过：
 
-| 身份域前缀 | 适用平台／协议 | 互通说明 |
+| `AGENT_SCOPE` | 适用平台／协议 | 互通说明 |
 | --- | --- | --- |
-| `qqtpc` | QQ 第三方客户端（`onebotv11`、`onebotv12`、`milky`、`icqq`） | 同域内自动互通；填写旧适配器名（如 `milky:10001`）同样生效 |
+| `qqtpc`（默认） | QQ 第三方客户端（`onebotv11`、`onebotv12`、`milky`、`icqq`） | 同域内自动互通，切换协议端无需改名单或会话库 |
 | `qq` | 官方 QQ 适配器 | 与 `qqtpc` 及其他平台严格隔离 |
 | `<adapter>` | 其他 NoneBot 适配器 | 按适配器名各自隔离 |
 
 | 名单键（`user_lists.yaml`） | 格式与示例 |
 | --- | --- |
-| `allow_users`、`allow_groups`、`admin_users`、`master_users`、`known_bots`、`private_allow` | 复合 ID 列表，如 `["qqtpc:10001"]` |
-| `blacklist` | 群键与成员均须为复合 ID，建议加引号避免冒号后误加空格，如 `{"qqtpc:10001": ["qqtpc:20002"]}` |
+| `blacklist`、`known_bots`、`private_allow`、`allow_users`、`allow_groups`、`admin_users`、`master_users` | 裸 ID 列表，如 `["10001"]`（其中 `blacklist` 为全局黑名单，覆盖所有群聊与私聊：群聊软拉黑，私聊静默丢弃） |
 
 ---
 
@@ -165,15 +166,15 @@ AGENT_ACP_MODEL=
 
 ### 4.2 保护长期私聊不被自动清理
 
-`session_idle_reset_sec` 同时覆盖群聊与私聊。如果想长期保留与主人的私聊上下文，在 `chat_config.yaml` 加入豁免名单即可（`nb-acp` 向导第 4 步也能直接勾）：
+`session_idle_reset_sec` 同时覆盖群聊与私聊。如果想长期保留与主人的私聊上下文，在 `chat_config.yaml` 加入豁免名单即可（在 `nb-acp` 的“初始化配置”里也能直接开启）：
 
 ```yaml
 session_idle_reset_exempt:
-  private: ["qqtpc:10001"]
+  private: ["10001"]
   group: []
 ```
 
-- 豁免项按 `private`（私聊）与 `group`（群聊）两个子键分开填写复合 ID（如 `"qqtpc:10001"`，同域互通；私聊与群聊互不豁免）。旧版扁平列表格式（如 `["private:10001"]`）已失效，启动加载与 `nb-acp check` 会输出告警并忽略。
+- 豁免项按 `private`（私聊）与 `group`（群聊）两个子键分开填写不含前缀的裸 ID（如 `"10001"`，作用域由 `AGENT_SCOPE` 统一指定；私聊与群聊互不豁免）。带前缀或旧版扁平列表格式在启动加载与 `nb-acp check` 中会输出告警并忽略。
 - 豁免名单和 `/delay`、`/resume` 命令都只控制定时清理，不影响定时压缩。
 
 ---
@@ -253,7 +254,7 @@ session_idle_reset_exempt:
 
 长期记忆默认关闭，需要安装 `[memory]` 依赖并在 `.env` 设置 `AGENT_MEMORY_ENABLED=true`。
 
-- **存储与隔离**：事实存 SQLite，向量检索用本地嵌入模型（默认 `BAAI/bge-small-zh-v1.5`，缓存落在 `<localstore 缓存目录>/fastembed`）。默认按群聊／私聊严格隔离；设为 `AGENT_MEMORY_CROSS_SCOPE_ENABLED=true` 时，允许跨会话召回当前发言者本人标记为 `shareable` 的非隐私事实（`private` 事实永不跨会话）。
+- **存储与隔离**：事实存 SQLite，向量检索用本地嵌入模型（默认 `BAAI/bge-small-zh-v1.5`，缓存落在 `<localstore 缓存目录>/fastembed`）。如需更换模型下载源（如国内镜像），可在 `nb-acp` 配置向导中选择或在 `.env` 设置 `AGENT_MEMORY_HF_ENDPOINT`（留空走官方源 `https://huggingface.co`；向导在落盘后也会提示是否立即预下载默认模型）。若同进程有其它插件更早导入 `huggingface_hub`，请改在启动环境中直接设置 `HF_ENDPOINT`。默认按群聊／私聊严格隔离；设为 `AGENT_MEMORY_CROSS_SCOPE_ENABLED=true` 时，允许跨会话召回当前发言者本人标记为 `shareable` 的非隐私事实（`private` 事实永不跨会话）。
 - **召回与抽取**：每轮现场召回相关事实。后台抽取在独立会话中运行，累计消息达到阈值、会话压缩后以及闲置清理前 5 分钟自动触发。需要独立指定抽取模型时设置 `AGENT_AUX_MODEL`（`standard` v2、`agy_stdio` 支持切模型；未声明关闭或不支持切模型的 v1 后端会自动跳过或沿用默认模型）。
 - **命令行管理 `agent-memory`**：通过本机 Unix socket（默认 `<localstore 数据目录>/memory/long_term/admin.sock`，自定义目录传 `--socket` 或 `AGENT_MEMORY_SOCKET`）操作运行中的机器人：
 
@@ -309,6 +310,6 @@ python scripts/migrate_module_rename.py \
 
 - **装完启动没反应**：跑一次 `nb-acp check`，多半是 `pyproject.toml` 没登记 `nonebot_plugin_acp` 或还留着旧包名。
 - **启动报错退出**：检查 `AGENT_ACP_BACKEND` 与对应必填项（远程地址用 `ws://`、stdio 后端多填了 URL 或 bearer、`AGENT_ACP_CWD` 写了相对路径都会直接报错）。
-- **发消息或管理命令没响应**：检查是否开了 `gemini_strict_mode: true` 却漏填 `master_users`、消息开头命中 `ignore_prefix`、`user_lists.yaml` 漏写复合 ID 前缀或前缀不对（可先跑 `nb-acp check` 排查），或者 `misc_config.yaml` 配了 `bot_name` 命令前缀。
+- **发消息或管理命令没响应**：检查 `.env` 的 `AGENT_SCOPE` 是否与当前接入的协议端匹配、是否开了 `gemini_strict_mode: true` 却漏填 `master_users`、消息开头命中 `ignore_prefix`、`user_lists.yaml` 是否误带域前缀或格式非法（可先跑 `nb-acp check` 排查），或者 `misc_config.yaml` 配了 `bot_name` 命令前缀。
 - **`/ping` 超时或失败**：看 NoneBot 日志里的 `[ACP]` 输出；使用 `standard_stdio` 时确认已装 `[acp-stdio]` 且可执行文件有运行权限。
 - **`agent-memory` 连不上**：确认 NoneBot 处于运行状态且开启了 `AGENT_MEMORY_ENABLED=true`；自定义数据目录需通过 `--socket` 或 `AGENT_MEMORY_SOCKET` 指定 socket 路径。

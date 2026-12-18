@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 # 发布模块名：仅用于 localstore 调用栈缺失时的按名兜底；实际导入名由包目录决定。
 PLUGIN_MODULE_NAME = "nonebot_plugin_acp"
+DEFAULT_SCOPE = "qqtpc"
 CompatField = Literal['memory', 'recentReferences', 'taskNotes', 'pinnedTasks']
 COMPAT_FIELDS: tuple[CompatField, ...] = ('memory', 'recentReferences', 'taskNotes', 'pinnedTasks')
 
@@ -30,6 +31,8 @@ class Config(BaseModel):
     """AGENT_API_TIMEOUT：单次上游请求超时秒数。"""
 
     agent_acp_backend: Literal["standard", "standard_stdio", "agy_stdio"] | None = Field(None, alias="agent_acp_backend")
+    agent_scope: str = Field(default=DEFAULT_SCOPE, alias="agent_scope")
+    """AGENT_SCOPE：本实例绑定的唯一业务平台作用域（默认 qqtpc，覆盖 OneBot v11/v12、Milky、icqq）；重启生效。"""
     agent_acp_url: str = Field("", alias="agent_acp_url")
     agent_acp_cwd: str = Field("/", alias="agent_acp_cwd")
     agent_acp_bearer: SecretStr = Field(default=SecretStr(""), alias="agent_acp_bearer")
@@ -45,6 +48,8 @@ class Config(BaseModel):
     agent_memory_data_dir: str = Field("", alias="agent_memory_data_dir")
     agent_memory_embedding_model: str = Field("BAAI/bge-small-zh-v1.5", alias="agent_memory_embedding_model")
     agent_memory_embedding_cache_dir: str = Field("", alias="agent_memory_embedding_cache_dir")
+    agent_memory_hf_endpoint: str = Field("", alias="agent_memory_hf_endpoint")
+    """AGENT_MEMORY_HF_ENDPOINT：嵌入模型的 Hugging Face 下载源地址；留空使用官方源。"""
     agent_aux_model: str = Field("", alias="agent_aux_model")
     """AGENT_AUX_MODEL：内部辅助轻量模型标识，统一供记忆抽取与 L2 智能审批等可选功能共用。"""
     agent_memory_cross_scope_enabled: bool = Field(False, alias="agent_memory_cross_scope_enabled")
@@ -63,6 +68,16 @@ class Config(BaseModel):
 
     @model_validator(mode="after")
     def _validate_acp(self):
+        from .adapter_norm import valid_scope
+
+        raw_scope = (self.agent_scope or "").strip()
+        if not raw_scope:
+            self.agent_scope = DEFAULT_SCOPE
+        else:
+            parsed_scope = valid_scope(raw_scope)
+            if parsed_scope is None:
+                raise ValueError("AGENT_SCOPE must contain only letters, digits, '_' or '-'")
+            self.agent_scope = parsed_scope
         if self.agent_acp_backend is None:
             if (self.agent_acp_url or self.agent_acp_bearer.get_secret_value()
                     or self.agent_acp_argv or self.agent_acp_env or self.agent_acp_elicitation_form
@@ -120,6 +135,13 @@ def resolve_aux_model(cfg: Config | None = None) -> str:
     """读取内部辅助轻量模型标识（AGENT_AUX_MODEL；留空跟随对端默认）。"""
     target = plugin_config if cfg is None else cfg
     return str(getattr(target, "agent_aux_model", "") or "").strip()
+
+
+def configured_scope(cfg: Config | None = None) -> str:
+    """读取当前实例绑定的唯一业务平台作用域（小写，缺省 qqtpc）。"""
+    target = plugin_config if cfg is None else cfg
+    raw = str(getattr(target, "agent_scope", "") or "").strip().lower()
+    return raw or DEFAULT_SCOPE
 
 
 plugin_config = get_plugin_config(Config)

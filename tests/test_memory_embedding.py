@@ -216,5 +216,29 @@ class CloseRaceTests(unittest.TestCase):
         asyncio.run(run())
 
 
+class HfEndpointTests(unittest.TestCase):
+    def test_normalize_and_apply_hf_endpoint(self) -> None:
+        import os
+        from unittest.mock import patch
+        from nonebot_plugin_acp.memory.embedding import apply_hf_endpoint, normalize_hf_endpoint
+
+        self.assertEqual(normalize_hf_endpoint(""), "")
+        self.assertEqual(normalize_hf_endpoint("   "), "")
+        self.assertEqual(normalize_hf_endpoint("https://hf-mirror.com///"), "https://hf-mirror.com")
+        self.assertEqual(normalize_hf_endpoint("http://127.0.0.1:8000/"), "http://127.0.0.1:8000")
+        with self.assertRaises(ValueError):
+            normalize_hf_endpoint("hf-mirror.com")
+        with self.assertRaises(ValueError):
+            normalize_hf_endpoint("https://")
+
+        with patch.dict(os.environ, {"HF_ENDPOINT": "https://preset.example.com"}, clear=False):
+            # 留空不覆盖已有进程环境变量
+            self.assertEqual(apply_hf_endpoint(""), "")
+            self.assertEqual(os.environ["HF_ENDPOINT"], "https://preset.example.com")
+            # 显式传入则更新
+            self.assertEqual(apply_hf_endpoint("https://hf-mirror.com/"), "https://hf-mirror.com")
+            self.assertEqual(os.environ["HF_ENDPOINT"], "https://hf-mirror.com")
+
+
 if __name__ == "__main__":
     unittest.main()

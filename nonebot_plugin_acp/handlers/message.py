@@ -493,7 +493,7 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
         # 恒 False,不调用检测(入口初始化值直通)。
         # 判定只跑本体快照(keyword_match_text),引用块/
         # 转发等拼接文本不参与点火;内容本身仍在 msg_text 里完整呈递给 LLM。
-        if effective_trigger_mode == "keyword":
+        if effective_trigger_mode == "keyword" and not sender_blacklisted:
             keyword_soft_hit = _keyword_soft_hit(chat_cfg.keywords, keyword_match_text)
 
     # --- 活跃态分支(固定开启) ---

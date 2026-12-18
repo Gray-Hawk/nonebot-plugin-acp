@@ -42,9 +42,9 @@ async def dispatch(bot: Bot, event: Event):
     if user_id == str(bot.self_id):
         return
     adapter_name = get_adapter_name(bot)
-    if group_id and isinstance(notice, qqtpc_api.PokeNotice) and _is_blacklisted(adapter_name, group_id, user_id):
+    if isinstance(notice, qqtpc_api.PokeNotice) and _is_blacklisted(adapter_name, group_id, user_id):
         logger.debug(
-            f"[ACP notice] skip blacklisted group poke group={group_id} user={user_id}"
+            f"[ACP notice] skip blacklisted poke group={group_id} user={user_id}"
         )
         return
     target = _build_target(adapter_name=adapter_name, user_id=user_id, group_id=group_id)

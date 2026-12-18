@@ -6,7 +6,7 @@
 
 - **多种接入方式**：支持本地子进程（`standard_stdio`，兼容 ACP v2 Preview／ACP v1）、WebSocket 服务（`standard`，ACP v2 Preview）和官方 Antigravity CLI（`agy_stdio，带 AGY 专有扩展的 ACP v1`）。
 - **两种接入选择**：使用标准 ACP 协议直接连接，或使用 Harness 专用 nbacp 插件，nbacp 插件在标准 ACP v2 Preview 基础上提供了提供自定义系统提示词拼装，杜绝污染用户消息。
-- **交互式配置向导**：自带 `nb-acp` 命令行工具，按提示生成 `.env` 和 YAML 配置，支持 `--dry-run` 预览与 `nb-acp check` 检查配置。
+- **全屏配置实用程序**：自带 `nb-acp` 终端 TUI 工具，覆盖全部 `.env` 与 YAML 配置项（含 `nb-acp init` 直达初始化、`--plain` 纯文本回退、`--dry-run` 预览与 `nb-acp check` 只读体检）。
 - **群聊与私聊交互**：支持 `@`、引用与关键词触发，模型自主参与对话，群内连续对话窗口，支持长回复分段。
 - **分级工具审批**：支持白名单自动放行只读操作、可选外接辅助模型预审，或在聊天中用 `/allow`、`/deny` 手动审批。
 - **内置 MCP 工具集**：MCP 工具集提供了基本消息工具，例如收发消息、拉取上下文、发文件与表情包等，以及可在 `mcp_tools.yaml` 中按需启用的常用扩展工具，例如局部看图、二维码识别、网页抓取、图站检索与以图搜图等。
@@ -41,7 +41,7 @@ pip install "nonebot-plugin-acp[acp-stdio,memory] @ git+https://github.com/Gray-
 nb-acp
 ```
 
-向导会引导选择后端、配置主人与管理员、设置会话清理周期并启用需要的 MCP 工具，同时检查 `pyproject.toml` 中的插件登记。修改已有配置文件前会自动备份。配完后可以跑一次检查：
+默认在真实终端启动全屏配置界面（支持 `nb-acp init` 直达初始化配置，加 `--plain` 可切回纯文本交互，加 `--dry-run` 仅预览不写盘）。可在界面中设置后端、平台作用域、主人与管理员、触发方式、会话清理周期、MCP 工具与 `pyproject.toml` 插件登记。修改已有配置文件前会自动备份。配完后可以跑一次检查：
 
 ```bash
 nb-acp check

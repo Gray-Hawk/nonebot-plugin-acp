@@ -391,7 +391,8 @@ class MilkyFileTransferTests(unittest.IsolatedAsyncioTestCase):
         self.api.assert_not_awaited()
 
     async def test_private_text_multiple_files_keep_order_through_debounce(self):
-        with patch.object(message, 'load_chat_config', return_value=parse_chat_config({'reply_debounce_sec': 0.02})):
+        from dataclasses import replace
+        with patch.object(message, 'load_chat_config', return_value=replace(parse_chat_config({}), reply_debounce_sec=0.02)):
             await self.ingest(friend_event(
                 {'type': 'text', 'data': {'text': '合成说明：两份样本'}},
                 milky_file('a', '合成 样本一.zip'), milky_file('b', '合成样本二.pdf'),

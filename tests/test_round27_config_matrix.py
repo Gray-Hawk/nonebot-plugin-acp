@@ -22,15 +22,15 @@ class ChatConfigMatrix(unittest.TestCase):
     def test_defaults_are_the_documented_snapshot(self):
         cfg = parse_chat_config({})
         self.assertEqual(cfg, ChatConfig())
-        self.assertEqual((cfg.private_trigger, cfg.group_trigger), ('all', 'keyword'))
-        self.assertEqual(cfg.keywords, {'/ai'})
+        self.assertEqual((cfg.private_trigger, cfg.group_trigger), ('all', 'at'))
+        self.assertEqual(cfg.keywords, set())
         self.assertEqual(cfg.ignore_prefix, {'.'})
         self.assertEqual((cfg.active_session_timeout_sec, cfg.active_session_ttl_sec), (0, 300))
         self.assertEqual((cfg.proactive_interval_sec, cfg.proactive_jitter_sec, cfg.proactive_window_sec),
                          (0, 0, 300))
         self.assertEqual((cfg.history_message_limit, cfg.anchor_max_age_sec), (10, 150))
         self.assertEqual((cfg.reply_debounce_sec, cfg.reply_segment_interval_sec, cfg.reply_delay_for_bot_sec),
-                         (3.0, 3.0, 0.0))
+                         (3, 3, 0))
         self.assertIs(cfg.long_reply_forward, True)
         self.assertIs(cfg.task_anchor_enabled, True)
         self.assertIs(cfg.greet_on_join, False)
@@ -39,9 +39,9 @@ class ChatConfigMatrix(unittest.TestCase):
     def test_group_trigger_both_states_and_invalid_falls_back(self):
         self.assertEqual(parse_chat_config({'group_trigger': 'at'}).group_trigger, 'at')
         self.assertEqual(parse_chat_config({'group_trigger': 'keyword'}).group_trigger, 'keyword')
-        # 旧值 all / 乱写都落 keyword：at 档之外只剩关键词档。
-        self.assertEqual(parse_chat_config({'group_trigger': 'all'}).group_trigger, 'keyword')
-        self.assertEqual(parse_chat_config({'group_trigger': 7}).group_trigger, 'keyword')
+        # 旧值 all / 乱写都落 at（默认）。
+        self.assertEqual(parse_chat_config({'group_trigger': 'all'}).group_trigger, 'at')
+        self.assertEqual(parse_chat_config({'group_trigger': 7}).group_trigger, 'at')
 
     def test_private_trigger_allowlist_and_invalid(self):
         self.assertEqual(parse_chat_config({'private_trigger': 'allowlist'}).private_trigger, 'allowlist')
@@ -71,24 +71,27 @@ class ChatConfigMatrix(unittest.TestCase):
 
     def test_proactive_window_jitter_and_group_scope(self):
         cfg = parse_chat_config({'proactive_interval_sec': 30, 'proactive_jitter_sec': 10,
-                                 'proactive_window_sec': 60, 'proactive_groups': ['milky:1001', '2002']})
+                                 'proactive_window_sec': 60, 'proactive_groups': ['1001', 'qqtpc:2002']})
         self.assertEqual((cfg.proactive_interval_sec, cfg.proactive_jitter_sec, cfg.proactive_window_sec),
                          (30, 10, 60))
         self.assertTrue(cfg.proactive_group_enabled('milky', '1001'))
-        self.assertTrue(cfg.proactive_group_enabled('onebot', '2002'))  # 裸群号按旧写法兼容
+        self.assertTrue(cfg.proactive_group_enabled('onebotv11', '1001'))
+        self.assertFalse(cfg.proactive_group_enabled('qq', '1001'))
+        self.assertFalse(cfg.proactive_group_enabled('milky', '2002'))  # 带前缀被严格跳过
         self.assertFalse(cfg.proactive_group_enabled('milky', '9999'))
         # 空集 = 所有群；非法窗口值回退 300。
         empty = parse_chat_config({'proactive_groups': [], 'proactive_window_sec': 0})
-        self.assertTrue(empty.proactive_group_enabled('onebot', 'whatever'))
+        self.assertTrue(empty.proactive_group_enabled('onebotv11', 'whatever'))
         self.assertEqual(empty.proactive_window_sec, 300)
 
     def test_idle_reset_exempt_is_shape_and_domain_precise(self):
         cfg = parse_chat_config({
-            'session_idle_reset_exempt': {'private': ['qqtpc:42'], 'group': ['qqtpc:77']},
+            'session_idle_reset_exempt': {'private': ['42', 'qqtpc:99'], 'group': [77]},
         })
         self.assertTrue(cfg.idle_reset_exempt('milky', is_private=True, user_id='42', group_id=None))
         self.assertTrue(cfg.idle_reset_exempt('onebotv11', is_private=True, user_id='42', group_id=None))
         self.assertFalse(cfg.idle_reset_exempt('qq', is_private=True, user_id='42', group_id=None))
+        self.assertFalse(cfg.idle_reset_exempt('milky', is_private=True, user_id='99', group_id=None))
         self.assertFalse(cfg.idle_reset_exempt('milky', is_private=True, user_id='77', group_id=None))
         self.assertTrue(cfg.idle_reset_exempt('milky', is_private=False, user_id='42', group_id='77'))
         self.assertFalse(cfg.idle_reset_exempt('milky', is_private=False, user_id='42', group_id='42'))
@@ -97,27 +100,25 @@ class ChatConfigMatrix(unittest.TestCase):
         legacy = parse_chat_config({'session_idle_reset_exempt': ['private:42', 'group:77']})
         self.assertEqual(legacy.session_idle_reset_exempt, {'private': set(), 'group': set()})
 
-    def test_user_lists_strict_composite_domain_matching_and_bare_rejection(self):
-        from unittest.mock import patch
+    def test_user_lists_strict_bare_ids_and_global_blacklist(self):
         from nonebot_plugin_acp.core import user_lists as ul
 
         parsed = ul.parse_user_lists({
-            'blacklist': {
-                'qqtpc:100': ['qqtpc:200', 'bare_user'],
-                'bare_group': ['qqtpc:201'],
-            },
-            'known_bots': ['qqtpc:300', 'bare_bot'],
-            'private_allow': ['qqtpc:400', 'bare_priv'],
+            'blacklist': ['200', 'qqtpc:201', 202],
+            'known_bots': ['300', 'qqtpc:301'],
+            'private_allow': ['400', 'qqtpc:401'],
         })
-        self.assertEqual(parsed.blacklist, {'qqtpc:100': ('qqtpc:200',)})
+        self.assertEqual(parsed.blacklist, ('qqtpc:200', 'qqtpc:202'))
         self.assertEqual(parsed.known_bots, ('qqtpc:300',))
         self.assertEqual(parsed.private_allow, ('qqtpc:400',))
         with patch.object(ul, 'load_user_lists', return_value=parsed):
+            # 全局黑名单：任意群与私聊均命中（同域互通）
             self.assertTrue(ul.is_blacklisted('milky', '100', '200'))
-            self.assertTrue(ul.is_blacklisted('onebotv11', '100', '200'))
+            self.assertTrue(ul.is_blacklisted('onebotv11', '999', '200'))
+            self.assertTrue(ul.is_blacklisted('milky', None, '200'))
+            self.assertTrue(ul.is_blacklisted('milky', None, '202'))
             self.assertFalse(ul.is_blacklisted('qq', '100', '200'))
-            self.assertFalse(ul.is_blacklisted('milky', '100', 'bare_user'))
-            self.assertFalse(ul.is_blacklisted('milky', None, '200'))
+            self.assertFalse(ul.is_blacklisted('milky', '100', '201'))
             self.assertTrue(ul.is_known_bot('milky', '300'))
             self.assertFalse(ul.is_known_bot('qq', '300'))
             self.assertTrue(ul.private_allowed('onebotv11', '400'))
@@ -130,7 +131,7 @@ class ChatConfigMatrix(unittest.TestCase):
         self.assertEqual(parse_chat_config({'history_message_limit': 3}).history_message_limit, 3)
         self.assertEqual(parse_chat_config({'history_message_limit': 0}).history_message_limit, 10)
         self.assertEqual(parse_chat_config({'anchor_max_age_sec': 3600}).anchor_max_age_sec, 3600)
-        self.assertEqual(parse_chat_config({'reply_delay_for_bot_sec': 10.5}).reply_delay_for_bot_sec, 10.5)
+        self.assertEqual(parse_chat_config({'reply_delay_for_bot_sec': 10}).reply_delay_for_bot_sec, 10)
         self.assertEqual(parse_chat_config({'rate_limit_emoji_id': 12}).rate_limit_emoji_id, 12)
 
     def test_idle_action_switches_off_by_default_and_on_when_any_is_set(self):

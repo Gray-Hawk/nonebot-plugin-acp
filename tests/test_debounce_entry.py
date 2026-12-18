@@ -24,7 +24,7 @@ class DebounceEntryTests(unittest.IsolatedAsyncioTestCase):
 
     async def replay(self, rows, *, private=False, config=None, known_bots=()):
         """Rows are (relative seconds, sender, text/UniMessage, addressed)."""
-        cfg = parse_chat_config(config or {})
+        cfg = parse_chat_config({"group_trigger": "keyword", "keywords": ["/ai"], **(config or {})})
         target = SimpleNamespace(id="g1" if not private else rows[0][1], private=private)
         bot = SimpleNamespace(self_id="SELF")
         sessions = ActiveSessionManager()
@@ -80,21 +80,21 @@ class DebounceEntryTests(unittest.IsolatedAsyncioTestCase):
         return sent[0]
 
     async def test_unified_window_controls_group_duration(self):
-        for config, expected in (({}, 3.0), ({"reply_debounce_sec": 3.0}, 3.0),
+        for config, expected in (({}, 3.0), ({"reply_debounce_sec": 3}, 3.0),
                                  ({"reply_debounce_sec": 4}, 4.0)):
             with self.subTest(config=config):
                 at, _ = await self.replay([(0, "A", "/ai first", False)], config=config)
                 self.assertEqual(at, expected)
 
     async def test_unified_window_controls_private_duration(self):
-        for config, expected in (({}, 3.0), ({"reply_debounce_sec": 3.0}, 3.0),
+        for config, expected in (({}, 3.0), ({"reply_debounce_sec": 3}, 3.0),
                                  ({"reply_debounce_sec": 4}, 4.0)):
             with self.subTest(config=config):
                 at, _ = await self.replay([(0, "A", "first", False)], private=True, config=config)
                 self.assertEqual(at, expected)
 
     async def test_private_sliding_wait_is_capped_at_three_unified_windows(self):
-        for duration in (2.0, 3.0, 4.0, 6.0):
+        for duration in (2, 3, 4, 6):
             with self.subTest(duration=duration):
                 at, payload = await self.replay([
                     (0, "A", "first", False),

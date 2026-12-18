@@ -130,6 +130,7 @@ nonebot_plugin_acp/memory/recall.py
 nonebot_plugin_acp/memory/service.py
 nonebot_plugin_acp/memory/store.py
 nonebot_plugin_acp/setup_cli.py
+nonebot_plugin_acp/setup_tui.py
 nonebot_plugin_acp/skill/SKILL.md
 nonebot_plugin_acp/skill/__init__.py
 nonebot_plugin_acp/tasks/__init__.py

@@ -11,6 +11,31 @@ def normalize_adapter_name(raw: str) -> str:
     return (raw or "").lower().replace(" ", "").replace(".", "") or "unknown"
 
 
+def valid_bare_id(value: object) -> str | None:
+    """裸 ID 校验：非空且只含数字/字母/下划线/横线（拒绝冒号与布尔值；兼容 YAML 未加引号的整数）。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        s = str(value)
+    elif isinstance(value, str):
+        s = value.strip()
+    else:
+        return None
+    if not s or not all(c.isalnum() or c in "_-" for c in s):
+        return None
+    return s
+
+
+def valid_scope(value: object) -> str | None:
+    """业务作用域校验：非空字符串，仅含字母/数字/下划线/横线，返回小写。"""
+    if not isinstance(value, str):
+        return None
+    s = value.strip().lower()
+    if not s or not all(c.isalnum() or c in "_-" for c in s):
+        return None
+    return s
+
+
 def valid_composite(value: object) -> str | None:
     """复合 ID 校验：domain:id 两段、各段非空且只含数字/字母/下划线/横线。"""
     if isinstance(value, bool) or not isinstance(value, str):

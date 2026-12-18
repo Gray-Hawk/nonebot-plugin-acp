@@ -52,8 +52,8 @@ class SegmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([text for _, text in self.sent], ['progress', 'plain reply'])
 
     async def test_custom_group(self):
-        await self.drive(private=False, config={'reply_segment_interval_sec': 0.25})
-        self.assertEqual(self.waits, [0.25])
+        await self.drive(private=False, config={'reply_segment_interval_sec': 2})
+        self.assertEqual(self.waits, [2])
         self.assertEqual([text for _, text in self.sent], ['progress', 'plain reply'])
 
     async def test_zero(self):

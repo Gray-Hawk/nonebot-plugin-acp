@@ -55,6 +55,7 @@ class ConfigFieldTests(unittest.TestCase):
         self.assertEqual(cfg.agent_memory_data_dir, "")
         self.assertEqual(cfg.agent_memory_embedding_model, DEFAULT_MODEL_NAME)
         self.assertEqual(cfg.agent_memory_embedding_cache_dir, "")
+        self.assertEqual(cfg.agent_memory_hf_endpoint, "")
         self.assertEqual(cfg.agent_aux_model, "")
 
     def test_data_dir_alone_never_enables_memory(self) -> None:
@@ -74,6 +75,7 @@ class ConfigFieldTests(unittest.TestCase):
             agent_memory_data_dir="/tmp/explicit",
             agent_memory_embedding_model="BAAI/bge-m3",
             agent_memory_embedding_cache_dir="/tmp/explicit-cache",
+            agent_memory_hf_endpoint="https://hf-mirror.com/",
             agent_aux_model="internal-extract-1",
         )
         service_cfg = config_from_plugin_config(stub)
@@ -81,6 +83,7 @@ class ConfigFieldTests(unittest.TestCase):
         self.assertEqual(str(service_cfg.data_dir), "/tmp/explicit")
         self.assertEqual(service_cfg.model_name, "BAAI/bge-m3")
         self.assertEqual(str(service_cfg.embedding_cache_dir), "/tmp/explicit-cache")
+        self.assertEqual(service_cfg.hf_endpoint, "https://hf-mirror.com/")
         self.assertEqual(service_cfg.extract_model, "internal-extract-1")
         self.assertTrue(service_cfg.admin_enabled)
 

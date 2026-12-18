@@ -22,7 +22,7 @@ from nonebot import logger
 
 from ..config import plugin_config, resolve_aux_model, resolve_custom_dir
 from .acp.internal_task import aux_session_pool
-from .config_fields import bool_field, float_field, int_field
+from .config_fields import bool_field, int_field
 from .config_store import ConfigSnapshotStore
 from .config_templates import APPROVAL_POLICY_TEMPLATE
 from .media_whitelist import allowed_roots as media_allowed_roots
@@ -42,10 +42,10 @@ class ApprovalPolicyConfig:
     master_private_block_destructive: bool = True
     notify_masters_only: bool = True
     l2_enabled: bool = True
-    l2_timeout_sec: float = 15.0
-    l2_session_idle_sec: float = 120.0
+    l2_timeout_sec: int = 15
+    l2_session_idle_sec: int = 120
     l2_session_max_turns: int = 10
-    session_grant_ttl_sec: float = 86400.0
+    session_grant_ttl_sec: int = 86400
     read_allow_dirs: tuple[str, ...] = ()
     custom_rules: tuple[str, ...] = ()
 
@@ -72,10 +72,10 @@ def parse_approval_policy(doc: Any) -> ApprovalPolicyConfig:
         master_private_block_destructive=bool_field(doc, "master_private_block_destructive", True),
         notify_masters_only=bool_field(doc, "notify_masters_only", True),
         l2_enabled=bool_field(doc, "l2_enabled", True),
-        l2_timeout_sec=min(120.0, float_field(doc, "l2_timeout_sec", 15.0, min_v=1.0)),
-        l2_session_idle_sec=min(3600.0, float_field(doc, "l2_session_idle_sec", 120.0, min_v=0.0)),
+        l2_timeout_sec=min(120, int_field(doc, "l2_timeout_sec", 15, min_v=1)),
+        l2_session_idle_sec=min(3600, int_field(doc, "l2_session_idle_sec", 120, min_v=0)),
         l2_session_max_turns=min(100, int_field(doc, "l2_session_max_turns", 10, min_v=1)),
-        session_grant_ttl_sec=min(86400.0 * 7, float_field(doc, "session_grant_ttl_sec", 86400.0, min_v=60.0)),
+        session_grant_ttl_sec=min(86400 * 7, int_field(doc, "session_grant_ttl_sec", 86400, min_v=60)),
         read_allow_dirs=_str_list_field(doc, "read_allow_dirs"),
         custom_rules=_str_list_field(doc, "custom_rules"),
     )

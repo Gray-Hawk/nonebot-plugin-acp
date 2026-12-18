@@ -93,14 +93,21 @@ def _dump(value: Any) -> str:
     return s.strip()
 
 
-def _comment_lines(lines: list[str], indent: int) -> list[str]:
+def _comment_lines(lines: list[str], indent: int, *, label: str | None = None) -> list[str]:
     pad = "  " * indent
-    return [pad + "# " + ln for ln in lines]
+    rendered = list(lines)
+    if label:
+        tag = f"【{label}】"
+        if not rendered:
+            rendered = [tag]
+        elif not rendered[0].startswith(tag):
+            rendered[0] = f"{tag}{rendered[0]}"
+    return [pad + "# " + ln for ln in rendered]
 
 
-def _key_block(node: _Key, value: Any, indent: int) -> list[str]:
+def _key_block(node: _Key, value: Any, indent: int, *, label: str | None = None) -> list[str]:
     pad = "  " * indent
-    out = _comment_lines(node.comment, indent)
+    out = _comment_lines(node.comment, indent, label=label)
     if node.optional and value is None:
         example = node.example if node.example is not None else node.default
         out.append(f"{pad}# {node.name}: {_dump(example)}")
@@ -109,13 +116,15 @@ def _key_block(node: _Key, value: Any, indent: int) -> list[str]:
     return out
 
 
-def _group_block(node: _Group, values: dict, indent: int = 0) -> list[str]:
+def _group_block(node: _Group, values: dict, indent: int = 0, *, filename: str = "") -> list[str]:
     pad = "  " * indent
-    out = _comment_lines(node.comment, indent)
+    grp_label = FIELD_LABELS.get((filename, node.name)) if filename else None
+    out = _comment_lines(node.comment, indent, label=grp_label)
     out.append(f"{pad}{node.name}:")
     for child in node.children:
         out.append("")
-        out.extend(_key_block(child, values.get(child.name, child.default), indent + 1))
+        c_label = FIELD_LABELS.get((filename, f"{node.name}.{child.name}")) if filename else None
+        out.extend(_key_block(child, values.get(child.name, child.default), indent + 1, label=c_label))
     return out
 
 
@@ -149,8 +158,9 @@ def load_yaml(text: str):
     return yaml.load(text, Loader=_yaml12_safe_loader())
 
 
-def render_yaml(spec: list[Any], values: dict) -> str:
+def render_yaml(spec: list[Any], values: dict, *, filename: str = "") -> str:
     """按 spec 渲染带注释 YAML。values 为顶层取值（缺键回退 default）。"""
+    resolved_fn = filename or next((fn for fn, s in YAML_SPECS.items() if s is spec), "")
     blocks: list[list[str]] = []
     for node in spec:
         if isinstance(node, _Header):
@@ -158,10 +168,137 @@ def render_yaml(spec: list[Any], values: dict) -> str:
         elif isinstance(node, _Section):
             blocks.append([f"# ---- {node.title} ----"])
         elif isinstance(node, _Key):
-            blocks.append(_key_block(node, values.get(node.name, node.default), 0))
+            lbl = FIELD_LABELS.get((resolved_fn, node.name)) if resolved_fn else None
+            blocks.append(_key_block(node, values.get(node.name, node.default), 0, label=lbl))
         elif isinstance(node, _Group):
-            blocks.append(_group_block(node, values.get(node.name, {}) if isinstance(values.get(node.name), dict) else {}))
+            blocks.append(
+                _group_block(
+                    node,
+                    values.get(node.name, {}) if isinstance(values.get(node.name), dict) else {},
+                    filename=resolved_fn,
+                )
+            )
     return "\n\n".join("\n".join(b) for b in blocks if b).rstrip() + "\n"
+
+
+# --------------------------------------------------------------------------- #
+# 配置项中文名单一真源（TUI 与 YAML／.env 渲染注释共用；未登记键自动回退原键名）
+# --------------------------------------------------------------------------- #
+
+FIELD_LABELS: dict[tuple[str, str], str] = {
+    # .env
+    (".env", "AGENT_ACP_BACKEND"): "ACP 后端类型",
+    (".env", "AGENT_SCOPE"): "平台作用域",
+    (".env", "AGENT_ACP_URL"): "WebSocket 服务地址",
+    (".env", "AGENT_ACP_CWD"): "Agent 工作目录",
+    (".env", "AGENT_ACP_BEARER"): "WebSocket Bearer 凭据",
+    (".env", "AGENT_ACP_ARGV"): "子进程启动参数列表",
+    (".env", "AGENT_ACP_ENV"): "子进程附加环境变量",
+    (".env", "AGENT_ACP_MODEL"): "指定对话模型名称",
+    (".env", "AGENT_ACP_ELICITATION_FORM"): "启用表单问答扩展",
+    (".env", "AGENT_ACP_COMPAT_MODE"): "启用兼容模式",
+    (".env", "AGENT_ACP_COMPAT_INCLUDE"): "兼容模式包含字段",
+    (".env", "AGENT_API_KEY"): "反向 MCP 访问密钥",
+    (".env", "AGENT_API_TIMEOUT"): "请求超时时间（秒）",
+    (".env", "AGENT_MCP_ENABLED"): "启用内嵌 MCP 服务",
+    (".env", "AGENT_MCP_HOST"): "MCP 服务监听地址",
+    (".env", "AGENT_MCP_PORT"): "MCP 服务监听端口",
+    (".env", "AGENT_PLUGIN_CUSTOM_DIR"): "自定义 YAML 配置目录",
+    (".env", "AGENT_MEMORY_ENABLED"): "启用长期向量记忆",
+    (".env", "AGENT_MEMORY_DATA_DIR"): "长期记忆数据目录",
+    (".env", "AGENT_MEMORY_EMBEDDING_MODEL"): "嵌入模型名称或路径",
+    (".env", "AGENT_MEMORY_EMBEDDING_CACHE_DIR"): "嵌入模型缓存目录",
+    (".env", "AGENT_MEMORY_HF_ENDPOINT"): "嵌入模型下载源",
+    (".env", "AGENT_AUX_MODEL"): "内部辅助轻量模型",
+    (".env", "AGENT_MEMORY_CROSS_SCOPE_ENABLED"): "启用跨会话记忆召回",
+    # chat_config.yaml
+    ("chat_config.yaml", "gemini_strict_mode"): "主人独占模式",
+    ("chat_config.yaml", "private_trigger"): "私聊触发模式",
+    ("chat_config.yaml", "group_trigger"): "群聊触发模式",
+    ("chat_config.yaml", "keywords"): "群聊激活关键词",
+    ("chat_config.yaml", "anchor_max_age_sec"): "任务锚最大有效期（秒）",
+    ("chat_config.yaml", "task_anchor_enabled"): "启用任务锚跟踪",
+    ("chat_config.yaml", "reply_delay_for_bot_sec"): "对其他 bot 回复延迟（秒）",
+    ("chat_config.yaml", "long_reply_forward"): "启用长回复合并转发",
+    ("chat_config.yaml", "rate_limit_emoji_id"): "限流回应表情 ID",
+    ("chat_config.yaml", "active_session_timeout_sec"): "活跃窗口最长总时长（秒）",
+    ("chat_config.yaml", "active_session_ttl_sec"): "活跃窗口续期时长（秒）",
+    ("chat_config.yaml", "history_message_limit"): "附带历史消息条数",
+    ("chat_config.yaml", "ignore_prefix"): "忽略消息前缀",
+    ("chat_config.yaml", "reply_debounce_sec"): "消息防抖等待（秒）",
+    ("chat_config.yaml", "reply_segment_interval_sec"): "分段发送间隔（秒）",
+    ("chat_config.yaml", "session_idle_reset_sec"): "闲置自动清理间隔（秒）",
+    ("chat_config.yaml", "session_idle_reset_exempt"): "闲置清理豁免名单",
+    ("chat_config.yaml", "session_idle_reset_exempt.private"): "豁免私聊账号",
+    ("chat_config.yaml", "session_idle_reset_exempt.group"): "豁免群聊账号",
+    ("chat_config.yaml", "session_auto_compress_sec"): "闲置自动压缩间隔（秒）",
+    ("chat_config.yaml", "session_cache_keepalive_sec"): "缓存保活间隔（秒）",
+    ("chat_config.yaml", "proactive_interval_sec"): "主动巡查间隔（秒）",
+    ("chat_config.yaml", "proactive_jitter_sec"): "主动巡查抖动（秒）",
+    ("chat_config.yaml", "proactive_window_sec"): "主动巡查回顾窗口（秒）",
+    ("chat_config.yaml", "proactive_groups"): "主动巡查目标群",
+    ("chat_config.yaml", "mcp_recent_limit_max"): "单次拉取历史上限",
+    ("chat_config.yaml", "forward_extract_max_chars"): "合并转发提取字数上限",
+    ("chat_config.yaml", "greet_on_join"): "启用新成员入群欢迎",
+    # user_lists.yaml
+    ("user_lists.yaml", "blacklist"): "黑名单",
+    ("user_lists.yaml", "known_bots"): "已知 bot 账号",
+    ("user_lists.yaml", "private_allow"): "私聊 MCP 白名单",
+    ("user_lists.yaml", "allow_users"): "私聊白名单",
+    ("user_lists.yaml", "allow_groups"): "群聊白名单",
+    ("user_lists.yaml", "admin_users"): "管理员账号",
+    ("user_lists.yaml", "master_users"): "主人账号（限 1 个）",
+    # approval_policy.yaml
+    ("approval_policy.yaml", "enabled"): "启用审批机制",
+    ("approval_policy.yaml", "auto_approve_all"): "全部自动放行（关闭审批）",
+    ("approval_policy.yaml", "master_private_auto_approve"): "主人私聊自动放行",
+    ("approval_policy.yaml", "master_private_block_destructive"): "主人私聊拦截破坏性操作",
+    ("approval_policy.yaml", "notify_masters_only"): "审批通知仅发给主人",
+    ("approval_policy.yaml", "l2_enabled"): "启用 L2 智能审批",
+    ("approval_policy.yaml", "l2_timeout_sec"): "L2 审批超时（秒）",
+    ("approval_policy.yaml", "l2_session_idle_sec"): "L2 会话闲置超时（秒）",
+    ("approval_policy.yaml", "l2_session_max_turns"): "L2 会话最大轮数",
+    ("approval_policy.yaml", "session_grant_ttl_sec"): "会话级授权有效期（秒）",
+    ("approval_policy.yaml", "read_allow_dirs"): "只读目录白名单",
+    ("approval_policy.yaml", "custom_rules"): "自定义审批规则",
+    # media_config.yaml
+    ("media_config.yaml", "mode"): "图片自动内联模式",
+    ("media_config.yaml", "semi_window"): "半内联触发窗口条数",
+    ("media_config.yaml", "inline"): "内联图片压缩参数",
+    ("media_config.yaml", "inline.ladder"): "内联压缩阶梯",
+    ("media_config.yaml", "inline.max_bytes"): "内联体积上限（字节）",
+    ("media_config.yaml", "inline.gif_max_frames"): "内联动图最大抽帧数",
+    ("media_config.yaml", "fetch"): "按需拉图压缩参数",
+    ("media_config.yaml", "fetch.gate_bytes"): "拉图压缩触发阈值（字节）",
+    ("media_config.yaml", "fetch.ladder"): "拉图压缩阶梯",
+    ("media_config.yaml", "fetch.gif_max_frames"): "拉图动图最大抽帧数",
+    ("media_config.yaml", "sticker"): "表情包压缩参数",
+    ("media_config.yaml", "sticker.gate_bytes"): "表情包压缩阈值（字节）",
+    ("media_config.yaml", "forward_image_cap"): "合并转发图片上限",
+    ("media_config.yaml", "exemptions"): "媒体策略豁免规则",
+    ("media_config.yaml", "media_allow_dirs"): "本地媒体目录白名单",
+    ("media_config.yaml", "local_file_max_mb"): "本地文件发送上限（MB）",
+    ("media_config.yaml", "sticker_vision_enabled"): "启用表情包视觉识别",
+    ("media_config.yaml", "image_cache_dir"): "图片缓存目录",
+    ("media_config.yaml", "image_cache_quota_mb"): "图片缓存配额（MB）",
+    ("media_config.yaml", "image_fetch_timeout_s"): "图片下载超时（秒）",
+    ("media_config.yaml", "image_fetch_max_attempts"): "图片下载重试次数",
+    # misc_config.yaml
+    ("misc_config.yaml", "history_text_max_chars"): "单条历史文本截断字数",
+    ("misc_config.yaml", "group_profile_enabled"): "启用群友画像注入",
+    ("misc_config.yaml", "sticker_enabled"): "启用本地表情库",
+    ("misc_config.yaml", "max_length"): "单条消息最大字数",
+    ("misc_config.yaml", "transport_error_fallback_text"): "传输失败兜底提示语",
+    ("misc_config.yaml", "help_menu_file"): "自定义帮助菜单文件",
+    ("misc_config.yaml", "approval_expiry_sec"): "审批请求过期时间（秒）",
+    ("misc_config.yaml", "prompt_timezone"): "提示词显示时区",
+    ("misc_config.yaml", "bot_name"): "机器人称呼／命令前缀",
+    ("misc_config.yaml", "storage_db_path"): "消息库自定义路径",
+    ("misc_config.yaml", "storage_message_retention_days"): "消息保留天数",
+    ("misc_config.yaml", "storage_message_max_rows"): "消息库最大行数",
+    # mcp_tools.yaml
+    ("mcp_tools.yaml", "enabled"): "扩展 MCP 工具合集",
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -176,6 +313,15 @@ ENV_SPEC: list[tuple[str, Any, str, list[str]]] = [
             "standard = 标准 ACP v2 WebSocket 服务；standard_stdio = 本地启动 ACP 子进程（支持 v2／v1）；",
             "agy_stdio = 本地 Antigravity CLI（agy acp）独立适配器：ACP v1 基础能力 + 适配器扩展（流式 §／steer／set_model）。",
             "重启生效。",
+        ],
+    ),
+    (
+        "AGENT_SCOPE", "qqtpc", "str",
+        [
+            "本实例绑定的唯一业务平台作用域（默认 qqtpc），重启生效。",
+            "qqtpc 为 QQ 第三方客户端通用域（覆盖 OneBot v11／v12、Milky、icqq，协议互通）；",
+            "官方 QQ 填 qq，其他平台填对应适配器名（如 telegram、discord）。",
+            "所有 YAML 名单与豁免配置均填不含前缀的裸 ID，加载时自动归属到本作用域；其他作用域的入站事件会被忽略。",
         ],
     ),
     (
@@ -308,6 +454,13 @@ ENV_SPEC: list[tuple[str, Any, str, list[str]]] = [
         ],
     ),
     (
+        "AGENT_MEMORY_HF_ENDPOINT", "", "str",
+        [
+            "长期向量记忆嵌入模型的 Hugging Face 下载源地址；留空默认使用官方源 https://huggingface.co。",
+            "可填镜像地址（如 https://hf-mirror.com）；会在首次加载嵌入模型前写入进程 HF_ENDPOINT（若同进程有其它插件更早导入 huggingface_hub，请改在启动环境中直接设置 HF_ENDPOINT）。重启生效。",
+        ],
+    ),
+    (
         "AGENT_AUX_MODEL", "", "str",
         [
             "内部辅助轻量模型标识，统一供长期记忆后台抽取与 L2 智能审批等可选功能共用；留空跟随对端默认，单一列表填模型名，折叠分组填 提供商/模型。重启生效。",
@@ -359,18 +512,18 @@ YAML_SPECS: dict[str, list[Any]] = {
         _Section("群聊触发、活跃窗口与回复"),
         _Key(
             "group_trigger",
-            "keyword",
+            "at",
             [
-                "群聊激活方式：keyword = 命中关键词隐式激活 + @ 或引用回复激活；at = 仅 @ 或引用回复激活。",
-                "填写非法值时回退为 keyword 并记录一次告警日志。",
+                "群聊激活方式：at = 仅 @ 或引用回复激活（默认）；keyword = 命中关键词隐式激活 + @ 或引用回复激活。",
+                "填写非法值时回退为 at 并记录一次告警日志。",
             ],
             type_="str",
         ),
         _Key(
             "keywords",
-            ["/ai"],
+            [],
             [
-                "group_trigger 为 keyword 时用于隐式激活群聊的关键词列表（区分大小写按实现规则匹配）。",
+                "group_trigger 为 keyword 时用于隐式激活群聊的关键词列表（区分大小写按子串匹配），默认空列表。",
             ],
             type_="list",
         ),
@@ -394,12 +547,12 @@ YAML_SPECS: dict[str, list[Any]] = {
         ),
         _Key(
             "reply_delay_for_bot_sec",
-            0.0,
+            0,
             [
                 "针对已知 bot 账号（名单见 user_lists.yaml 的 known_bots）的最低回复延迟（秒），用于避免多 bot 刷屏互答。",
                 "0 = 关闭；开启后即使普通防抖为 0，收到已知 bot 消息仍会按本值开窗等待。",
             ],
-            type_="float",
+            type_="int",
         ),
         _Key(
             "long_reply_forward",
@@ -453,21 +606,21 @@ YAML_SPECS: dict[str, list[Any]] = {
         ),
         _Key(
             "reply_debounce_sec",
-            3.0,
+            3,
             [
-                "群聊与私聊共用的消息聚合防抖窗口（秒），默认 3.0；0 = 关闭普通防抖，收到后立即触发。",
+                "群聊与私聊共用的消息聚合防抖窗口（秒），默认 3；0 = 关闭普通防抖，收到后立即触发。",
                 "群聊内同人续发不延长首窗，另一位真人插话会提前发车；私聊续发自动顺延，最长等待固定为本值 ×3（默认 9 秒）。",
             ],
-            type_="float",
+            type_="int",
         ),
         _Key(
             "reply_segment_interval_sec",
-            3.0,
+            3,
             [
-                "同一轮拆分出多条连续回复时，相邻两条消息之间的最小发送间隔（秒），默认 3.0；0 = 关闭间隔。",
+                "同一轮拆分出多条连续回复时，相邻两条消息之间的最小发送间隔（秒），默认 3；0 = 关闭间隔。",
                 "首条回复立即发出，覆盖私聊、群聊与原生命令的多段输出，并在会话换代后自动停止等待。",
             ],
-            type_="float",
+            type_="int",
         ),
         _Key(
             "session_idle_reset_sec",
@@ -482,13 +635,12 @@ YAML_SPECS: dict[str, list[Any]] = {
         _Group(
             "session_idle_reset_exempt",
             [
-                "闲置定时清理豁免名单：按 private／group 分开填写复合 ID（格式 <域>:<ID>，推荐加引号，如 \"qqtpc:10001\"）。",
-                "其中 qqtpc 为 QQ 第三方客户端通用域（覆盖 OneBot v11／v12、Milky、icqq，协议互通）；官方 QQ 用 qq，其他平台各自隔离。",
+                "闲置定时清理豁免名单：按 private／group 分开填写不含前缀的裸 ID（如 \"10001\"）；作用域由 .env 的 AGENT_SCOPE 统一指定。",
                 "需要长期保留的主人私聊会话建议加入 private 列表；本名单以及 /delay、/resume 指令只控制定时清理，不影响定时压缩与缓存保活。",
             ],
             [
-                _Key("private", [], ["豁免闲置定时清理的私聊账号列表（如 [\"qqtpc:10001\"]）。"], type_="list", target=False),
-                _Key("group", [], ["豁免闲置定时清理的群聊列表（如 [\"qqtpc:20002\"]）。"], type_="list", target=False),
+                _Key("private", [], ["豁免闲置定时清理的私聊账号列表（如 [\"10001\"]）。"], type_="list", target=False),
+                _Key("group", [], ["豁免闲置定时清理的群聊列表（如 [\"20002\"]）。"], type_="list", target=False),
             ],
         ),
         _Key(
@@ -538,7 +690,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             "proactive_groups",
             [],
             [
-                "参与主动巡查的群列表（复合 ID 格式：<域>:<group_id>，如 \"qqtpc:10001\"；qqtpc 与 onebotv11／onebotv12／milky／icqq 互通匹配）。",
+                "参与主动巡查的群列表（填不含前缀的裸群号，如 \"20002\"；作用域由 .env 的 AGENT_SCOPE 统一指定）。",
                 "空列表 = 覆盖当前机器人已加入的全部允许群聊。",
             ],
             type_="list",
@@ -811,27 +963,27 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "# 统一用户名单与权限配置（user_lists.yaml）：白名单、黑名单、已知 bot 与管理员／主人身份。",
                 "# 落位：<AGENT_PLUGIN_CUSTOM_DIR>/user_lists.yaml（未配置目录时落于 localstore 插件数据目录）。",
                 "# 生效：启动时加载并支持管理员热重载；坏档完整校验失败时保留旧快照。",
-                "# 格式：所有名单统一使用复合 ID（<域>:<ID>，各段仅允许数字、字母、下划线与横线，如 \"qqtpc:10001\"）。",
-                "# 域说明：qqtpc 为 QQ 第三方客户端通用域（覆盖 OneBot v11／v12、Milky、icqq，协议互通）；官方 QQ 用 qq，其他平台各自隔离。",
-                "# 校验：漏写冒号或格式非法的条目在启动加载时会输出 WARN 日志并跳过。",
+                "# 格式：所有名单统一填写不含域前缀的裸 ID（仅允许数字、字母、下划线与横线，如 \"10001\"）。",
+                "# 作用域：由 .env 的 AGENT_SCOPE 统一指定（默认 qqtpc，覆盖 OneBot v11／v12、Milky、icqq）。",
+                "# 校验：包含冒号或格式非法的条目在启动加载时会输出 WARN 日志并跳过。",
             ]
         ),
         _Key(
             "blacklist",
-            {},
+            [],
             [
-                "群聊静默黑名单：{\"qqtpc:<群号>\": [\"qqtpc:<用户id>\", ...]}，群键与成员均须为复合 ID（建议加引号避免冒号后误加空格）。",
-                "仅群聊生效，不影响私聊；名单内账号的消息不触发主动或显式回复，但仍照常入库并在活跃窗口上下文中可见。",
+                "全局黑名单账号列表（填裸 ID，如 [\"10001\"]），覆盖所有群聊与私聊。",
+                "群聊为软拉黑：不响应其 @、关键词触发与戳一戳，发言照常入库并在上下文中可见；私聊直接静默丢弃（含戳一戳）。",
             ],
-            type_="dict",
+            type_="list",
             target=False,
         ),
         _Key(
             "known_bots",
             [],
             [
-                "已知机器人账号列表（复合 id 格式：<域>:<user_id>，如 \"qqtpc:10001\"，同域互通）。",
-                "名单内账号的发言不钉群聊任务锚，并受 chat_config.yaml 的 reply_delay_for_bot_sec 延迟约束，仍可被正常回应。",
+                "已知机器人账号列表（填裸 ID，如 [\"10001\"]）。",
+                "名单内账号的发言不钉群聊任务锚，并受 chat_config.yaml 的 reply_delay_for_bot_sec 延迟约束，照常可被回应。",
             ],
             type_="list",
             target=False,
@@ -840,8 +992,8 @@ YAML_SPECS: dict[str, list[Any]] = {
             "private_allow",
             None,
             [
-                "私聊 MCP 下行白名单（复合 id 格式：<域>:<user_id>，如 \"qqtpc:10001\"）：允许 Agent 通过 send_file／poke_user／recall_message 等工具操作私聊的目标账号。",
-                "与下方 allow_users（被动聊天白名单）语义独立，互不合并。",
+                "私聊 MCP 白名单（填裸 ID，如 [\"10001\"]）：允许 Agent 通过 send_file／poke_user／recall_message 等工具操作私聊的目标账号。",
+                "与下方 allow_users（私聊白名单）语义独立，互不合并。",
                 "不配置本键时默认回落为 admin_users 中的管理员账号；显式配置为 [] 表示禁止对任何人执行私聊 MCP 下行操作。按需取消注释填写。",
             ],
             type_="list",
@@ -853,8 +1005,8 @@ YAML_SPECS: dict[str, list[Any]] = {
             "allow_users",
             [],
             [
-                "私聊被动聊天白名单（复合 id 格式：<域>:<user_id>，如 \"qqtpc:10001\"）。",
-                "仅当 chat_config.yaml 的 private_trigger 为 allowlist 时生效；同业务会话域协议自动互通。",
+                "私聊白名单（填裸 ID，如 [\"10001\"]）。",
+                "仅当 chat_config.yaml 的 private_trigger 为 allowlist 时生效。",
             ],
             type_="list",
         ),
@@ -862,7 +1014,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             "allow_groups",
             [],
             [
-                "允许响应的群聊白名单（复合 id 格式：<域>:<group_id>，如 \"qqtpc:20002\"，同域互通）；空列表 = 允许全部群聊。",
+                "群聊白名单（填裸群号，如 [\"20002\"]）；空列表 = 允许全部群聊。",
             ],
             type_="list",
         ),
@@ -870,7 +1022,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             "admin_users",
             [],
             [
-                "管理员名单（复合 id 格式：<域>:<user_id>，如 \"qqtpc:10001\"，同域互通），空列表默认拒绝所有管理操作。",
+                "管理员账号列表（填裸 ID，如 [\"10001\"]），空列表默认拒绝所有管理操作。",
                 "拥有配置重载、/clear、/delay、/resume、审批等高权限指令；热重载配置时先按旧名单鉴权，重载成功后再切换新名单。",
             ],
             type_="list",
@@ -879,9 +1031,10 @@ YAML_SPECS: dict[str, list[Any]] = {
             "master_users",
             None,
             [
-                "可选：从 admin_users 中单独区分“主人”身份的子集（复合 id 格式：<域>:<user_id>，如 \"qqtpc:10001\"）。",
-                "不配置本键时，所有 admin_users 均按主人身份标注；显式配置后，表内标注为主人、其余管理员标注为管理员。",
-                "本键只影响提示词中的身份称呼标注，不改变命令权限判定（权限统一看 admin_users）。",
+                "可选：从 admin_users 中单独区分“主人”身份的唯一账号（填裸 ID，如 [\"10001\"]）。",
+                "仅支持单个主人账号；填写多项时按书写顺序仅第一条有效条目生效并输出告警，其余管理员请写在 admin_users。",
+                "不配置本键时，所有 admin_users 均按主人身份标注；显式配置后，该账号标注为主人、其余管理员标注为管理员。",
+                "命令权限统一看 admin_users（开启 gemini_strict_mode 时仅放行此处显式配置的主人私聊）。",
             ],
             type_="list",
             target=False,
@@ -895,6 +1048,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             "# 落位：<AGENT_PLUGIN_CUSTOM_DIR>/approval_policy.yaml（未配置该目录时用 localstore 插件数据目录）。",
             "# 加载：启动缓存 + 管理员 /reload-config 手动热载；L2 模型共用启动项 AGENT_AUX_MODEL。",
         ]),
+        _Section("基础审批开关"),
         _Key(
             "enabled",
             True,
@@ -937,6 +1091,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             ],
             type_="bool",
         ),
+        _Section("L2 智能审批与规则"),
         _Key(
             "l2_enabled",
             True,
@@ -947,19 +1102,19 @@ YAML_SPECS: dict[str, list[Any]] = {
         ),
         _Key(
             "l2_timeout_sec",
-            15.0,
+            15,
             [
                 "L2 单次智能审单超时秒数；超时、报错或输出非合法 JSON 一律 fail-closed 转人工。",
             ],
-            type_="float",
+            type_="int",
         ),
         _Key(
             "l2_session_idle_sec",
-            120.0,
+            120,
             [
                 "同一业务会话内沿用同一个 L2 审批会话的空闲窗口秒数（默认 120 秒）；超期自动回收并起新会话。",
             ],
-            type_="float",
+            type_="int",
         ),
         _Key(
             "l2_session_max_turns",
@@ -971,11 +1126,11 @@ YAML_SPECS: dict[str, list[Any]] = {
         ),
         _Key(
             "session_grant_ttl_sec",
-            86400.0,
+            86400,
             [
                 "人工选择 session（同意本次会话）或 deny_all（拒绝本次会话全部）时的内存有效期秒数，默认 24 小时。",
             ],
-            type_="float",
+            type_="int",
         ),
         _Key(
             "read_allow_dirs",
@@ -1048,7 +1203,7 @@ def render_default_template(filename: str) -> str:
             values[node.name] = node.default
         elif isinstance(node, _Group):
             values[node.name] = {c.name: c.default for c in node.children}
-    return render_yaml(spec, values)
+    return render_yaml(spec, values, filename=filename)
 
 
 TEMPLATES: dict[str, str] = {fname: render_default_template(fname) for fname in YAML_SPECS}
@@ -1079,7 +1234,8 @@ def _env_quote(value: object) -> str:
 def render_env_output(overrides: dict[str, object]) -> str:
     """渲染现行 AGENT_* 启动项，保留原有注释和排版。"""
     blocks = [
-        _comment_lines(comment, 0) + [f"{name}={_env_quote(overrides.get(name, default))}"]
+        _comment_lines(comment, 0, label=FIELD_LABELS.get((".env", name)))
+        + [f"{name}={_env_quote(overrides.get(name, default))}"]
         for name, default, _type, comment in ENV_SPEC
     ]
     return "\n\n".join("\n".join(block) for block in blocks) + "\n"

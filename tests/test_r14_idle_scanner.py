@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from tests import _bootstrap  # noqa: F401
 from nonebot_plugin_acp.core.chat_config import idle_actions_enabled, parse_chat_config
@@ -59,18 +59,20 @@ class IdleScannerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await scanner.sweep(500), [])
 
     async def test_pause_and_exempt_only_clear(self):
+        from nonebot_plugin_acp.core import user_lists
+
         for exempt, paused in [(False, True), (True, False)]:
-            with self.subTest(exempt=exempt):
+            with self.subTest(exempt=exempt), patch.object(user_lists, 'configured_scope', return_value='qq'):
                 internal, _ = self.seed()
                 self.sessions.set_idle_paused(*PRIVATE, paused, now=100)
                 self.cfg = parse_chat_config(dict(session_idle_reset_sec=1, session_auto_compress_sec=100,
                     session_cache_keepalive_sec=50,
-                    session_idle_reset_exempt={'private': ['qq:42']} if exempt else {}))
+                    session_idle_reset_exempt={'private': ['42']} if exempt else {}))
                 self.assertEqual([r.action for r in await self.scanner().sweep(200)], ['compress'])
                 self.assertFalse(self.sessions.is_idle_armed(internal))
                 self.seed()
                 self.cfg = parse_chat_config(dict(session_idle_reset_sec=1, session_cache_keepalive_sec=50,
-                    session_idle_reset_exempt={'private': ['qq:42']} if exempt else {}))
+                    session_idle_reset_exempt={'private': ['42']} if exempt else {}))
                 self.assertEqual([r.action for r in await self.scanner().sweep(200)], ['keepalive'])
 
     async def test_keepalive_persists_separate_clock_and_is_hot_reloadable(self):

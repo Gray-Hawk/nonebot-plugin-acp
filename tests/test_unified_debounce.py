@@ -40,20 +40,20 @@ class UnifiedDebounceConfigTests(unittest.TestCase):
     def test_yaml_snapshot_readback_and_reload_preserve_bot_delay(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "chat_config.yaml"
-            path.write_text("reply_debounce_sec: 6.0\nreply_delay_for_bot_sec: 10.0\n", encoding="utf-8")
+            path.write_text("reply_debounce_sec: 6\nreply_delay_for_bot_sec: 10\n", encoding="utf-8")
             store = ConfigSnapshotStore(
                 label="chat_config", path_provider=lambda: path,
                 parser=parse_chat_config, default_factory=ChatConfig,
             )
-            self.assertEqual(store.get().reply_debounce_sec, 6.0)
-            for value in (3.0, 0.0):
+            self.assertEqual(store.get().reply_debounce_sec, 6)
+            for value in (3, 0):
                 with self.subTest(value=value):
-                    path.write_text(f"reply_debounce_sec: {value}\nreply_delay_for_bot_sec: 10.0\n", encoding="utf-8")
+                    path.write_text(f"reply_debounce_sec: {value}\nreply_delay_for_bot_sec: 10\n", encoding="utf-8")
                     doc = load_yaml(path.read_text(encoding="utf-8"))
                     self.assertTrue(set(OLD_DEBOUNCE_KEYS).isdisjoint(doc))
                     store.reload()
                     self.assertEqual(store.get().reply_debounce_sec, value)
-                    self.assertEqual(store.get().reply_delay_for_bot_sec, 10.0)
+                    self.assertEqual(store.get().reply_delay_for_bot_sec, 10)
 
 
 if __name__ == "__main__":

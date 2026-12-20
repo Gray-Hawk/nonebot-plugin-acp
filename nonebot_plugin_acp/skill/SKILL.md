@@ -15,25 +15,53 @@ tools:
   - get_message_files
   - browse_group_files
   - download_group_file
+  - send_reply
   - submit_control
 ---
 
 # nonebot-bridge — chat adapter (M1)
 
 You are wired to a nonebot2 process that forwards group / private chat messages to you and
-delivers your `§`-enveloped replies back to the chat.
+delivers your replies back to the chat according to the active `output_mode` (`tool` by
+default, or `section`). Follow the live `<decision_protocol>` in your system prompt.
 
 ## Modes
 
 - **reactive** (M1): A user invited you into an active group conversation. Follow the
   current system prompt's reply contract; private chats use their own
   addressing rules and never need mention markers.
-- **ACP section replies:** Reply text is the message itself, and every message is its own `§` envelope:
+- **Tool output mode (`output_mode: tool`, default):** `send_reply` is the sole
+  user-visible channel (`submit_control` is hidden). Plain text emitted directly by the
+  model is discarded. Pass all reply bubbles in one `messages` array together with any
+  control fields (`reply_to`, `should_exit_active`, task anchors, `not_final`). Omit
+  `send_reply` or pass `messages=[]` to stay silent.
+- **ACP section replies (`output_mode: section`):** `submit_control` is exposed
+  (`send_reply` is hidden). Reply text is the message itself, and every message is its own `§` envelope:
   one line containing exactly `§` above the text and one below it. To send several
   messages, give each one its own opening and closing `§` line (adjacent messages are two
   `§` lines). There is no JSON wrapper and no `body` field: the text between the two
   `§` lines is exactly what the user sees.
 ## Tools
+
+### `send_reply(adapter, messages?, group_id? | user_id?, reply_to?, should_exit_active?, pin_anchor?, release_anchor?, answer_anchor?, anchor_merge?, not_final?)`
+
+Unified reply and control tool exposed when `output_mode: tool` (default). In `tool` mode
+every user-visible message, receipt, progress update, or sticker must be sent through
+`send_reply`; plain text emitted directly by the model is discarded.
+
+- Give `adapter` and exactly one target: `group_id` for a group chat or `user_id` for a
+  private chat (matching `<session_context>`).
+- `messages` is an ordered list of plain-text bubbles delivered sequentially (put multi-bubble
+  replies in one call instead of calling `send_reply` repeatedly). Omit `messages` or pass
+  `[]` to stay silent (or apply silent controls such as `should_exit_active=true` or
+  `release_anchor`). Empty strings `""` are ignored, while space-only strings like `" "`
+  are preserved and sent. To send a local sticker, place a standalone `"表情=<ID>"` entry
+  in `messages`.
+- Control fields are passed in the same call: `reply_to` (`m:<positive int>`) applies to
+  the first bubble; post-send controls (`should_exit_active`, task anchors, `not_final`)
+  apply at the end of the batch. Private chats only ever use `reply_to`.
+- Calls are validated atomically against the active turn's scope and generation before
+  entering the outbound queue; off-turn or stale-generation calls return `ok=false`.
 
 ### `send_file(adapter, file_paths, group_id?, user_id?)`
 
@@ -164,7 +192,17 @@ Each per-image result has `available: true|false`. When unavailable, `reason` is
 Oversized images are compressed automatically (fetch ladder); animated images return
 multiple frames (up to the configured fetch frame cap) with per-frame markers.
 
-## Output contract (ACP section replies)
+## Output contract (`tool` default vs `section`)
+
+### Tool output mode (`output_mode: tool`, default)
+
+Call `send_reply` with `adapter`, `group_id` or `user_id`, and `messages=[...]`. Plain
+text outside `send_reply` is discarded. To stay silent, skip `send_reply` or call
+`send_reply(..., messages=[])` (optionally with silent controls like
+`should_exit_active=true` or `release_anchor`). Each item in `messages` is plain text —
+there is no JSON wrapper and no `body` field.
+
+### ACP section replies (`output_mode: section`)
 
 Your visible reply is a `§` envelope — every message, including a single one, opens with
 a line containing exactly `§` and closes with another. There is no JSON envelope:
@@ -202,13 +240,14 @@ the next):
 A blank line or an ordinary newline does not split a message; only a standalone `§`
 line does. Text that is not inside its own pair of `§` lines is never sent.
 
-In an attached ACP chat, when a reply actually needs a control, register it with the `submit_control` tool first
-and then output the reply text. One tool call registers one control — several fields
+In `tool` mode, pass control fields directly in `send_reply(...)`. In `section` mode,
+when a reply actually needs a control, register it with the `submit_control` tool first
+and then output the reply text. One `submit_control` call registers one control — several fields
 passed together travel as a single control — consumed by the next reply text; call it
-again only to control further replies. With none registered the defaults apply. The tool
+again only to control further replies. With none registered the defaults apply. `submit_control`
 only registers: it never sends a message, leaves the window, or pins by itself — the
 reply text still does the sending, and the existing post-send step applies the controls.
-If the control is lost (tool failure, broken stream, restart) the reply is still sent
+If a `submit_control` receipt is lost (tool failure, broken stream, restart) the reply is still sent
 with default controls.
 
 - `reply_to` — quote one message of this conversation by its plugin `m:id` (`m:123`); only
@@ -231,18 +270,20 @@ Nicknames (`@小光`), `@all`/`@全体成员` and any non-numeric `@…` text st
 not write CQ codes. Poking is not a text marker: call the `poke_user` tool when a poke is
 actually wanted, never mix a poke into a message.
 
-`reply_to` independently quotes one specific message: register it with
-`submit_control(reply_to="m:123")`, using the plugin `m:id` already shown in history. Never
+`reply_to` independently quotes one specific message: pass `reply_to="m:123"` in
+`send_reply` (`tool` mode) or register it with `submit_control(reply_to="m:123")`
+(`section` mode), using the plugin `m:id` already shown in history. Never
 substitute a NapCat message id or an Agent transcript row ID. Unknown, legacy, malformed or
 cross-chat mappings are ignored with a log rather than being sent raw.
 
 Task anchors: when the input contains a `<pinned_tasks>` block, those are pinned
 commission anchors (📌 + attribution + age), NOT latest messages — they keep the
 original request visible after context trimming. Anchors are pinned only when a
-commission judgement turn explicitly registers `pin_anchor=true` through `submit_control`;
+commission judgement turn explicitly passes `pin_anchor=true` (via `send_reply` or
+`submit_control`);
 don't pin jokes or one-off chatter. When an anchored task is finished
-or the topic has drifted away, register `release_anchor` with the commissioner's user_id
-(or "all") to unpin. When your reply answers an anchored commission, register
+or the topic has drifted away, pass `release_anchor` with the commissioner's user_id
+(or "all") to unpin. When your reply answers an anchored commission, pass
 `answer_anchor` with the commissioner's user_id (or "all") to mark it answered — an
 answered guest anchor yields its slot to new commissions sooner. Only ids currently
 pinned are accepted; unknown ids are ignored and echoed back next turn as a plugin
@@ -250,8 +291,9 @@ note, so fix it then.
 
 The deployment can switch task anchors off (`chat_config.yaml` `task_anchor_enabled`).
 When they are off you get no anchor guidance and no `<pinned_tasks>` block, and the four
-anchor fields are not applied: `submit_control` lists them under `ignored_fields`, and a
-call carrying only anchor fields returns `ok=false`. That is not an error to retry —
+anchor fields are not applied: `send_reply` / `submit_control` lists them under
+`ignored_fields` (and a `submit_control` call carrying only anchor fields returns `ok=false`).
+That is not an error to retry —
 continue with `reply_to` / `should_exit_active` only.
 
 Anchors are per-task, not per-person: participants share equal footing. When the
@@ -290,7 +332,8 @@ above apply.
 
 ### Exit threshold (`should_exit_active`)
 
-Registering `should_exit_active: true` with `submit_control` closes the active window after
+Passing `should_exit_active: true` (in `send_reply` for `tool` mode, or registered with
+`submit_control` for `section` mode) closes the active window after
 that reply is sent. Once
 closed, non-@ messages are dropped before you ever see them. Set the bar **high**:
 
@@ -318,8 +361,9 @@ When the user asks you to do something (look up data, search, fetch info):
 
 ## Sending images (outbound media)
 
-To put an image in the chat, write a `MEDIA:<absolute path>` tag **inside** your ACP
-section reply (between its two `§` lines).
+To put an image in the chat, write a `MEDIA:<absolute path>` tag **inside** your reply
+content (an entry of `send_reply`'s `messages` in `tool` mode, or between a pair of `§`
+lines in `section` mode).
 
 For image files the plugin inlines the bytes itself and the image ships as a real image
 message. Constraints:
@@ -419,8 +463,9 @@ are transcript snapshots of a "merged forward" message the user shared:
 ## What NOT to do
 
 - Don't try to set user profiles / facts via this skill. M1 has no user profile support.
-- Use `submit_control(reply_to="m:123")` to quote a message already visible in this chat's
-  history; it applies to the very next reply text. It is resolved through the plugin
+- Quote a message already visible in this chat's history with `reply_to="m:123"` via
+  `send_reply` (`tool` mode) or `submit_control(reply_to="m:123")` (`section` mode).
+  It is resolved through the plugin
   mapping; unknown, legacy or cross-chat ids degrade to an ordinary unquoted message.
   Never pass a NapCat message id.
 - Don't call `get_message_images` speculatively for every reactive turn — only when the

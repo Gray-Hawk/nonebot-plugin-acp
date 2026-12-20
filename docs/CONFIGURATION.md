@@ -10,6 +10,8 @@ nb-acp init      # 直达“初始化配置”标签页（首次部署推荐）
 nb-acp check     # 只读检查 .env、pyproject.toml 与各 YAML 配置是否一致
 ```
 
+当未显式指定 `--project-dir` 且当前账号下检测到 2 个及以上 NoneBot2 实例时，`nb-acp` 启动时会先弹出实例选择列表（支持手动输入自定义路径，主界面也可随时切换实例）；退出时若本次会话保存了需要重启 NoneBot2 才生效的净变更项，会弹窗列出具体中文项名与键名并在终端留痕。
+
 ---
 
 ## 目录
@@ -71,6 +73,7 @@ AGENT_ACP_MODEL=
 - `AGENT_ACP_ARGV` 通常写 `["/path/to/agy", "acp", "--process-per-session"]`；如需指定自定义人格代理，可追加 `"--agent", "<name>"`（后台记忆抽取和 L2 审批会自动忽略 `--agent`）。
 - 终端沙箱默认沿用 AGY 自身配置，需要覆盖时可追加 `"--sandbox"` 或 `"--sandbox=false"`；`"--dangerously-skip-permissions"` 会跳过审批，慎用。
 - `AGENT_ACP_URL`、`AGENT_ACP_BEARER` 保持留空，且不要开启 `AGENT_ACP_ELICITATION_FORM`。
+- 针对 `agy_stdio` 会话，插件会在系统提示词中自动追加长耗时后台任务纪律：预计耗时超过数分钟或本轮不打算等待结果的长任务调用 `run_command` 时须设 `IsDaemon=true`（或以独立进程脱离当前会话），避免非 daemon 后台任务长期挂起 `session/prompt` 导致超时。
 
 ```dotenv
 AGENT_ACP_BACKEND=agy_stdio
@@ -242,7 +245,7 @@ session_idle_reset_exempt:
 
 在 `.env` 中设置 `AGENT_MCP_ENABLED=true` 后，插件会在 `AGENT_MCP_HOST:AGENT_MCP_PORT`（默认 `127.0.0.1:8643`）启动内嵌 MCP Server，并自动注入给对端 Agent。
 
-- **12 个内置聊天桥工具**：拉取近期消息、读取图文／文件／群文件、发本地文件、撤回、戳一戳、搜索表情库、后台任务查询，以及随 `output_mode` 互斥暴露的回复与控制工具（`tool` 模式暴露 `send_reply`，`section` 模式暴露 `submit_control`）。
+- **12 个内置聊天桥工具**：拉取近期消息、读取图文／文件／群文件、发本地文件、撤回、戳一戳、搜索表情库、后台任务查询，以及随 `output_mode` 互斥暴露的回复与控制工具（`tool` 模式暴露 `send_reply`，经活跃轮接收口直接校验入队、不依赖 ACP 工具回执镜像，支持空数组静默与纯空格保留；`section` 模式暴露 `submit_control`）。
 - **可选扩展工具（`mcp_tools.yaml`，重启生效）**：
   - `vision_utils`（默认开启）：`inspect_image_region`（局部裁切、1～3 倍放大、脱敏图片头信息）和 `decode_qr_code`（二维码识别）。
   - `web_read`：`web_fetch`（网页正文抓取）。

@@ -49,6 +49,13 @@ def render(interface: str, *, private: bool) -> str:
 
 
 class PlainTextPromptResidueTests(unittest.TestCase):
+    def setUp(self) -> None:
+        from unittest.mock import patch
+        from nonebot_plugin_acp.core import chat_config as cc
+
+        patcher = patch.object(cc, "output_mode", return_value="section")
+        patcher.start()
+        self.addCleanup(patcher.stop)
     def test_no_retired_fields_in_acp_prompts(self) -> None:
         for private in (False, True):
             prompt = render("standard", private=private)

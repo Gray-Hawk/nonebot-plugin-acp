@@ -11,9 +11,11 @@
 from __future__ import annotations
 
 import argparse
+import copy
 from dataclasses import dataclass
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -30,7 +32,16 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, ListItem, ListView, RichLog, Static
 
 from .adapter_norm import valid_bare_id, valid_scope
-from .core.config_templates import ENV_SPEC, FIELD_LABELS as _CN_LABELS, YAML_SPECS, _Group, _Key, _Section
+from .core.config_templates import (
+    ENV_SPEC,
+    FIELD_LABELS as _CN_LABELS,
+    RESTART_REQUIRED_KEYS,
+    RESTART_REQUIRED_ORDER,
+    YAML_SPECS,
+    _Group,
+    _Key,
+    _Section,
+)
 from .setup_cli import (
     DEFAULT_SCOPE,
     PLUGIN_MODULE_NAME,
@@ -81,6 +92,10 @@ _ENUM_OPTIONS: dict[tuple[str, str], list[tuple[str, str]]] = {
         ("standard_stdio — 本地子进程（DSH／通用）", "standard_stdio"),
         ("agy_stdio — Antigravity CLI 适配器", "agy_stdio"),
     ],
+    ("chat_config.yaml", "output_mode"): [
+        ("纯工具输出（tool，推荐）", "tool"),
+        ("分节符信封（section）", "section"),
+    ],
     ("chat_config.yaml", "private_trigger"): [
         ("全部响应（all）", "all"),
         ("仅白名单（allowlist）", "allowlist"),
@@ -98,6 +113,7 @@ _ENUM_OPTIONS: dict[tuple[str, str], list[tuple[str, str]]] = {
 
 _ENUM_SHORT: dict[tuple[str, str], dict[str, str]] = {
     (".env", "AGENT_ACP_BACKEND"): {"": "未选择", "standard": "standard", "standard_stdio": "standard_stdio", "agy_stdio": "agy_stdio"},
+    ("chat_config.yaml", "output_mode"): {"tool": "纯工具（tool）", "section": "信封（section）"},
     ("chat_config.yaml", "private_trigger"): {"all": "全部响应", "allowlist": "仅白名单"},
     ("chat_config.yaml", "group_trigger"): {"keyword": "关键词／@", "at": "仅 @／引用"},
     ("media_config.yaml", "mode"): {"full": "全部内联", "semi": "半内联", "off": "关闭内联"},
@@ -259,6 +275,230 @@ def _normalize_bare_id(raw: str) -> str:
     if bid is None:
         raise ValueError("仅支持字母、数字、下划线或短横线。")
     return bid
+
+
+# --------------------------------------------------------------------------- #
+# 本账号多实例自动发现与近期路径缓存（零人手维护，限定当前用户可读范围）
+# --------------------------------------------------------------------------- #
+
+_SKIP_SCAN_DIRS: frozenset[str] = frozenset({
+    "__pycache__",
+    "node_modules",
+    "venv",
+    "site-packages",
+    "dist",
+    "build",
+})
+_NB_ENV_MARKERS: tuple[str, ...] = (
+    "AGENT_ACP_BACKEND",
+    "AGENT_ACP_URL",
+    "AGENT_ACP_ARGV",
+    "AGENT_SCOPE",
+)
+_CUSTOM_INSTANCE_SENTINEL = "__custom_path__"
+_MAX_RECENT_INSTANCES = 16
+_MAX_RESTART_NOTICE_ITEMS = 8
+
+
+def _default_recent_instances_path() -> Path:
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(xdg).expanduser() if xdg else (Path.home() / ".cache")
+    return base / "nb-acp" / "recent_instances.json"
+
+
+def _is_nb_project_dir(path: Path) -> bool:
+    """判定某目录是否为当前账号可读的 NoneBot / 本插件项目目录。"""
+    try:
+        if not path.is_dir():
+            return False
+    except OSError:
+        return False
+    pyproj = path / "pyproject.toml"
+    try:
+        if pyproj.is_file():
+            text = pyproj.read_text(encoding="utf-8", errors="ignore")
+            if "nonebot" in text.lower():
+                return True
+    except OSError:
+        pass
+    env_file = path / ".env"
+    try:
+        if env_file.is_file():
+            raw = parse_env_file(env_file)
+            if any(k in raw for k in _NB_ENV_MARKERS):
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def _scan_home_nb_projects(home: Path) -> list[Path]:
+    """浅扫当前用户主目录下 1～2 层子目录（跳过隐藏目录与依赖目录）。"""
+    found: list[Path] = []
+    try:
+        first_level = sorted(home.iterdir(), key=lambda p: p.name.lower())
+    except OSError:
+        return found
+    for d1 in first_level:
+        if d1.name.startswith(".") or d1.name in _SKIP_SCAN_DIRS:
+            continue
+        try:
+            if not d1.is_dir() or d1.is_symlink():
+                continue
+        except OSError:
+            continue
+        if _is_nb_project_dir(d1):
+            found.append(d1.resolve())
+            continue
+        try:
+            second_level = sorted(d1.iterdir(), key=lambda p: p.name.lower())
+        except OSError:
+            continue
+        for d2 in second_level:
+            if d2.name.startswith(".") or d2.name in _SKIP_SCAN_DIRS:
+                continue
+            try:
+                if not d2.is_dir() or d2.is_symlink():
+                    continue
+            except OSError:
+                continue
+            if _is_nb_project_dir(d2):
+                found.append(d2.resolve())
+    return found
+
+
+def _scan_own_running_nb_cwds(uid: int, proc_root: Path | None = Path("/proc")) -> list[Path]:
+    """读取当前 uid 运行中的 NoneBot 进程工作目录（仅限本账号，非 Linux 返回空表）。"""
+    if proc_root is None:
+        return []
+    try:
+        if not proc_root.is_dir():
+            return []
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return []
+    found: list[Path] = []
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            if entry.stat().st_uid != uid:
+                continue
+            raw_cmd = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if not raw_cmd:
+            continue
+        parts = [p.decode("utf-8", errors="ignore") for p in raw_cmd.split(b"\x00") if p]
+        joined = " ".join(parts).lower()
+        is_nb_proc = (
+            ("nonebot" in joined)
+            or ("bot.py" in joined)
+            or (any(Path(p).name == "nb" for p in parts[:2]) and "run" in parts[1:4])
+        )
+        if not is_nb_proc:
+            continue
+        try:
+            cwd = (entry / "cwd").resolve()
+        except OSError:
+            continue
+        if _is_nb_project_dir(cwd):
+            found.append(cwd)
+    return found
+
+
+def _load_recent_instances(recent_file: Path) -> list[Path]:
+    """读取自动记住的近期实例目录，自动剔除已不存在的目录。"""
+    try:
+        if not recent_file.is_file():
+            return []
+        raw = json.loads(recent_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(raw, list):
+        return []
+    valid: list[Path] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        try:
+            p = Path(item).expanduser().resolve()
+            if p.is_dir():
+                valid.append(p)
+        except OSError:
+            continue
+    return valid
+
+
+def _record_recent_instance(path: Path, recent_file: Path | None = None) -> None:
+    """将用户显式指定或选中的目录记入近期缓存（自动去重并裁剪已删除目录）。"""
+    target = recent_file or _default_recent_instances_path()
+    try:
+        resolved = path.expanduser().resolve()
+        if not resolved.is_dir():
+            return
+    except OSError:
+        return
+    existing = _load_recent_instances(target)
+    merged: list[str] = [str(resolved)]
+    for item in existing:
+        s = str(item)
+        if s not in merged:
+            merged.append(s)
+    merged = merged[:_MAX_RECENT_INSTANCES]
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def discover_nb_instances(
+    *,
+    cwd: Path,
+    home: Path | None = None,
+    recent_file: Path | None = None,
+    proc_root: Path | None = Path("/proc"),
+) -> list[Path]:
+    """发现当前账号下全部可选 NoneBot 实例目录（去重并保持优先级顺序）。"""
+    resolved_home = (home or Path.home()).expanduser().resolve()
+    resolved_cwd = cwd.expanduser().resolve()
+    resolved_recent = recent_file or _default_recent_instances_path()
+
+    candidates: list[Path] = []
+    if _is_nb_project_dir(resolved_cwd):
+        candidates.append(resolved_cwd)
+    try:
+        uid = os.getuid()
+    except AttributeError:  # pragma: no cover - non-POSIX
+        uid = -1
+    if uid >= 0:
+        candidates.extend(_scan_own_running_nb_cwds(uid, proc_root=proc_root))
+    candidates.extend(_scan_home_nb_projects(resolved_home))
+    candidates.extend(_load_recent_instances(resolved_recent))
+
+    seen: set[str] = set()
+    ordered: list[Path] = []
+    for p in candidates:
+        key = str(p)
+        if key not in seen:
+            seen.add(key)
+            ordered.append(p)
+    return ordered
+
+
+def _format_instance_option(path: Path, *, current: Path | None = None) -> str:
+    """将实例目录格式化为列表展示项（目录名 — 路径 + 后端摘要）。"""
+    backend = ""
+    try:
+        env_file = path / ".env"
+        if env_file.is_file():
+            backend = str(parse_env_file(env_file).get("AGENT_ACP_BACKEND") or "").strip()
+    except OSError:
+        pass
+    tag = f"（{backend}）" if backend else ""
+    cur = " [当前]" if current is not None and path == current else ""
+    return f"{path.name}{tag}{cur} — {path}"
 
 
 # --------------------------------------------------------------------------- #
@@ -867,11 +1107,17 @@ class SetupTuiApp(App[int]):
         *,
         dry_run: bool = False,
         initial_tab: str | None = None,
+        explicit_project_dir: bool = True,
+        discovered_instances: list[Path] | None = None,
+        recent_file: Path | None = None,
     ) -> None:
         super().__init__()
         self.project_dir = project_dir.expanduser().resolve()
         self.custom_dir = custom_dir
         self.dry_run = dry_run
+        self._explicit_project_dir = explicit_project_dir
+        self._injected_instances = discovered_instances
+        self._recent_file = recent_file
         self.env_path = self.project_dir / ".env"
         self.cfg_dir = resolve_config_dir(self.project_dir, self.custom_dir)
 
@@ -879,9 +1125,14 @@ class SetupTuiApp(App[int]):
         self._stack: list[tuple[str, str, int]] = []
         self._entries: list[_Entry] = []
         self._draft: dict[str, dict[str, Any]] = {}
+        self._baseline: dict[str, dict[str, Any]] = {}
+        self._saved_snapshot: dict[str, dict[str, Any]] = {}
         self._modified_files: set[str] = set()
         self._pending_agy_agent: str = ""
+        self.exit_restart_notice: str = ""
         self._load_all_from_disk()
+        if self._explicit_project_dir and not self.dry_run and _is_nb_project_dir(self.project_dir):
+            _record_recent_instance(self.project_dir, self._recent_file)
 
     @property
     def _dirty(self) -> bool:
@@ -930,6 +1181,8 @@ class SetupTuiApp(App[int]):
         argv = env_draft.get("AGENT_ACP_ARGV") if isinstance(env_draft.get("AGENT_ACP_ARGV"), list) else []
         if env_draft.get("AGENT_ACP_BACKEND") == "agy_stdio" and "--agent" in argv and argv.index("--agent") + 1 < len(argv):
             self._pending_agy_agent = argv[argv.index("--agent") + 1]
+        self._baseline = copy.deepcopy(self._draft)
+        self._saved_snapshot = copy.deepcopy(self._draft)
         self._modified_files.clear()
 
     def _get(self, fn: str, path: str) -> Any:
@@ -991,6 +1244,76 @@ class SetupTuiApp(App[int]):
 
     def on_mount(self) -> None:
         self._render_current()
+        if not self._explicit_project_dir:
+            instances = self._discover_instances()
+            if len(instances) >= 2:
+                self._open_instance_selector(instances=instances, on_startup=True)
+
+    def _discover_instances(self) -> list[Path]:
+        if self._injected_instances is not None:
+            return [p.expanduser().resolve() for p in self._injected_instances]
+        return discover_nb_instances(cwd=self.project_dir, recent_file=self._recent_file)
+
+    def _switch_project_dir(self, target_dir: Path) -> None:
+        resolved = target_dir.expanduser().resolve()
+        self.project_dir = resolved
+        self.custom_dir = None
+        self.env_path = self.project_dir / ".env"
+        self._stack.clear()
+        self._pending_agy_agent = ""
+        self._load_all_from_disk()
+        if not self.dry_run:
+            _record_recent_instance(self.project_dir, self._recent_file)
+        self._render_current()
+        self._set_status(f"已切换实例：{self.project_dir.name}")
+
+    def _open_custom_path_modal(self) -> None:
+        def validate_dir(raw: str) -> Path:
+            text = raw.strip()
+            if not text:
+                raise ValueError("路径不能为空。")
+            p = Path(text).expanduser().resolve()
+            if not p.is_dir():
+                raise ValueError(f"目录不存在：{p}")
+            if not os.access(p, os.R_OK):
+                raise ValueError(f"当前账号无权读取该目录：{p}")
+            return p
+
+        def on_custom_done(res: tuple[bool, Any] | None) -> None:
+            if res and res[0] and isinstance(res[1], Path):
+                self._switch_project_dir(res[1])
+
+        self.push_screen(
+            InputModal(
+                "自定义 NoneBot 项目路径",
+                str(self.project_dir),
+                "输入 NoneBot 项目根目录绝对路径（含 .env 或 pyproject.toml）",
+                validator=validate_dir,
+            ),
+            on_custom_done,
+        )
+
+    def _open_instance_selector(self, *, instances: list[Path] | None = None, on_startup: bool = False) -> None:
+        items = list(instances) if instances is not None else self._discover_instances()
+        if self.project_dir not in items and _is_nb_project_dir(self.project_dir):
+            items.insert(0, self.project_dir)
+        options: list[tuple[str, Any]] = [
+            (_format_instance_option(p, current=self.project_dir), p) for p in items
+        ]
+        options.append(("自定义路径…", _CUSTOM_INSTANCE_SENTINEL))
+        title = "选择要配置的 NoneBot 实例" if on_startup else "切换 NoneBot 实例"
+
+        def on_picked(res: tuple[bool, Any] | None) -> None:
+            if not res or not res[0]:
+                return
+            chosen = res[1]
+            if chosen == _CUSTOM_INSTANCE_SENTINEL:
+                self._open_custom_path_modal()
+            elif isinstance(chosen, Path):
+                if chosen != self.project_dir or on_startup:
+                    self._switch_project_dir(chosen)
+
+        self.push_screen(OptionsModal(title, options, self.project_dir), on_picked)
 
     # ---- 行构造 ----
 
@@ -1098,6 +1421,7 @@ class SetupTuiApp(App[int]):
             _Entry("info", "插件登记状态", pyst, "val-on" if pyst == "已登记" else "val-muted"),
             _Entry("info", "配置覆盖范围", f"7 份文件 · {len(_FIELD_META)} 项", "val-muted"),
             _Entry("sep", ""),
+            _Entry("action", "切换实例／自定义路径", "", "val-norm", _fmt_meta_rows([("操作", "切换实例"), ("当前目录", str(self.project_dir))]), "在本账号发现的 NoneBot 实例间切换，或手动输入自定义项目目录路径。", "switch_instance"),
             _Entry("action", "保存", "F10", "val-muted", _fmt_meta_rows([("操作", "保存"), ("按键", "F10 / Ctrl+S")]), "校验并写入已修改的配置文件（写入前自动备份），保留在当前界面。", "save"),
             _Entry("action", "保存并退出", "", "val-norm", _fmt_meta_rows([("操作", "保存并退出")]), "校验并写入已修改的配置文件，成功后退出配置工具。", "save_exit"),
             _Entry("action", "放弃并退出", "", "val-norm", _fmt_meta_rows([("操作", "放弃并退出")]), "不保存本次未落盘修改并退出配置工具。", "discard_exit"),
@@ -1863,18 +2187,36 @@ class SetupTuiApp(App[int]):
                 self.push_screen(PairInputModal("添加媒体豁免项", "目标键", "", "规则值（YAML／JSON）", "", val_kv), done)
             return
 
-        if act == "save":
+        if act == "switch_instance":
+            if self._dirty:
+                def on_switch_dirty(choice: str | None) -> None:
+                    if choice == "save":
+                        if self._do_save():
+                            self._open_instance_selector()
+                    elif choice == "discard":
+                        self._open_instance_selector()
+                self.push_screen(
+                    MessageModal(
+                        "切换实例确认",
+                        f"当前有 {len(self._modified_files)} 个文件存在未保存修改，切换实例前如何处理？",
+                        choices=[("先保存再切换", "save"), ("放弃修改并切换", "discard"), ("取消", "cancel")],
+                    ),
+                    on_switch_dirty,
+                )
+            else:
+                self._open_instance_selector()
+        elif act == "save":
             self.action_save_all()
         elif act == "save_exit":
             if self._do_save():
-                self.exit(0)
+                self._finish_exit(draft=self._saved_snapshot, allow_cancel=False)
         elif act == "discard_exit":
             if not self._dirty:
-                self.exit(0)
+                self._finish_exit(draft=self._saved_snapshot, allow_cancel=True)
                 return
             def on_discard(choice: str | None) -> None:
                 if choice == "discard":
-                    self.exit(0)
+                    self._finish_exit(draft=self._saved_snapshot, allow_cancel=False)
             self.push_screen(
                 MessageModal(
                     "确认放弃并退出",
@@ -2018,16 +2360,72 @@ class SetupTuiApp(App[int]):
             return
         self.action_request_quit()
 
+    @staticmethod
+    def _read_from_snapshot(snapshot: dict[str, dict[str, Any]], fn: str, path: str) -> Any:
+        doc = snapshot.get(fn, {})
+        if "." in path and fn != ".env":
+            g, s = path.split(".", 1)
+            sub = doc.get(g)
+            return sub.get(s) if isinstance(sub, dict) else None
+        return doc.get(path)
+
+    def _changed_restart_keys(self, draft: dict[str, dict[str, Any]]) -> list[tuple[str, str]]:
+        """比对本次会话基线与目标快照，返回发生净变更且需重启 NB 才生效的配置键。"""
+        changed: list[tuple[str, str]] = []
+        for fn, path in RESTART_REQUIRED_ORDER:
+            if (fn, path) not in RESTART_REQUIRED_KEYS:
+                continue
+            old_val = self._read_from_snapshot(self._baseline, fn, path)
+            new_val = self._read_from_snapshot(draft, fn, path)
+            if old_val != new_val:
+                changed.append((fn, path))
+        return changed
+
+    @staticmethod
+    def _format_restart_notice(keys: list[tuple[str, str]]) -> str:
+        lines = ["配置已保存，以下设置需要重启 NoneBot 才会生效："]
+        shown = keys[:_MAX_RESTART_NOTICE_ITEMS]
+        for fn, path in shown:
+            lines.append(f"  • {_cn(fn, path)}（{fn}: {path}）")
+        if len(keys) > len(shown):
+            lines.append(f"  ……等共 {len(keys)} 项")
+        return "\n".join(lines)
+
+    def _finish_exit(self, *, draft: dict[str, dict[str, Any]], allow_cancel: bool = False) -> None:
+        if self.dry_run:
+            self.exit(0)
+            return
+        restart_keys = self._changed_restart_keys(draft)
+        if not restart_keys:
+            self.exit(0)
+            return
+        notice = self._format_restart_notice(restart_keys)
+        self.exit_restart_notice = notice
+        choices = [("知道了，退出", "exit")]
+        if allow_cancel:
+            choices.append(("返回配置", "cancel"))
+
+        def on_notice_done(choice: str | None) -> None:
+            if allow_cancel and choice == "cancel":
+                self.exit_restart_notice = ""
+                return
+            self.exit(0)
+
+        self.push_screen(
+            MessageModal("需要重启 NoneBot 生效", notice, choices=choices),
+            on_notice_done,
+        )
+
     def action_request_quit(self) -> None:
         if not self._dirty:
-            self.exit(0)
+            self._finish_exit(draft=self._saved_snapshot, allow_cancel=True)
             return
         def on_exit(choice: str | None) -> None:
             if choice == "save":
                 if self._do_save():
-                    self.exit(0)
+                    self._finish_exit(draft=self._saved_snapshot, allow_cancel=False)
             elif choice == "discard":
-                self.exit(0)
+                self._finish_exit(draft=self._saved_snapshot, allow_cancel=False)
         self.push_screen(
             MessageModal(
                 "确认退出",
@@ -2115,6 +2513,7 @@ class SetupTuiApp(App[int]):
                 backup_and_write_atomic(target, _merge_yaml_with_overrides(target, fn, self._draft[fn]), timestamp=ts)
                 saved.append(fn)
 
+        self._saved_snapshot = copy.deepcopy(self._draft)
         self._modified_files.clear()
         self._render_current()
         if saved:
@@ -2133,18 +2532,30 @@ def run_tui(
     *,
     dry_run: bool = False,
     initial_tab: str | None = None,
+    explicit_project_dir: bool = True,
 ) -> int:
-    result = SetupTuiApp(project_dir, custom_dir, dry_run=dry_run, initial_tab=initial_tab).run()
+    app = SetupTuiApp(
+        project_dir,
+        custom_dir,
+        dry_run=dry_run,
+        initial_tab=initial_tab,
+        explicit_project_dir=explicit_project_dir,
+    )
+    result = app.run()
+    if app.exit_restart_notice:
+        print("\n" + app.exit_restart_notice)
     return int(result) if isinstance(result, int) else 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nb-acp-tui", description="nonebot-plugin-acp 全屏配置工具。")
-    parser.add_argument("--project-dir", type=Path, default=Path("."))
+    parser.add_argument("--project-dir", type=Path, default=None)
     parser.add_argument("--custom-dir", type=Path, default=None)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
-    return run_tui(args.project_dir, args.custom_dir, dry_run=args.dry_run)
+    explicit = args.project_dir is not None
+    proj = (args.project_dir or Path(".")).expanduser().resolve()
+    return run_tui(proj, args.custom_dir, dry_run=args.dry_run, explicit_project_dir=explicit)
 
 
 if __name__ == "__main__":  # pragma: no cover

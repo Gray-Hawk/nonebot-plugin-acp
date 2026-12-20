@@ -168,6 +168,8 @@ class ProductionHostStreamTests(unittest.IsolatedAsyncioTestCase):
         self.manager.bind_store(self.store)
         for mod in (candidate_module, host_module, client_module):
             self.enterContext(patch.object(mod, "session_manager", self.manager))
+        from nonebot_plugin_acp.core import chat_config as _cc
+        self.enterContext(patch.object(_cc, "output_mode", return_value="section"))
 
     def tearDown(self) -> None:
         self._tmp.cleanup()

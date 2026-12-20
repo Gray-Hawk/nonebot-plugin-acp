@@ -4,13 +4,18 @@ These are construction boundaries, not categories inferred from rendered text.
 """
 from ...config import section_reply_enabled
 from .. import prompt_builder as _builder
+from .. import chat_config as _chat_config
 from ..chat_config import gemini_strict_mode
 from ..prompt_builder import (
     _FILE_TOOL_GUIDANCE, _build_group_profile_routing_note, _build_private_profile_routing_note,
     _private_protocol_block, _reactive_protocol_block, _render_session_context,
     _render_sticker_tool_guidance, render_message_context_head,
 )
-from ..prompt_protocol import STRICT_FILE_TOOL_GUIDANCE, STRICT_PASSIVE_PROTOCOL
+from ..prompt_protocol import (
+    STRICT_FILE_TOOL_GUIDANCE,
+    STRICT_PASSIVE_PROTOCOL,
+    STRICT_TOOL_PASSIVE_PROTOCOL,
+)
 
 BLOCK_ORDER = ('core', 'guidance')
 
@@ -36,7 +41,8 @@ def strict_passive():
     guidance = [STRICT_FILE_TOOL_GUIDANCE]
     if _builder.sticker_feature_enabled():
         guidance.append(_render_sticker_tool_guidance())
-    return _blocks(STRICT_PASSIVE_PROTOCOL, guidance)
+    protocol = STRICT_TOOL_PASSIVE_PROTOCOL if _chat_config.output_mode() == 'tool' else STRICT_PASSIVE_PROTOCOL
+    return _blocks(protocol, guidance)
 
 
 def reactive(*, profile_block=None, group_profile_enabled=False, memory_root=None,

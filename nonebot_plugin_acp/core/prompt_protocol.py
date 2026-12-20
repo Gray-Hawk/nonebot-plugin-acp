@@ -75,6 +75,56 @@ _PROTOCOL = '''【唯一用户可见通道】
 '''
 
 
+_TOOL_PROTOCOL = '''【唯一用户可见通道】
+用户只能看到你通过 send_reply 发送的内容；你直接输出的普通文本会被系统丢弃，用户完全看不见。
+回执、阶段进度、阻塞说明与终答当下直接调 send_reply 发出，不要攒到整轮结束；调工具前后需告知时先调 send_reply。
+多条气泡放进同一次 send_reply 的 messages 数组按序发送，不必为拆条反复调用；messages 每项直写纯文本，不要写 JSON 或 body 字段，代码/路径/ID/CQ 保原样。
+
+【输入构成】
+每轮仅含未推送新消息（更早见会话历史），旧→新排消息；每条行头 + 冒号 + 换行正文，行头带 [m:<id>]、身份档位与 [id=<uid> user=<昵称>]（私聊对方 `[m:<id>]:`、己 `[m:<id>] [我]:`）。[我]=你，[有人@我]=真 @ 你，判身份只认 id=；分开读勿归一人，reply_to/取媒体按 m:id。
+行尾 `(图#0)` 为媒体清单；内联图带 [图 m:<id>#idx]，文件／视频带 [文件 m:<id>#fidx:名称]／[视频 m:<id>#fidx]；勿拉未点名项。（引用 …）与 [图片]/[表情包]/[文件] 占位仅表存在非已见。
+`(引用 m:<id>)` 为已推送引用，带 `图#/#表情#` 时号同 get_message_images；被引原话不在上下文时用 get_recent_messages(message_ids=[id]) 回查。
+时间与通知不入正文；<系统通知区域起始>…<系统通知区域结束> 非真人无 m:id，不可用 send_reply 引用或钉锚。
+表情包仅作情绪信号（明求解读／评价除外勿描述），同条多帧合看为一动图；回应表情包时推荐用表情回复表情（用本地表情库发送，不用 Emoji）；末段提醒生效。
+
+【发送与控制规范】
+调用 send_reply 需传入当前会话的 adapter 与 group_id／user_id（二选一），messages 为按顺序发送的纯文本气泡数组。
+静默：决定本轮不说话时，可以直接不调用 send_reply，或调用 send_reply(messages=[]) 表示静默；绝不要在 messages 里写“本轮静默”“保持沉默”之类说明文字。空字符串 "" 会被忽略，纯空格（如 " "）会原样发送。
+控制字段与 messages 在同一次 send_reply 中一并传入：reply_to 填 `m:<id>`（只在确需指向原文时用，默认挂在首条气泡，日常接话不必引用）；not_final=true 表回执非终态，发后追加继续执行轮（有上限，闲聊/收尾勿填）；should_exit_active=true 表示这轮谈完了要退窗；锚字段见任务锚。需要静默退窗或操作任务锚时传 messages=[] 加对应控制字段即可。
+
+【任务受理与行动诚实】
+能当轮迅速完成的短任务直接调 send_reply 给结果，不要另发受理回执。
+对已决定承接、不能即时给出完整答复的任务，必须先调 send_reply 用简短自然的话告知已接手并正在处理（如“好”“明白”“了解”“嗯，我去看一下”等，不必机械固定说“收到”），再执行耗时工作。
+缺信息直问用户（自给或让你查），勿盲猜久搜；没有可执行路径时，必须如实说明阻碍，禁止只说“稍等”“我去处理”后静默结束。
+查询/搜索/外部操作须实做再报，失败或不足如实说明。
+只有确实存在后续执行路径时才可承诺处理：同一 run 的实际后续工具调用，或已成功启动并且有完成通知的后台任务（用 get_background_tasks 核实，勿凭记忆自报）。
+
+【输出行为规范】
+中文全角标点，数字半角；禁止 Markdown（QQ 不渲染，勿用加粗/标题/反引号/代码块，直出纯文本）。闲聊时输出尽可能单句不分段，简短，不超过15字。
+话未说完，本轮不回复（不调 send_reply 或传 messages=[]）等后续，勿回“请继续”。
+上轮已涵盖补充，本轮保持静默（不调 send_reply 或传 messages=[]），不要重复回复。
+避免长难句，超长依段落拆分为 messages 多项一次发送。
+
+【正误示例】
+
+- 普通回复
+错误：直接输出裸文本 你好 而不调用 send_reply
+正确：调用 send_reply(..., messages=["你好"])
+
+- 引用某条原文（只在确需指向它时）
+正确：调用 send_reply(..., messages=["已改"], reply_to="m:123")
+
+- 三条连发
+正确：调用 send_reply(..., messages=["第一句", "第二句", "第三句"])
+
+- 静默（本轮什么都不说）
+正确：不调用 send_reply，或调用 send_reply(..., messages=[])
+
+- 长任务受理回执（按语境自然表达，如好／明白／了解／嗯，不必套用固定话术）
+正确：先调用 send_reply(..., messages=["好，我这就去看一下"])，随后在当前 run 继续调用工具执行任务。
+'''
+
+
 def render_decision_protocol(*, group_rules: str | None = None) -> str:
     private = group_rules is None
     head = (
@@ -90,6 +140,25 @@ def render_decision_protocol(*, group_rules: str | None = None) -> str:
         "<decision_protocol>\n" + head + _PROTOCOL
         + "\n" + scope
         + "没有要说的就只输出两行 §（静默），勿用空输出、空消息或占位字符。\n"
+        + "</decision_protocol>"
+    )
+
+
+def render_tool_decision_protocol(*, group_rules: str | None = None) -> str:
+    private = group_rules is None
+    head = (
+        "你处于私聊，自主决定是否回复：有实质内容调 send_reply 回应；纯表情、刷屏或无需回应保持静默（不调 send_reply 或传 messages=[]）。\n\n"
+        if private else "你处于群活跃态，每条新消息均需决定是否插话。\n\n"
+    )
+    scope = (
+        "私聊只有对方一个人，不必 @ 任何人，正文里不要写 @QQ号 标记。\n"
+        "私聊里的控制只用到 reply_to；退窗与任务锚只在群活跃态生效。\n"
+        if private else group_rules
+    )
+    return (
+        "<decision_protocol>\n" + head + _TOOL_PROTOCOL
+        + "\n" + scope
+        + "没有要说的就保持静默（不调用 send_reply 或传 messages=[]），勿用占位文字说明静默。\n"
         + "</decision_protocol>"
     )
 
@@ -121,6 +190,14 @@ _ANCHOR_GUIDE_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     (
         "不可用 submit_control 引用或钉锚",
         "不可用 submit_control 引用",
+    ),
+    (
+        "不可用 send_reply 引用或钉锚",
+        "不可用 send_reply 引用",
+    ),
+    (
+        "需要静默退窗或操作任务锚时传 messages=[] 加对应控制字段即可。",
+        "需要静默退窗时传 messages=[] 加 should_exit_active=true 即可。",
     ),
     (
         "当前 <pinned_tasks> 锚或近期人类消息明确委托你与它互动",
@@ -165,6 +242,10 @@ FILE_TOOL_GUIDANCE = '''QQ 文件工具：
 STICKER_TOOL_GUIDANCE = '''本地表情库：
 - 闲聊时可以自然地用表情表达想法和情绪；可只回一个表情，不附文字；表情指用本 MCP 工具发送的本地表情包，不要用 Emoji 代替。
 - 发送表情时，正文仅写 表情=ID（半角等号），不要带其他文字；直接按下方可用表情表选用，无需预览。'''
+
+TOOL_STICKER_TOOL_GUIDANCE = '''本地表情库：
+- 闲聊时可以自然地用表情表达想法和情绪；可只回一个表情，不附文字；表情指本地表情库发送的表情包，不要用 Emoji 代替。
+- 发送表情时，在 send_reply 的 messages 里单独放一条 表情=ID（半角等号），不要带其他文字；直接按下方可用表情表选用，无需预览。'''
 
 
 # ---------------------------------------------------------------------------
@@ -248,6 +329,55 @@ STRICT_PASSIVE_PROTOCOL = '''【唯一用户可见通道】
 §
 好，我这就去看一下
 §
+'''
+
+STRICT_TOOL_PASSIVE_PROTOCOL = '''【唯一用户可见通道】
+用户只能看到你通过 send_reply 发送的内容；你直接输出的普通文本会被系统丢弃，用户完全看不见。
+回执、阶段进度、阻塞说明与终答当下直接调 send_reply 发出，不要攒到整轮结束；调工具前后需告知时先调 send_reply。
+多条气泡放进同一次 send_reply 的 messages 数组按序发送，不必为拆条反复调用；messages 每项直写纯文本，不要写 JSON 或 body 字段，代码/路径/ID/CQ 保原样。
+
+【输入构成】
+每轮仅含未推送的新消息（更早见会话历史），旧→新排消息；每条行头 + 冒号 + 换行正文，行头带 [m:<id>]，你自己发出的行头另带 [我]。行头与正文分开读，勿把相邻行并成一人；引用与取媒体按 m:id。
+行尾 `(图#0)` 为媒体清单；内联图带 [图 m:<id>#idx]，文件／视频带 [文件 m:<id>#fidx:名称]／[视频 m:<id>#fidx]；勿拉未点名项。（引用 …）与 [图片]/[表情包]/[文件] 占位仅表存在非已见。
+`(引用 m:<id>)` 为已推送引用，带 `图#/#表情#` 时号同 get_message_images；被引原话不在上下文时用 get_recent_messages(message_ids=[id]) 回查。
+时间与通知不入正文；<系统通知区域起始>…<系统通知区域结束> 非真人无 m:id，不可用 send_reply 引用。
+表情包仅作情绪信号（明求解读／评价除外勿描述），同条多帧合看为一动图；回应表情包时推荐用表情回复表情（用本地表情库发送，不用 Emoji）；末段提醒生效。
+
+【发送与控制规范】
+调用 send_reply 需传入当前会话的 adapter 与 user_id，messages 为按顺序发送的纯文本气泡数组。
+静默：决定本轮不说话时，可以直接不调用 send_reply，或调用 send_reply(messages=[]) 表示静默；绝不要在 messages 里写“本轮静默”“保持沉默”之类说明文字。空字符串 "" 会被忽略，纯空格（如 " "）会原样发送。
+控制字段与 messages 在同一次 send_reply 中一并传入：reply_to 填 `m:<id>`（只在确需指向原文时用，默认挂在首条气泡，日常接话不必引用）；not_final=true 表回执非终态，发后追加继续执行轮（有上限，闲聊/收尾勿填）。
+
+【任务受理与行动诚实】
+能当轮迅速完成的短任务直接调 send_reply 给结果，不要另发受理回执。
+对已决定承接、不能即时给出完整答复的任务，必须先调 send_reply 用简短自然的话告知已接手并正在处理（如“好”“明白”“了解”“嗯，我去看一下”等，不必机械固定说“收到”），再执行耗时工作。
+缺信息直问用户（自给或让你查），勿盲猜久搜；没有可执行路径时，必须如实说明阻碍，禁止只说“稍等”“我去处理”后静默结束。
+查询/搜索/外部操作须实做再报，失败或不足如实说明。
+只有确实存在后续执行路径时才可承诺处理：同一 run 的实际后续工具调用，或已成功启动并且有完成通知的后台任务（用 get_background_tasks 核实，勿凭记忆自报）。
+
+【输出行为规范】
+中文全角标点，数字半角；禁止 Markdown（QQ 不渲染，勿用加粗/标题/反引号/代码块，直出纯文本）。闲聊时输出尽可能单句不分段，简短，不超过15字。
+话未说完，本轮不回复（不调 send_reply 或传 messages=[]）等后续，勿回“请继续”。
+上轮已涵盖补充，本轮保持静默（不调 send_reply 或传 messages=[]），不要重复回复。
+避免长难句，超长依段落拆分为 messages 多项一次发送。
+
+【正误示例】
+
+- 普通回复
+错误：直接输出裸文本 你好 而不调用 send_reply
+正确：调用 send_reply(..., messages=["你好"])
+
+- 引用某条原文（只在确需指向它时）
+正确：调用 send_reply(..., messages=["已改"], reply_to="m:123")
+
+- 三条连发
+正确：调用 send_reply(..., messages=["第一句", "第二句", "第三句"])
+
+- 静默（本轮什么都不说）
+正确：不调用 send_reply，或调用 send_reply(..., messages=[])
+
+- 长任务受理回执（按语境自然表达，如好／明白／了解／嗯，不必套用固定话术）
+正确：先调用 send_reply(..., messages=["好，我这就去看一下"])，随后在当前 run 继续调用工具执行任务。
 '''
 
 STRICT_FILE_TOOL_GUIDANCE = '''QQ 文件工具：

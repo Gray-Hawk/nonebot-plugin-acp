@@ -1509,7 +1509,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--project-dir",
         type=Path,
-        default=Path("."),
+        default=None,
         help="NoneBot 项目根目录（默认当前目录，用于读写 .env 与检查 pyproject.toml）。",
     )
     parser.add_argument(
@@ -1543,14 +1543,21 @@ def _should_use_fullscreen_tui(*, plain: bool) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    project_dir = args.project_dir.expanduser().resolve()
+    explicit_project_dir = args.project_dir is not None
+    project_dir = (args.project_dir or Path(".")).expanduser().resolve()
     if args.check or args.action == "check":
         return run_check(project_dir, args.custom_dir)
     if _should_use_fullscreen_tui(plain=bool(args.plain)):
         from .setup_tui import run_tui
 
         initial_tab = "quick" if args.action == "init" else "main"
-        return run_tui(project_dir, args.custom_dir, dry_run=args.dry_run, initial_tab=initial_tab)
+        return run_tui(
+            project_dir,
+            args.custom_dir,
+            dry_run=args.dry_run,
+            initial_tab=initial_tab,
+            explicit_project_dir=explicit_project_dir,
+        )
     mode = "init" if args.action == "init" else None
     use_tui = False if args.plain else None
     return run_wizard(project_dir, args.custom_dir, dry_run=args.dry_run, mode=mode, use_tui=use_tui)

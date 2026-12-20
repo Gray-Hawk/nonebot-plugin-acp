@@ -20,6 +20,7 @@ from ..config import acp_backend, plugin_config
 from ..core.storage.image_cache import ImageCache
 from ..core.storage.file_cache import FileCache, default_file_cache_dir
 from ..core.storage.file_downloader import FileDownloader
+from ..core import chat_config as _chat_config
 from ..core.file_config import load_file_config
 from ..core.mcp_tools import NBMCP_TOOL_NAMES
 from ..core.mcp_tools_config import load_mcp_tools_config
@@ -63,6 +64,11 @@ from .tools.control import (
     SubmitControlInput,
     SubmitControlResult,
     submit_control_impl,
+)
+from .tools.reply import (
+    SendReplyInput,
+    SendReplyResult,
+    send_reply_impl,
 )
 from .tools.send_file import (
     SendFileInput,
@@ -609,7 +615,6 @@ def build_mcp_app(
         )
         return result
 
-    @mcp.tool()
     async def submit_control(
         adapter: str,
         reply_to: str | None = None,
@@ -675,6 +680,68 @@ def build_mcp_app(
             + (f" error={_clip(result.error)!r}" if result.error else ""),
         )
         return result
+
+    async def send_reply(
+        adapter: str,
+        messages: list[str] | None = None,
+        reply_to: str | None = None,
+        should_exit_active: bool | None = None,
+        pin_anchor: bool | None = None,
+        release_anchor: str | None = None,
+        answer_anchor: str | None = None,
+        anchor_merge: str | None = None,
+        not_final: bool | None = None,
+        group_id: str | None = None,
+        user_id: str | None = None,
+    ) -> SendReplyResult:
+        """Send one or more visible reply bubbles (and optional chat controls) to this attached ACP chat.
+
+        In tool output mode, plain text emitted directly by the model is discarded and never shown
+        to users. Use this tool for every user-visible reply, receipt, progress update, or sticker:
+          - messages: ordered list of plain-text bubbles to send sequentially (pass multiple items
+            in one call instead of calling this tool repeatedly for a multi-bubble reply). Omit or
+            pass [] to stay silent (or apply silent controls like should_exit_active / release_anchor).
+            Empty strings are ignored; space-only strings like " " are preserved and sent.
+            To send a local sticker, put a standalone entry "表情=<ID>" in messages.
+          - reply_to: quote one message by its plugin m:id ("m:<positive int>"); applied to the
+            first bubble in messages.
+          - should_exit_active: true = leave the active group window after this batch is sent.
+          - pin_anchor / release_anchor / answer_anchor / anchor_merge: task anchor controls
+            (active only when chat_config.yaml task_anchor_enabled=true).
+          - not_final: true = mark this batch as a receipt so NB can schedule a bounded follow-up.
+
+        Exactly one of group_id / user_id must be given.
+        """
+        inp = SendReplyInput(
+            adapter=adapter,
+            user_id=user_id,
+            group_id=group_id,
+            messages=list(messages) if messages is not None else [],
+            reply_to=reply_to,
+            should_exit_active=should_exit_active,
+            pin_anchor=pin_anchor,
+            release_anchor=release_anchor,
+            answer_anchor=answer_anchor,
+            anchor_merge=anchor_merge,
+            not_final=not_final,
+        )
+        result = send_reply_impl(
+            inp,
+            scope=caller_scope_from_request(),
+            interface=f"acp-{acp_backend(plugin_config)}",
+        )
+        _log_tool_call(
+            "send_reply",
+            f"adapter={adapter} group={group_id} user={user_id} count={len(inp.messages)} fields={','.join(result.fields)}",
+            f"ok={result.ok} queued={result.queued} silent={result.silent}"
+            + (f" error={_clip(result.error)!r}" if result.error else ""),
+        )
+        return result
+
+    if _chat_config.output_mode() == "tool":
+        mcp.tool()(send_reply)
+    else:
+        mcp.tool()(submit_control)
 
     @mcp.tool()
     async def get_background_tasks(

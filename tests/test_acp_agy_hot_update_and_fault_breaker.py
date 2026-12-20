@@ -283,6 +283,8 @@ class TestAgyHotUpdateRecovery(unittest.IsolatedAsyncioTestCase):
 
 class TestFaultBreakerAndMasterAlerts(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
+        from nonebot_plugin_acp.core import chat_config as _cc
+        self.enterContext(patch.object(_cc, "output_mode", return_value="section"))
         fb.group_fault_breaker.reset()
 
     def tearDown(self) -> None:

@@ -62,7 +62,7 @@ class IdleWireTests(unittest.IsolatedAsyncioTestCase):
             frame = sent[-1]
             text = frame['prompt'][0]['text']
             self.assertIn('不调用工具', text)
-            self.assertIn('§', text)
+            self.assertIn('send_reply', text)
             if metadata:
                 self.assertEqual(frame['_meta'][META], {'taskNotes': '当前时间：2026-01-01 12:00'})
                 self.assertNotIn('当前时间', text)

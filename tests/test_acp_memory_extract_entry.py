@@ -29,6 +29,9 @@ class SummarySource:
 
 
 class MemoryExtractEntryTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from nonebot_plugin_acp.core import chat_config as _cc
+        self.enterContext(patch.object(_cc, 'output_mode', return_value='section'))
     async def test_v1_preflight_skips_before_new_but_chat_still_works(self):
         from tests.test_acp_v1_stdio import PEER
         from nonebot_plugin_acp.core.acp.internal_task import standard_candidate

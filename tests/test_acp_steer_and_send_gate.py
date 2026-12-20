@@ -499,6 +499,9 @@ class RelaySendGateIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class HostWorkToolBoundaryAndSteerE2ETests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from nonebot_plugin_acp.core import chat_config as _cc
+        self.enterContext(patch.object(_cc, 'output_mode', return_value='section'))
     async def test_work_tool_boundary_opens_gate_and_acp_client_steer_bypasses_mutex(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

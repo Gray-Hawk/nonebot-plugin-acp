@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 from nonebot_plugin_acp.config import plugin_config
-from nonebot_plugin_acp.core import prompt_builder as pb
+from nonebot_plugin_acp.core import chat_config as cc, prompt_builder as pb
 from nonebot_plugin_acp.core.acp import prompt_blocks
 
 
@@ -33,6 +33,7 @@ class FinalPromptTests(unittest.TestCase):
             'kinds': lambda self: ['开心', '疑惑'],
         })()
         with patch.object(plugin_config, "agent_acp_backend", mode), \
+                patch.object(cc, "output_mode", return_value="section"), \
                 patch.object(pb, 'sticker_feature_enabled', return_value=True), \
                 patch.object(pb, 'default_sticker_library', return_value=library):
             return {

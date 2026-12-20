@@ -20,6 +20,7 @@ from nonebot_plugin_acp.core import approvals, task_notes
 from nonebot_plugin_acp.core.fault_breaker import group_fault_breaker
 from nonebot_plugin_acp.core.bg_tasks import _bg_tasks
 from nonebot_plugin_acp.core import acp_client as client
+from nonebot_plugin_acp.core import chat_config as chat_config_mod
 from nonebot_plugin_acp.core.chat_config import ChatConfig
 from nonebot_plugin_acp.core.active_session import ActiveSessionManager
 from nonebot_plugin_acp.core.feedback_rules import FeedbackRule
@@ -67,6 +68,8 @@ class HostHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.stack.enter_context(patch.object(commands.alconna.UniMessage, 'send', send))
         self.stack.enter_context(patch.object(turns, 'get_bot_nickname', AsyncMock(return_value='fixture bot')))
         self.stack.enter_context(patch.object(turns, 'load_chat_config', return_value=ChatConfig(reply_segment_interval_sec=0)))
+        # Legacy handler/live-fixture suites exercise section-mode (§ + submit_control) end-to-end.
+        self.stack.enter_context(patch.object(chat_config_mod, 'output_mode', return_value='section'))
         self.http = self.stack.enter_context(patch('httpx.AsyncClient.send', side_effect=AssertionError('HTTP fallback')))
 
     def _configure(self, url, backend='standard', *, tools=False):

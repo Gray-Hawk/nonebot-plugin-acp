@@ -207,7 +207,7 @@ class StrictGateTests(SnapshotTestCase):
             text = '\n\n'.join(block['text'] for block in blocks)
             self.assertNotIn('Message Context', text)
             self.assertNotIn('<session_context>', text)
-            self.assertIn('独立一行 §', text)
+            self.assertIn('send_reply', text)
 
 
 class StrictPromptTests(SnapshotTestCase):
@@ -250,7 +250,7 @@ class StrictPromptTests(SnapshotTestCase):
         passive, _ = self._blocks(strict=True)
         self.assertEqual([block['type'] for block in passive], ['text', 'text'])
         text = '\n\n'.join(block['text'] for block in passive)
-        for token in ('独立一行 §', '[m:<id>]', '(图#0)', '[文件 m:<id>#fidx:名称]',
+        for token in ('send_reply', '[m:<id>]', '(图#0)', '[文件 m:<id>#fidx:名称]',
                       'get_message_files', 'refs=[{"message_id": X, "idx": N}]',
                       '表情=ID', '  happy_1（开心）：开心笑', '  confuse_1（疑惑）：歪头疑惑',
                       '任务受理与行动诚实', '如实说明阻碍', 'not_final=true', 'reply_to'):
@@ -266,7 +266,8 @@ class StrictPromptTests(SnapshotTestCase):
         self.assertNotIn('search_sticker_library', text)
 
     def test_normal_passive_and_reactive_blocks_match_baseline_bytes(self):
-        passive, reactive = self._blocks(strict=False)
+        with patch.object(chat_config, 'output_mode', return_value='section'):
+            passive, reactive = self._blocks(strict=False)
         passive_text = '\n\n'.join(block['text'] for block in passive)
         reactive_text = '\n\n'.join(block['text'] for block in reactive)
         self.assertIn('Message Context:', passive_text)

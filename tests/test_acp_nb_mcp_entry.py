@@ -14,6 +14,10 @@ from tests.test_acp_v1_stdio import PEER
 
 
 class NBStandardMcpEntry(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        from nonebot_plugin_acp.core import chat_config as _cc
+        self.enterContext(patch.object(_cc, 'output_mode', return_value='section'))
     async def standard_chat(self, host, user='18042', group='18007'):
         route = ('onebotv11', False, user, group)
         key = session_manager.get_session_key(*route)

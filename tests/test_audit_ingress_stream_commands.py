@@ -231,6 +231,11 @@ class DebounceRegressionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SilentControlAndStreamHostTests(e2._ReactiveHarness):
+    def setUp(self) -> None:
+        super().setUp()
+        from nonebot_plugin_acp.core import chat_config as _cc
+        self.enterContext(patch.object(_cc, "output_mode", return_value="section"))
+
     async def test_host_binds_silent_controls_and_reactive_executes_exit_and_release(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ledger = DeliveryLedger(Path(tmp) / "ledger.db")

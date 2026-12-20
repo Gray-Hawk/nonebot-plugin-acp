@@ -54,6 +54,14 @@ def _text_unit(text: str) -> dict | None:
     }
 
 
+def _decision_is_visible(decision: dict) -> bool:
+    """判断一份决策是否携带对外可见正文（纯空格仅在工具模式显式保真时视为可见）。"""
+    raw = str(decision.get("body") or "")
+    if decision.get("_preserve_spaces"):
+        return bool(raw)
+    return bool(raw.strip())
+
+
 def _decision_unit(decision) -> dict | None:
     """单份结构化终态 → unit；静默／空 body／无内容返回 None。
 
@@ -61,7 +69,17 @@ def _decision_unit(decision) -> dict | None:
     """
     if not isinstance(decision, dict) or not decision.get("should_reply"):
         return None
-    body = str(decision.get("body") or "").strip()
+    raw_body = str(decision.get("body") or "")
+    if decision.get("_preserve_spaces") and raw_body and not raw_body.strip():
+        from .reply_sections import TEXT_UNIT_KIND
+        return {
+            "body": raw_body,
+            "kind": TEXT_UNIT_KIND,
+            "media_urls": [],
+            "file_paths": [],
+            "reply_to": str(decision.get("reply_to") or ""),
+        }
+    body = raw_body.strip()
     if '_acp_content' in decision:
         from .reply_sections import TEXT_UNIT_KIND
         media = list(decision['_acp_content'])
@@ -216,7 +234,7 @@ class StreamDeliveryQueue:
         self.observed.append(decision)
         self.pending.append((decision, batch))
         self.latest_batch = batch
-        if str(decision.get("body") or "").strip():
+        if _decision_is_visible(decision):
             self._busy(True)
         self._wake()
         return True
@@ -240,7 +258,7 @@ class StreamDeliveryQueue:
         try:
             while self.pending:
                 decision, batch = self.pending.popleft()
-                visible = bool(str(decision.get("body") or "").strip())
+                visible = _decision_is_visible(decision)
                 if visible and self.interval_sec > 0 and self.last_batch == batch and self.last_at is not None:
                     delay = self.interval_sec - (self._clock() - self.last_at)
                     if delay > 0:

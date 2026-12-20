@@ -21,6 +21,10 @@ FRAME = 'data:image/png;base64,AAAA'
 POLICY = [{'type': 'text', 'text': 'fixture policy'}]
 
 class R12HostTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        from nonebot_plugin_acp.core import chat_config as _cc
+        self.enterContext(patch.object(_cc, 'output_mode', return_value='section'))
     async def test_no_system_prompt_capability_gets_only_minimal_route_in_standard_content(self):
         seen = []
         async def script(ws):

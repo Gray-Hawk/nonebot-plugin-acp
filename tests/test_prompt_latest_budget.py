@@ -185,6 +185,9 @@ class PromptLatestBudgetTests(unittest.TestCase):
 class PromptLatestSemanticFidelityTests(unittest.TestCase):
     def setUp(self) -> None:
         self.addCleanup(cc._store.commit, cc.ChatConfig())
+        patcher = patch.object(cc, "output_mode", return_value="section")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_acp_group_preserves_all_tools_fields_and_core_rules(self) -> None:
         prompt = _render_system("standard", "group", anchor=True, sticker=True, profile=True)

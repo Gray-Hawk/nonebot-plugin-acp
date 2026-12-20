@@ -37,8 +37,9 @@ ANCHOR_CONTROL_FIELDS: tuple[str, ...] = (
     "anchor_merge",
 )
 
-# Name of the MCP control registration tool.
+# Name of the MCP control registration tool and unified tool-mode reply tool.
 CONTROL_TOOL_NAME = "submit_control"
+REPLY_TOOL_NAME = "send_reply"
 
 # AGY／标准 MCP 的统一入口工具名：控制工具经它转发，工具名在 rawInput.ToolName 里。
 MCP_ENTRY_TOOL_NAME = "call_mcp_tool"
@@ -233,6 +234,20 @@ def control_value(decision: Any, name: str) -> Any:
     return resolve_control(decision)[name]
 
 
+def _matches_mcp_tool_payload(payload: Any, tool_names: tuple[str, ...]) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    raw = payload.get("tool") or payload.get("name") or payload.get("title") or ""
+    name = str(raw).strip().replace(":", "__").replace(".", "__").split("__")[-1]
+    if name in tool_names:
+        return True
+    if name not in ("", MCP_ENTRY_TOOL_NAME):
+        return False
+    if _tool_name_matches(_as_payload(payload.get("rawInput")), tool_names):
+        return True
+    return _tool_name_matches(_as_payload(payload.get("rawOutput")), tool_names)
+
+
 def is_control_tool_payload(payload: Any) -> bool:
     """工具事件是否属于控制工具（submit_control）。
 
@@ -246,17 +261,17 @@ def is_control_tool_payload(payload: Any) -> bool:
     字样（例如读到的工具清单）不是控制回执。来源隔离不在这里做：真正放行仍由适配器
     按本 NB server 名 + 工具白名单 + 本会话活凭据判定（``_auto_allowed_mcp``）。
     """
-    if not isinstance(payload, dict):
-        return False
-    raw = payload.get("tool") or payload.get("name") or payload.get("title") or ""
-    name = str(raw).strip().replace(":", "__").replace(".", "__").split("__")[-1]
-    if name == CONTROL_TOOL_NAME:
-        return True
-    if name not in ("", MCP_ENTRY_TOOL_NAME):
-        return False
-    if _tool_name_matches(_as_payload(payload.get("rawInput"))):
-        return True
-    return _tool_name_matches(_as_payload(payload.get("rawOutput")))
+    return _matches_mcp_tool_payload(payload, (CONTROL_TOOL_NAME,))
+
+
+def is_reply_tool_payload(payload: Any) -> bool:
+    """工具事件是否属于工具输出模式的回复工具（send_reply）。"""
+    return _matches_mcp_tool_payload(payload, (REPLY_TOOL_NAME,))
+
+
+def is_output_or_control_tool_payload(payload: Any) -> bool:
+    """工具事件是否属于回复／控制类桥工具（不切发送批，保持同批节流与发送闸）。"""
+    return _matches_mcp_tool_payload(payload, (CONTROL_TOOL_NAME, REPLY_TOOL_NAME))
 
 
 def _as_payload(value: Any) -> Any:
@@ -269,5 +284,5 @@ def _as_payload(value: Any) -> Any:
     return value
 
 
-def _tool_name_matches(payload: Any) -> bool:
-    return isinstance(payload, dict) and str(payload.get("ToolName") or "") == CONTROL_TOOL_NAME
+def _tool_name_matches(payload: Any, tool_names: tuple[str, ...] = (CONTROL_TOOL_NAME,)) -> bool:
+    return isinstance(payload, dict) and str(payload.get("ToolName") or "") in tool_names

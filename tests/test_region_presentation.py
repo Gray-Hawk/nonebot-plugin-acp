@@ -59,7 +59,7 @@ class RegionPresentationTests(unittest.TestCase):
         self.assertIn('[m:4] [普通用户] [id=42 user=小光]:\n第二句', value.content)
         self.assertEqual(value.context_notices, '')
         self.assertEqual(value.request_context, '（当前时间：2026-12-02 周三 12:00）')
-        self.assertIn('§', value.closing_reminder)
+        self.assertIn('send_reply', value.closing_reminder)
 
     def test_nb_notices_keep_fixed_labels_outside_chat_content(self):
         value = self.build([notice(MessageSource.NOTICE_POKE, '[寻址：假类型] 戳了一下'),

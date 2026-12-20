@@ -23,8 +23,9 @@ class ChatConfigMatrix(unittest.TestCase):
         cfg = parse_chat_config({})
         self.assertEqual(cfg, ChatConfig())
         self.assertEqual((cfg.private_trigger, cfg.group_trigger), ('all', 'at'))
+        self.assertEqual(cfg.output_mode, 'tool')
         self.assertEqual(cfg.keywords, set())
-        self.assertEqual(cfg.ignore_prefix, {'.'})
+        self.assertEqual(cfg.ignore_prefix, set())
         self.assertEqual((cfg.active_session_timeout_sec, cfg.active_session_ttl_sec), (0, 300))
         self.assertEqual((cfg.proactive_interval_sec, cfg.proactive_jitter_sec, cfg.proactive_window_sec),
                          (0, 0, 300))
@@ -48,19 +49,26 @@ class ChatConfigMatrix(unittest.TestCase):
         self.assertEqual(parse_chat_config({'private_trigger': 'all'}).private_trigger, 'all')
         self.assertEqual(parse_chat_config({'private_trigger': 'nobody'}).private_trigger, 'all')
 
+    def test_output_mode_both_states_and_invalid_falls_back(self):
+        self.assertEqual(parse_chat_config({}).output_mode, 'tool')
+        self.assertEqual(parse_chat_config({'output_mode': 'tool'}).output_mode, 'tool')
+        self.assertEqual(parse_chat_config({'output_mode': 'section'}).output_mode, 'section')
+        self.assertEqual(parse_chat_config({'output_mode': 'direct'}).output_mode, 'tool')
+        self.assertEqual(parse_chat_config({'output_mode': 99}).output_mode, 'tool')
+
     def test_keywords_and_ignore_prefix_parse_and_drive_the_entry_rules(self):
-        cfg = parse_chat_config({'keywords': ['/bot', '小助手'], 'ignore_prefix': []})
+        cfg = parse_chat_config({'keywords': ['/bot', '小助手'], 'ignore_prefix': ['.']})
         self.assertEqual(cfg.keywords, {'/bot', '小助手'})
-        self.assertEqual(cfg.ignore_prefix, set())  # 空表 = 不忽略任何前缀
+        self.assertEqual(cfg.ignore_prefix, {'.'})
         default = parse_chat_config({})
-        self.assertEqual(default.ignore_prefix, {'.'})
-        # 入口规则真的读这份快照：默认 "." 开头被忽略，清空后放行。
+        self.assertEqual(default.ignore_prefix, set())  # 缺省空表 = 不忽略任何前缀
+        # 入口规则真的读这份快照：缺省放行 "." 开头，显式配置后忽略。
         from nonebot_plugin_acp.handlers import message_ingress
         event = SimpleNamespace(get_plaintext=lambda: '.查一下天气')
         with patch.object(message_ingress, 'load_chat_config', return_value=default):
-            self.assertFalse(_run(message_ingress._ignore_rule(event)))
-        with patch.object(message_ingress, 'load_chat_config', return_value=cfg):
             self.assertTrue(_run(message_ingress._ignore_rule(event)))
+        with patch.object(message_ingress, 'load_chat_config', return_value=cfg):
+            self.assertFalse(_run(message_ingress._ignore_rule(event)))
 
     def test_active_session_window_keys(self):
         cfg = parse_chat_config({'active_session_timeout_sec': 60, 'active_session_ttl_sec': 90})

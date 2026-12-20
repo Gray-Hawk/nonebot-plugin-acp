@@ -10,6 +10,13 @@
 # 与系统提示词共用启动期快照：修改后需重启 NB 生效，/reload-config 不会热切换。
 gemini_strict_mode: false
 
+# ---- 消息输出模式（重启生效） ----
+
+# 【消息输出模式】Agent 回复出站方式：tool = 纯工具输出（默认，经内嵌 MCP 工具 send_reply 发送并统一承载控制字段，普通正文丢弃）；section = § 分节符信封流式输出（配合 submit_control）。
+# tool 模式依赖 AGENT_MCP_ENABLED=true；填写非法值时回退为 tool 并记录一次告警日志。
+# 与系统提示词及 MCP 工具清单共用启动期快照：修改后需重启 NB 生效，/reload-config 不会热切换。
+output_mode: tool
+
 # ---- 私聊触发 ----
 
 # 【私聊触发模式】私聊响应范围：all = 响应全部私聊用户；allowlist = 仅响应白名单用户（名单见 user_lists.yaml 的 allow_users）。
@@ -55,7 +62,7 @@ history_message_limit: 10
 # ---- 公私共用防抖、节流与统一闲置定时 ----
 
 # 【忽略消息前缀】忽略前缀列表：以这些前缀开头的私聊或群聊消息不触发对话回复。
-ignore_prefix: [.]
+ignore_prefix: []
 
 # 【消息防抖等待（秒）】群聊与私聊共用的消息聚合防抖窗口（秒），默认 3；0 = 关闭普通防抖，收到后立即触发。
 # 群聊内同人续发不延长首窗，另一位真人插话会提前发车；私聊续发自动顺延，最长等待固定为本值 ×3（默认 9 秒）。

@@ -25,6 +25,7 @@ NBMCP_CORE_TOOL_NAMES: frozenset[str] = frozenset({
     "browse_group_files",
     "download_group_file",
     "submit_control",
+    "send_reply",
     "get_background_tasks",
 })
 

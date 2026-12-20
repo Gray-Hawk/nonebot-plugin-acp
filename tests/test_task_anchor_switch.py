@@ -158,7 +158,8 @@ class TaskAnchorPromptTests(unittest.TestCase):
                 self.assertNotIn(ANCHOR_FIELD_NAMES[0], rendered["private_system"])
 
     def test_off_keeps_non_anchor_controls(self) -> None:
-        rendered = _render("standard", False)
+        with patch.object(cc, "output_mode", return_value="section"):
+            rendered = _render("standard", False)
         group = rendered["group_system"]
         self.assertIn("should_exit_active=true 表示这轮谈完了要退窗。", group)
         self.assertIn("reply_to 填 `m:<id>`", group)
@@ -172,7 +173,8 @@ class TaskAnchorPromptTests(unittest.TestCase):
         """开关选择的是现成常量：开启/关闭分别锚到既有块与去锚块。"""
         _commit(True)
         with patch.object(plugin_config, "agent_acp_backend", "standard"), \
-                patch.object(pb, "sticker_feature_enabled", return_value=False):
+                patch.object(pb, "sticker_feature_enabled", return_value=False), \
+                patch.object(cc, "output_mode", return_value="section"):
             on = "\n\n".join(block["text"] for block in prompt_blocks.reactive(
                 adapter="onebotv11", group_id="g1", self_id="999"))
             _commit(False)
@@ -187,11 +189,19 @@ class TaskAnchorPromptTests(unittest.TestCase):
         self.assertIn("pin_anchor", pb._GROUP_PROTOCOL)
 
     def test_user_reminder_follows_switch(self) -> None:
-        on = _render("standard", True)["group_user"]
-        off = _render("standard", False)["group_user"]
+        with patch.object(cc, "output_mode", return_value="section"):
+            on = _render("standard", True)["group_user"]
+            off = _render("standard", False)["group_user"]
         self.assertIn("需要引用／退窗／锚控制时先调 submit_control 登记", on)
         self.assertIn("需要引用／退窗控制时先调 submit_control 登记", off)
         self.assertNotIn("锚控制", off)
+
+        with patch.object(cc, "output_mode", return_value="tool"):
+            on_tool = _render("standard", True)["group_user"]
+            off_tool = _render("standard", False)["group_user"]
+        self.assertIn("需要引用／退窗／锚控制时在同一次 send_reply 中一并传入对应字段", on_tool)
+        self.assertIn("需要引用／退窗控制时在同一次 send_reply 中一并传入对应字段", off_tool)
+        self.assertNotIn("锚控制", off_tool)
 
 
 

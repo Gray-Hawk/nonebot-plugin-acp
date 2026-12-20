@@ -56,7 +56,7 @@ class StickerFeatureSwitchTests(unittest.TestCase):
             object.__setattr__(plugin_config, "agent_acp_backend", old_iface)
 
     def _run_sticker_guidance_case(self) -> None:
-        text_guidance = "- 发送表情时，正文仅写 表情=ID（半角等号），不要带其他文字；直接按下方可用表情表选用，无需预览。"
+        text_guidance = "- 发送表情时，在 send_reply 的 messages 里单独放一条 表情=ID（半角等号），不要带其他文字；直接按下方可用表情表选用，无需预览。"
         for enabled in (True, False):
             sticker_library._STICKER_FEATURE_ENABLED = enabled
             reactive = "\n\n".join(block["text"] for block in prompt_blocks.reactive(

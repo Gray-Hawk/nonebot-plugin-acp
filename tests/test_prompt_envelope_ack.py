@@ -10,13 +10,18 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 from nonebot_plugin_acp.config import plugin_config
-from nonebot_plugin_acp.core import prompt_builder as pb
+from nonebot_plugin_acp.core import chat_config as cc, prompt_builder as pb
 from nonebot_plugin_acp.core.acp import prompt_blocks
 from nonebot_plugin_acp.core.message_buffer import BufferedMessage
 from nonebot_plugin_acp.core.message_origin import MessageOrigin
 
 
 class PlainTextPromptTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(cc, "output_mode", return_value="section")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def prompts(self, interface):
         with patch.object(plugin_config, "agent_acp_backend", interface):
             return {

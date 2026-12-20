@@ -16,9 +16,13 @@ from .config_store import ConfigSnapshotStore
 from .config_templates import CHAT_CONFIG_TEMPLATE
 
 
+OUTPUT_MODES: tuple[str, ...] = ("tool", "section")
+
+
 @dataclass(frozen=True)
 class ChatConfig:
     gemini_strict_mode: bool = False  # 重启生效，启动期快照
+    output_mode: str = "tool"  # 重启生效，启动期快照；tool=纯工具输出，section=§ 信封流式输出
     reply_debounce_sec: int = 3
     reply_segment_interval_sec: int = 3
     private_trigger: str = "all"
@@ -32,7 +36,7 @@ class ChatConfig:
     active_session_timeout_sec: int = 0
     active_session_ttl_sec: int = 300  # 重启生效
     history_message_limit: int = 10
-    ignore_prefix: set[str] = field(default_factory=lambda: {"."})
+    ignore_prefix: set[str] = field(default_factory=set)
     session_idle_reset_sec: int = 7200
     session_idle_reset_exempt: dict[str, set[str]] = field(
         default_factory=lambda: {"private": set(), "group": set()}
@@ -109,6 +113,7 @@ def parse_chat_config(doc: dict) -> ChatConfig:
 
     return ChatConfig(
         gemini_strict_mode=bool_field(doc, "gemini_strict_mode", False),
+        output_mode=choice_field(doc, "output_mode", "tool", OUTPUT_MODES),
         reply_debounce_sec=int_field(doc, "reply_debounce_sec", 3),
         reply_segment_interval_sec=int_field(doc, "reply_segment_interval_sec", 3, min_v=0),
         private_trigger=choice_field(doc, "private_trigger", "all", ("all", "allowlist")),
@@ -122,7 +127,7 @@ def parse_chat_config(doc: dict) -> ChatConfig:
         active_session_timeout_sec=int_field(doc, "active_session_timeout_sec", 0),
         active_session_ttl_sec=int_field(doc, "active_session_ttl_sec", 300, min_v=1),
         history_message_limit=int_field(doc, "history_message_limit", 10, min_v=1),
-        ignore_prefix=str_set_field(doc, "ignore_prefix", {"."}),
+        ignore_prefix=str_set_field(doc, "ignore_prefix", set()),
         session_idle_reset_sec=int_field(doc, "session_idle_reset_sec", 7200),
         session_idle_reset_exempt=_parse_idle_reset_exempt(doc.get("session_idle_reset_exempt")),
         session_auto_compress_sec=int_field(doc, "session_auto_compress_sec", 900),
@@ -167,6 +172,16 @@ def gemini_strict_mode() -> bool:
     提示词还是旧的”的半更新状态；重启（新进程）自然重新定型。
     """
     return load_chat_config().gemini_strict_mode
+
+
+@lru_cache(maxsize=1)
+def output_mode() -> str:
+    """启动期定型的消息输出模式（缺省 tool：纯工具输出；可选 section：§ 信封流式输出）。
+
+    与 ``gemini_strict_mode`` 同一“启动定型、重启生效”模式：系统提示词、MCP 工具清单
+    与运行时出站通道必须共用这一份取值，避免热重载后三处口径分裂。
+    """
+    return load_chat_config().output_mode
 
 
 def idle_actions_enabled(cfg: ChatConfig | None = None, *, scanner=None) -> bool:

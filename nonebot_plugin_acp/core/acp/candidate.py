@@ -16,6 +16,7 @@ import uuid
 
 from nonebot import logger
 
+from .. import chat_config as _chat_config
 from ..reply_sections import SectionStreamSplitter
 from ..session import ACP_MCP_TOKEN_PREFIX, session_manager
 from .content import prompt_blocks
@@ -964,7 +965,10 @@ class Candidate:
                 raise CandidateRefusal('对端未声明压缩命令')
             content = '/' + native_command
         else:
-            content = '这是一次缓存保活。不调用工具，不执行任务，只回复两行 §，每行一个。'
+            if _chat_config.output_mode() == 'tool':
+                content = '这是一次缓存保活。不调用工具（尤其是 send_reply），不执行任务，直接简短回复“ok”即可。'
+            else:
+                content = '这是一次缓存保活。不调用工具，不执行任务，只回复两行 §，每行一个。'
             if wire.supports_turn_context:
                 dynamic = {'taskNotes': reminder}
             else:

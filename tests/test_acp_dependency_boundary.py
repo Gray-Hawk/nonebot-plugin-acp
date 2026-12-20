@@ -81,7 +81,7 @@ class ACPDependencyBoundaryTests(unittest.TestCase):
                 with patch.object(config, 'plugin_config', settings):
                     blocks = prompt_blocks.reactive()
                 self.assertEqual(len(blocks), 2)
-                self.assertIn('submit_control', blocks[0]['text'])
+                self.assertIn('send_reply', blocks[0]['text'])
 
     def test_acp_does_not_reference_legacy_execution(self):
         violations = []

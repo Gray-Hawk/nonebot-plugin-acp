@@ -47,6 +47,7 @@ class _Key:
         target: bool = True,
         optional: bool = False,
         example: Any = None,
+        restart_required: bool = False,
     ):
         self.name = name
         self.default = default
@@ -55,6 +56,7 @@ class _Key:
         self.target = target
         self.optional = optional
         self.example = example
+        self.restart_required = restart_required
 
 
 class _Group:
@@ -213,6 +215,7 @@ FIELD_LABELS: dict[tuple[str, str], str] = {
     (".env", "AGENT_MEMORY_CROSS_SCOPE_ENABLED"): "启用跨会话记忆召回",
     # chat_config.yaml
     ("chat_config.yaml", "gemini_strict_mode"): "主人独占模式",
+    ("chat_config.yaml", "output_mode"): "消息输出模式",
     ("chat_config.yaml", "private_trigger"): "私聊触发模式",
     ("chat_config.yaml", "group_trigger"): "群聊触发模式",
     ("chat_config.yaml", "keywords"): "群聊激活关键词",
@@ -499,6 +502,19 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "与系统提示词共用启动期快照：修改后需重启 NB 生效，/reload-config 不会热切换。",
             ],
             type_="bool",
+            restart_required=True,
+        ),
+        _Section("消息输出模式（重启生效）"),
+        _Key(
+            "output_mode",
+            "tool",
+            [
+                "Agent 回复出站方式：tool = 纯工具输出（默认，经内嵌 MCP 工具 send_reply 发送并统一承载控制字段，普通正文丢弃）；section = § 分节符信封流式输出（配合 submit_control）。",
+                "tool 模式依赖 AGENT_MCP_ENABLED=true；填写非法值时回退为 tool 并记录一次告警日志。",
+                "与系统提示词及 MCP 工具清单共用启动期快照：修改后需重启 NB 生效，/reload-config 不会热切换。",
+            ],
+            type_="str",
+            restart_required=True,
         ),
         _Section("私聊触发"),
         _Key(
@@ -585,6 +601,7 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "群聊活跃窗口的滑动过期时间（秒），窗口内有新交互即刷新倒计时。重启生效。",
             ],
             type_="int",
+            restart_required=True,
         ),
         _Key(
             "history_message_limit",
@@ -598,7 +615,7 @@ YAML_SPECS: dict[str, list[Any]] = {
         _Section("公私共用防抖、节流与统一闲置定时"),
         _Key(
             "ignore_prefix",
-            ["."],
+            [],
             [
                 "忽略前缀列表：以这些前缀开头的私聊或群聊消息不触发对话回复。",
             ],
@@ -753,6 +770,7 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "本地表情库总开关，默认 false；开启后注册表情检索与预览工具，并在回复中解析“表情=ID”标记。重启生效。",
             ],
             type_="bool",
+            restart_required=True,
         ),
         _Key(
             "max_length",
@@ -802,6 +820,7 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "多机器人同群共存时的指令寻址前缀（如填 nano 后可用 /nano clear 单独指定本实例）；留空不启用前缀。重启生效。",
             ],
             type_="str",
+            restart_required=True,
         ),
         _Key(
             "storage_db_path",
@@ -810,6 +829,7 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "消息与会话记录 SQLite 数据库文件路径；留空默认位于 localstore 插件数据目录下的 messages.db（不随自定义目录联动）。重启生效。",
             ],
             type_="str",
+            restart_required=True,
         ),
         _Key(
             "storage_message_retention_days",
@@ -931,6 +951,7 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "图片本地字节缓存目录；留空默认使用 localstore 插件缓存目录下的 images/（不随自定义目录联动）。重启生效。",
             ],
             type_="str",
+            restart_required=True,
         ),
         _Key(
             "image_cache_quota_mb",
@@ -939,6 +960,7 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "图片本地缓存总容量上限（MB），默认 200；超出后按最近访问时间从旧到新自动淘汰。重启生效。",
             ],
             type_="int",
+            restart_required=True,
         ),
         _Key(
             "image_fetch_timeout_s",
@@ -947,6 +969,7 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "单张图片下载的 HTTP 超时时间（秒），默认 10。重启生效。",
             ],
             type_="int",
+            restart_required=True,
         ),
         _Key(
             "image_fetch_max_attempts",
@@ -955,6 +978,7 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "单张图片下载的最大总尝试次数（含首次请求），默认 2。重启生效。",
             ],
             type_="int",
+            restart_required=True,
         ),
     ],
     "user_lists.yaml": [
@@ -1166,6 +1190,7 @@ YAML_SPECS: dict[str, list[Any]] = {
                 "重启生效。",
             ],
             type_="list",
+            restart_required=True,
         ),
     ],
 }
@@ -1187,6 +1212,24 @@ def _build_target_keys() -> dict[str, dict]:
 
 
 TARGET_KEYS: dict[str, dict] = _build_target_keys()
+
+
+def _build_restart_required_keys() -> tuple[tuple[str, str], ...]:
+    """按配置声明顺序返回所有需要重启 NoneBot 才生效的 (filename, key_path) 键。"""
+    items: list[tuple[str, str]] = [(".env", name) for name, _, _, _ in ENV_SPEC]
+    for fname, spec in YAML_SPECS.items():
+        for node in spec:
+            if isinstance(node, _Key) and node.restart_required:
+                items.append((fname, node.name))
+            elif isinstance(node, _Group):
+                for child in node.children:
+                    if child.restart_required:
+                        items.append((fname, f"{node.name}.{child.name}"))
+    return tuple(items)
+
+
+RESTART_REQUIRED_ORDER: tuple[tuple[str, str], ...] = _build_restart_required_keys()
+RESTART_REQUIRED_KEYS: frozenset[tuple[str, str]] = frozenset(RESTART_REQUIRED_ORDER)
 
 # 按文件分组的目标键名单（对账用）
 TARGET_BY_FILE: dict[str, dict[str, dict]] = {}

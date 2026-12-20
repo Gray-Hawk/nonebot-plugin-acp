@@ -28,6 +28,10 @@ def native_deliveries(path, ledger):
 
 
 class HostTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from nonebot_plugin_acp.core import chat_config as _cc
+        self.enterContext(patch.object(_cc, 'output_mode', return_value='section'))
+
     async def asyncTearDown(self):
         close = getattr(client.acp_client, 'close_acp', None)
         if close is not None:

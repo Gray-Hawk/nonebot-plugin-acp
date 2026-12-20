@@ -5,6 +5,7 @@ execution identity. No replay of uncertain admissions and no fallback to HTTP.
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from functools import partial
 import json
@@ -16,6 +17,7 @@ from nonebot import logger
 
 from ...config import COMPAT_FIELDS
 from ...memory.recall import BLOCK_HEADER
+from .. import chat_config as _chat_config
 from .. import control_intent
 from ..chat_config import load_chat_config
 from ..chat_result import ChatResult
@@ -26,7 +28,8 @@ from ..delivery_ledger import DeliveryLedger, StaleGenerationError, make_scope_k
 from ..delivery_plan import StreamDeliveryQueue, build_batch_plan, build_single_plan, units_from_decisions
 from ..message_context import render_message_context_head
 from ..reply_sections import MAX_BODY_CHARS, TextUnitsError, decisions_from_text
-from ..session import session_manager
+from ..session import session_domain, session_manager
+from ..tool_output import ToolTurnSink, tool_output_registry
 from .candidate import Candidate, CandidateDuplicate, CandidateFailed, CandidateInterrupted, CandidateRefusal, redact_acp_text
 from .rpc import ACPError, ACPRequestError
 from .v2 import V2Client
@@ -275,8 +278,19 @@ class ProductionHost:
             basic_standard = explicit_content or not wire.supports_system_prompt
             # 回执型控制要求传输真的能给出工具终态回执：标准 v2，或真机已证实
             # tool_call_update 携带 rawOutput 的 AGY（supports_tool_receipts）。
+            # 纯工具输出模式（output_mode=tool）走进程内活跃轮接收口，不依赖 ACP 回执，
+            # 仅要求内嵌 MCP 服务开启且对端支持系统提示词（非 basic_standard / native_command）。
+            mode = _chat_config.output_mode()
+            tool_output = (
+                mode == 'tool'
+                and scope['expect_structured']
+                and not native_command
+                and not basic_standard
+            )
+            if tool_output and self.mcp_server is None:
+                return refusal('output_mode=tool requires AGENT_MCP_ENABLED=true')
             receipts = isinstance(wire, V2Client) or bool(getattr(wire, 'supports_tool_receipts', False))
-            standard_control = receipts and self.mcp_server is not None and scope['expect_structured']
+            standard_control = (not tool_output) and receipts and self.mcp_server is not None and scope['expect_structured']
             if standard_control:
                 control_key = request.control_key = make_inflight_key(
                     scope['adapter'], scope['is_private'], scope['user_id'], scope['group_id'])
@@ -286,9 +300,12 @@ class ProductionHost:
                     self._warned_no_system_prompt = True
                     logger.warning('[ACP] peer lacks systemPrompt; sending chat route as standard text without system policy')
             elif project_policy:
-                guidance = ('\n\n【ACP 系统续跑】回执发送后需要继续时，先用 submit_control 登记 not_final。'
-                            if standard_control else
-                            '\n\n【当前 ACP 接入限制】不要设置 not_final；请在本轮完成任务或说明原因。')
+                if tool_output:
+                    guidance = '\n\n【ACP 系统续跑】回执发送后需要继续时，在 send_reply 里传 not_final=true。'
+                else:
+                    guidance = ('\n\n【ACP 系统续跑】回执发送后需要继续时，先用 submit_control 登记 not_final。'
+                                if standard_control else
+                                '\n\n【当前 ACP 接入限制】不要设置 not_final；请在本轮完成任务或说明原因。')
                 last = prompt_blocks[-1]
                 prompt_blocks = [*prompt_blocks[:-1], {**last, 'text': last['text'] + guidance}]
 
@@ -354,8 +371,8 @@ class ProductionHost:
                 return session_manager.issue_acp_mcp(session_key, route, scope['delivery_generation'] or 0,
                                                      scope['bot_self_id'])
 
-            # 全局默认流式切分：凡是启用了结构化 § 信封的适配器（标准 ACP v2／v1／AGY）
-            # 统一走公共切分器与 StreamDeliveryQueue，不再卡任何适配器扩展能力声明。
+            # 全局默认流式队列：section 模式经公共 § 切分器入队，tool 模式由 send_reply
+            # 活跃轮接收口直接入队，两者共用同一套 StreamDeliveryQueue 与冷却闸。
             can_stream = (
                 stream_callback is not None
                 and scope['expect_structured']
@@ -364,6 +381,7 @@ class ProductionHost:
             )
             on_stream_unit = None
             on_tool_boundary = None
+            stream_batch = 0
             if can_stream:
                 interval_sec = getattr(stream_callback, 'interval_sec', None)
                 if interval_sec is None:
@@ -375,45 +393,66 @@ class ProductionHost:
                     **({'clock': stream_clock} if callable(stream_clock) else {}),
                     **({'sleep': stream_sleep} if callable(stream_sleep) else {}),
                 )
-                stream_batch = 0
                 stream_unit_index = 0
 
-                def on_stream_unit(unit_decision: dict) -> None:
-                    nonlocal stream_unit_index
-                    if stream_queue is None or stream_queue.disabled:
-                        return
-                    if not isinstance(unit_decision, dict) or not unit_decision.get('should_reply'):
-                        return
-                    body = str(unit_decision.get('body') or '').strip()
-                    if not body:
-                        return
-                    idx = stream_unit_index
-                    stream_unit_index += 1
-                    if idx < len(request.before_control):
-                        # 控制边界回执已先登记过该位置的正文：复用同一决策对象，避免重复入队或误吃控制。
-                        decision = request.before_control[idx]
+                if not tool_output:
+                    def on_stream_unit(unit_decision: dict) -> None:
+                        nonlocal stream_unit_index
+                        if stream_queue is None or stream_queue.disabled:
+                            return
+                        if not isinstance(unit_decision, dict) or not unit_decision.get('should_reply'):
+                            return
+                        body = str(unit_decision.get('body') or '').strip()
+                        if not body:
+                            return
+                        idx = stream_unit_index
+                        stream_unit_index += 1
+                        if idx < len(request.before_control):
+                            # 控制边界回执已先登记过该位置的正文：复用同一决策对象，避免重复入队或误吃控制。
+                            decision = request.before_control[idx]
+                            decision['reply_to'] = control_intent.control_value(decision, 'reply_to')
+                            stream_queue.put(decision, batch=stream_batch)
+                            return
+                        decision = dict(unit_decision)
+                        if control_key is not None:
+                            control_intent.bind_control(decision, control_key, queue=request.ready)
+                        else:
+                            decision['_control_bound'] = True
                         decision['reply_to'] = control_intent.control_value(decision, 'reply_to')
+                        # 已从 request.ready 消费控制：无论流式落账是否成功都保留到 before_control，
+                        # 防止流式回退终态时丢失已弹出控制。
+                        request.before_control.append(decision)
                         stream_queue.put(decision, batch=stream_batch)
-                        return
-                    decision = dict(unit_decision)
-                    if control_key is not None:
-                        control_intent.bind_control(decision, control_key, queue=request.ready)
-                    else:
-                        decision['_control_bound'] = True
-                    decision['reply_to'] = control_intent.control_value(decision, 'reply_to')
-                    # 已从 request.ready 消费控制：无论流式落账是否成功都保留到 before_control，
-                    # 防止流式回退终态时丢失已弹出控制。
-                    request.before_control.append(decision)
-                    stream_queue.put(decision, batch=stream_batch)
 
                 def on_tool_boundary(event: dict) -> None:
                     nonlocal stream_batch
-                    # 控制工具（submit_control）不切发送批，保持同批节奏与发送闸。
-                    if control_intent.is_control_tool_payload(event):
+                    # 控制／回复桥工具（submit_control / send_reply）不切发送批，保持同批节奏与发送闸。
+                    if control_intent.is_output_or_control_tool_payload(event):
                         return
                     if stream_queue is not None:
                         stream_queue.close_batch(stream_batch)
                         stream_batch += 1
+
+            tool_sink: ToolTurnSink | None = None
+            if tool_output:
+                is_private = bool(scope['is_private'])
+                target_id = str(scope['user_id'] if is_private else scope['group_id'])
+
+                def _enqueue_tool_decision(decision: dict) -> None:
+                    if stream_queue is not None and not stream_queue.disabled:
+                        stream_queue.put(decision, batch=stream_batch)
+
+                tool_sink = ToolTurnSink(
+                    session_key=session_key,
+                    delivery_generation=scope['delivery_generation'] or 0,
+                    scope_kind='private' if is_private else 'group',
+                    target_id=target_id,
+                    domain=session_domain(scope['adapter']),
+                    run_id=run_id,
+                    loop=asyncio.get_running_loop(),
+                    enqueue=_enqueue_tool_decision if stream_queue is not None else None,
+                )
+                tool_output_registry.register(tool_sink)
 
             eval_permission = None
             if approval_callback is not None and not native_command:
@@ -451,56 +490,67 @@ class ProductionHost:
                 stream_cancelled = True
                 raise
             finally:
+                if tool_sink is not None:
+                    tool_output_registry.unregister(tool_sink)
                 if stream_queue is not None:
                     await stream_queue.finish(cancelled=stream_cancelled)
-            if images and not explicit_content:
+            if images and not explicit_content and not tool_output:
                 # Do not accept body-only delivery when the terminal is multimodal.
                 unobserved_state = 'failed'
                 return attach_streamed(ChatResult(raw_text='', parse_failed=True, parse_failed_reason='acp_binary_output_unsupported'))
             plan, components = None, ()
             if scope['expect_structured']:
-                section_text = (raw if stream_queue is not None
-                                else '\n'.join(foreground.text_messages())
-                                if (standard_control or native_command) and foreground is not None
-                                else raw)
-                sectioned = (not basic_standard or (standard_control or native_command)
-                             and section_text.lstrip('\r\n').startswith(('§\n', '§\r\n')))
-                if not sectioned:
-                    # A bare reply is a single body; do not interpret internal § signs.
-                    body = raw.strip()
-                    if len(body) > MAX_BODY_CHARS:
-                        raise TextUnitsError('body_too_large')
-                    decisions = [{'body': body, 'should_reply': True}] if body or images else []
+                if tool_output:
+                    decisions = list(tool_sink.decisions) if tool_sink is not None else []
+                    pairs = units_from_decisions(decisions)
+                    if pairs:
+                        plan, components = build_batch_plan([unit for _, unit in pairs])
+                    result = ChatResult(raw_text=raw, terminal_decisions=decisions,
+                                        streamed_decisions=list(streamed_sink) if streamed_sink else None,
+                                        structured=decisions[0] if decisions else {'should_reply': False})
                 else:
-                    decisions = decisions_from_text(section_text)
-                if explicit_content:
-                    if decisions:
-                        decisions[0]['_acp_content'] = images
-                if request.invalid_text or not _same_prefix(request.before_control, decisions):
-                    unobserved_state = 'failed'
-                    return attach_streamed(ChatResult(raw_text='', parse_failed=True, parse_failed_reason='acp_control_boundary_changed'))
-                for index, old in enumerate(request.before_control):
-                    decisions[index] = old
-                for decision in decisions[len(request.before_control):]:
-                    if control_key is not None:
-                        control_intent.bind_control(decision, control_key, queue=request.ready)
+                    section_text = (raw if stream_queue is not None
+                                    else '\n'.join(foreground.text_messages())
+                                    if (standard_control or native_command) and foreground is not None
+                                    else raw)
+                    sectioned = (not basic_standard or (standard_control or native_command)
+                                 and section_text.lstrip('\r\n').startswith(('§\n', '§\r\n')))
+                    if not sectioned:
+                        # A bare reply is a single body; do not interpret internal § signs.
+                        body = raw.strip()
+                        if len(body) > MAX_BODY_CHARS:
+                            raise TextUnitsError('body_too_large')
+                        decisions = [{'body': body, 'should_reply': True}] if body or images else []
                     else:
-                        decision['_control_bound'] = True
-                # 静默轮（如 §\n§）若登记了 submit_control（退窗／松锚），绑定到非回复决策上供下游执行；
-                # units_from_decisions 会忽略 should_reply=False，不产生外发或投递计划单元。
-                if not decisions and control_key is not None:
-                    while request.ready.pending(control_key) > 0:
-                        silent_decision = {'body': '', 'should_reply': False}
-                        control_intent.bind_control(silent_decision, control_key, queue=request.ready)
-                        decisions.append(silent_decision)
-                for decision in decisions:
-                    decision['reply_to'] = control_intent.control_value(decision, 'reply_to')
-                pairs = units_from_decisions(decisions)
-                if pairs:
-                    plan, components = build_batch_plan([unit for _, unit in pairs])
-                result = ChatResult(raw_text=raw, terminal_decisions=decisions,
-                                    streamed_decisions=list(streamed_sink) if streamed_sink else None,
-                                    structured=decisions[0] if decisions else {'should_reply': False})
+                        decisions = decisions_from_text(section_text)
+                    if explicit_content:
+                        if decisions:
+                            decisions[0]['_acp_content'] = images
+                    if request.invalid_text or not _same_prefix(request.before_control, decisions):
+                        unobserved_state = 'failed'
+                        return attach_streamed(ChatResult(raw_text='', parse_failed=True, parse_failed_reason='acp_control_boundary_changed'))
+                    for index, old in enumerate(request.before_control):
+                        decisions[index] = old
+                    for decision in decisions[len(request.before_control):]:
+                        if control_key is not None:
+                            control_intent.bind_control(decision, control_key, queue=request.ready)
+                        else:
+                            decision['_control_bound'] = True
+                    # 静默轮（如 §\n§）若登记了 submit_control（退窗／松锚），绑定到非回复决策上供下游执行；
+                    # units_from_decisions 会忽略 should_reply=False，不产生外发或投递计划单元。
+                    if not decisions and control_key is not None:
+                        while request.ready.pending(control_key) > 0:
+                            silent_decision = {'body': '', 'should_reply': False}
+                            control_intent.bind_control(silent_decision, control_key, queue=request.ready)
+                            decisions.append(silent_decision)
+                    for decision in decisions:
+                        decision['reply_to'] = control_intent.control_value(decision, 'reply_to')
+                    pairs = units_from_decisions(decisions)
+                    if pairs:
+                        plan, components = build_batch_plan([unit for _, unit in pairs])
+                    result = ChatResult(raw_text=raw, terminal_decisions=decisions,
+                                        streamed_decisions=list(streamed_sink) if streamed_sink else None,
+                                        structured=decisions[0] if decisions else {'should_reply': False})
             else:
                 cleaned, media, files = ((raw, images, []) if explicit_content else
                                          extract_response_media(inline_local_media_images(raw)))

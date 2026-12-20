@@ -97,7 +97,7 @@ AGENT_ACP_MODEL=
 | 文件 | 作用 | 自动生成 | 生效方式 |
 | --- | --- | --- | --- |
 | `.env`（范本 [.env.example](../.env.example)） | 后端类型、启动命令／URL、工作区、模型、MCP 监听、记忆开关与外部 Key | 否（可用 `nb-acp` 生成） | 重启生效 |
-| `chat_config.yaml`（范本 [chat_config.example.yaml](../chat_config.example.yaml)） | 触发方式、防抖节流、闲置压缩／清理、主动巡查、`gemini_strict_mode` | 是 | 热重载（`gemini_strict_mode`、`active_session_ttl_sec` 需重启） |
+| `chat_config.yaml`（范本 [chat_config.example.yaml](../chat_config.example.yaml)） | 触发方式、输出模式、防抖节流、闲置压缩／清理、主动巡查、`gemini_strict_mode` | 是 | 热重载（`output_mode`、`gemini_strict_mode`、`active_session_ttl_sec` 需重启） |
 | `user_lists.yaml`（范本 [user_lists.example.yaml](../user_lists.example.yaml)） | 白名单、黑名单、已知 bot、`admin_users` 与 `master_users` | 是 | 热重载 |
 | `misc_config.yaml`（范本 [misc_config.example.yaml](../misc_config.example.yaml)） | 文本截断、单条长度、群档案开关、表情库开关、`bot_name` 指令前缀 | 是 | 热重载（`sticker_enabled` 等启动期项需重启） |
 | `media_config.yaml`（范本 [media_config.example.yaml](../media_config.example.yaml)） | 图片压缩阶梯、动图抽帧上限、本地媒体白名单目录 | 是 | 热重载（缓存目录等需重启） |
@@ -116,10 +116,11 @@ AGENT_ACP_MODEL=
 
 | 配置项 | 类型 | 配置 | 说明 |
 | --- | --- | --- | --- |
+| `output_mode` | `str`（枚举） | `tool`\*／`section` | Agent 回复出站方式：`tool`（默认，经内嵌 MCP 工具 `send_reply` 输出与控制，普通正文丢弃，需启用 `AGENT_MCP_ENABLED=true`）或 `section`（`§` 分节符信封流式输出，配合 `submit_control`）；重启生效 |
 | `private_trigger` | `str`（枚举） | `all`\*／`allowlist` | 私聊触发模式：`all`（全部）或 `allowlist`（仅响应 `user_lists.yaml` 中的 `allow_users`，见 3.3） |
 | `group_trigger` | `str`（枚举） | `at`\*／`keyword` | 群聊触发模式：`at`（仅 `@` 与引用）或 `keyword`（`@`、引用或正文含 `keywords`，不扫引用与合并转发） |
 | `keywords` | `list[str]` | `[]`\* | 群聊触发关键词列表，仅在 `group_trigger: keyword` 时生效 |
-| `ignore_prefix` | `list[str]` | `["."]`\* | 以这些前缀开头的公私聊消息直接忽略 |
+| `ignore_prefix` | `list[str]` | `[]`\* | 以这些前缀开头的公私聊消息直接忽略 |
 | `active_session_ttl_sec` | `int`（≥ 1） | `300`\* | 群聊被唤起并回复后的滑动活跃窗口时长（秒），窗口内新对话刷新倒计时（重启生效） |
 | `active_session_timeout_sec` | `int`（≥ 0） | `0`\* | 活跃窗口隐式续期的最长总时长（秒），`0` 表示不限 |
 
@@ -241,7 +242,7 @@ session_idle_reset_exempt:
 
 在 `.env` 中设置 `AGENT_MCP_ENABLED=true` 后，插件会在 `AGENT_MCP_HOST:AGENT_MCP_PORT`（默认 `127.0.0.1:8643`）启动内嵌 MCP Server，并自动注入给对端 Agent。
 
-- **11 个内置聊天桥工具**：拉取近期消息、读取图文／文件／群文件、发本地文件、撤回、戳一戳、搜索表情库、回复控制和后台任务查询。
+- **12 个内置聊天桥工具**：拉取近期消息、读取图文／文件／群文件、发本地文件、撤回、戳一戳、搜索表情库、后台任务查询，以及随 `output_mode` 互斥暴露的回复与控制工具（`tool` 模式暴露 `send_reply`，`section` 模式暴露 `submit_control`）。
 - **可选扩展工具（`mcp_tools.yaml`，重启生效）**：
   - `vision_utils`（默认开启）：`inspect_image_region`（局部裁切、1～3 倍放大、脱敏图片头信息）和 `decode_qr_code`（二维码识别）。
   - `web_read`：`web_fetch`（网页正文抓取）。

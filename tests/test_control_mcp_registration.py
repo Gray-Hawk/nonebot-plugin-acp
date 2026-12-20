@@ -15,6 +15,7 @@ os.environ["AGENT_PLUGIN_CUSTOM_DIR"] = str(_ROOT / "cfg")
 (_ROOT / "cfg").mkdir()
 
 from tests import _bootstrap  # noqa: F401,E402
+from nonebot_plugin_acp.core import chat_config  # noqa: E402
 from nonebot_plugin_acp.core.routing import CallerScope
 from nonebot_plugin_acp.mcp import server  # noqa: E402
 from tests._acp_scopes import attached_scope
@@ -22,7 +23,7 @@ from nonebot_plugin_acp.mcp.tools.control import SubmitControlInput, submit_cont
 
 
 class ControlMcpRegistrationTests(unittest.TestCase):
-    def _tool_map(self) -> dict:
+    def _tool_map(self, *, mode: str = "section") -> dict:
         real_factory = server.FastMCP
         holder = {}
 
@@ -31,7 +32,7 @@ class ControlMcpRegistrationTests(unittest.TestCase):
             holder["mcp"] = instance
             return instance
 
-        with patch.object(server, "FastMCP", new=capture):
+        with patch.object(server, "FastMCP", new=capture), patch.object(chat_config, "output_mode", return_value=mode):
             server.build_mcp_app(
                 message_buffer=None,
                 active_sessions=None,
@@ -42,17 +43,23 @@ class ControlMcpRegistrationTests(unittest.TestCase):
         tools = asyncio.run(holder["mcp"].list_tools())
         return {tool.name: tool for tool in tools}
 
-    def _tools(self) -> set[str]:
-        return set(self._tool_map())
+    def _tools(self, *, mode: str = "section") -> set[str]:
+        return set(self._tool_map(mode=mode))
 
     def test_submit_control_and_background_status_are_registered(self) -> None:
-        tools = self._tools()
+        tools = self._tools(mode="section")
         self.assertIn("submit_control", tools)
+        self.assertNotIn("send_reply", tools)
         self.assertIn("get_background_tasks", tools)
         # 既有核心工具不受影响，已废弃工具不再注册。
         self.assertIn("send_file", tools)
         self.assertNotIn("push_message", tools)
         self.assertNotIn("list_active_sessions", tools)
+
+        tool_mode_tools = self._tools(mode="tool")
+        self.assertIn("send_reply", tool_mode_tools)
+        self.assertNotIn("submit_control", tool_mode_tools)
+        self.assertIn("get_background_tasks", tool_mode_tools)
 
     def test_legacy_wake_tool_is_not_registered(self) -> None:
         self.assertNotIn("wake_turn", self._tools())

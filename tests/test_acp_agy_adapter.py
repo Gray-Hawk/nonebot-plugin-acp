@@ -91,6 +91,11 @@ async def wait_trace(trace, predicate, timeout=5.0):
 class AgyAdapterCase(unittest.IsolatedAsyncioTestCase):
     scenario = 'minimal'
 
+    def setUp(self):
+        super().setUp()
+        from nonebot_plugin_acp.core import chat_config as _cc
+        self.enterContext(patch.object(_cc, 'output_mode', return_value='section'))
+
     def configure(self, scenario=None, **options):
         workspace = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.workspace = workspace

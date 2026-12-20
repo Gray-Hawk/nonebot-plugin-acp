@@ -22,7 +22,7 @@ class NormalSingleMessageLayoutTests(TestCase):
         self.assertNotIn('聊天消息区域', result.content)
         self.assertEqual(result.request_context, '（当前时间：2026-11-18 周三 12:00）')
         self.assertEqual(result.context_notices, '')
-        self.assertIn('独立一行 §', result.closing_reminder)
+        self.assertIn('send_reply', result.closing_reminder)
 
     def test_passive_single_message_snapshot(self):
         result = pb.build_passive_user_content(recent_messages=[], rows=[row(12, '在吗')],

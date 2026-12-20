@@ -57,6 +57,28 @@ class ConfigFieldTests(unittest.TestCase):
         self.assertEqual(cfg.agent_memory_embedding_cache_dir, "")
         self.assertEqual(cfg.agent_memory_hf_endpoint, "")
         self.assertEqual(cfg.agent_aux_model, "")
+        self.assertEqual(cfg.agent_memory_recall_min_chars, 5)
+
+    def test_recall_min_chars_validation_and_policy_mapping(self) -> None:
+        with self.assertRaises(Exception):
+            Config(
+                agent_acp_backend="standard",
+                agent_acp_url="ws://127.0.0.1:1/acp",
+                agent_memory_recall_min_chars=-1,
+            )
+        default_cfg = Config(agent_acp_backend="standard", agent_acp_url="ws://127.0.0.1:1/acp")
+        mapped_default = config_from_plugin_config(default_cfg)
+        self.assertEqual(mapped_default.recall_policy.min_query_chars, 5)
+        self.assertEqual(mapped_default.recall_policy.short_query_max_chars, 7)
+
+        disabled_cfg = Config(
+            agent_acp_backend="standard",
+            agent_acp_url="ws://127.0.0.1:1/acp",
+            agent_memory_recall_min_chars=0,
+        )
+        mapped_disabled = config_from_plugin_config(disabled_cfg)
+        self.assertEqual(mapped_disabled.recall_policy.min_query_chars, 0)
+        self.assertEqual(mapped_disabled.recall_policy.short_query_max_chars, 0)
 
     def test_data_dir_alone_never_enables_memory(self) -> None:
         """路径只是定位设置：配了目录但开关关闭，记忆仍不启动。"""

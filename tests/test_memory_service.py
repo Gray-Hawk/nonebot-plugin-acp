@@ -708,5 +708,35 @@ class EmbeddingCacheDirTests(ServiceCase):
         self.assertEqual(resolved, xdg_cache / "nonebot2" / "nonebot_plugin_acp" / "fastembed")
 
 
+class ShortQueryServiceTests(ServiceCase):
+    """服务层短句快路径短路（零嵌入调用）与显式 search 豁免。"""
+
+    async def test_recall_short_circuits_before_embedding_while_admin_search_still_works(self) -> None:
+        from dataclasses import replace as dc_replace
+        from nonebot_plugin_acp.memory.recall import DEFAULT_POLICY
+
+        fact_id = self.store.add_fact(draft("阿明喜欢冰美式。")).fact.fact_id
+        self.store.mark_indexed(fact_id, embedding_fingerprint=FINGERPRINT)
+        self.index.hits = [{"fact_id": fact_id, "scope": SCOPE, "score": 0.92}]
+
+        policy = dc_replace(DEFAULT_POLICY, min_query_chars=5, short_query_max_chars=7)
+        service = self.service(recall_policy=policy)
+        await service.start()
+        self.addAsyncCleanup(service.stop)
+
+        embed_calls_before = len(self.embedding.calls)
+
+        # 自动召回短于 5 字：零嵌入调用直接返回 query_too_short
+        short_res = await service.recall("冰美式", scope=SCOPE)
+        self.assertEqual(short_res.reason, "query_too_short")
+        self.assertEqual(short_res.facts, ())
+        self.assertEqual(len(self.embedding.calls), embed_calls_before)
+
+        # 显式 admin search 不受短句门槛限制：仍可查出 3 字词
+        hits = await service.search("冰美式", scope=SCOPE, limit=5)
+        self.assertEqual([h["fact_id"] for h in hits], [fact_id])
+        self.assertGreater(len(self.embedding.calls), embed_calls_before)
+
+
 if __name__ == "__main__":
     unittest.main()

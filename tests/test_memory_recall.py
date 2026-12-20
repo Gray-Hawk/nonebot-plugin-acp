@@ -532,5 +532,100 @@ class TestInputRobustness(RecallCase):
             result.block = "tampered"  # type: ignore[misc]
 
 
+class TestShortQueryGating(RecallCase):
+    """短句门槛与 5～7 字收紧门控（方案 3）。"""
+
+    SHORT_POLICY = RecallPolicy(
+        min_query_chars=5,
+        short_query_max_chars=7,
+        short_query_vector_only_floor=0.75,
+    )
+
+    def test_below_min_query_chars_returns_query_too_short(self):
+        for q in ("运行", "同步吧", "完善一下", "？！？！？！", "  a b c d  "):
+            with self.subTest(query=q):
+                res = self.run_recall(
+                    q,
+                    [fact("a", "同步运行完善一下")],
+                    vector=[VectorHit("a", 0.95)],
+                    fts=[FtsHit("a", 1.0)],
+                    policy=self.SHORT_POLICY,
+                )
+                self.assertEqual(res.reason, "query_too_short")
+                self.assertEqual(res.facts, ())
+                self.assertEqual(res.block, "")
+
+    def test_short_band_blocks_fts_low_vector_channel_when_vector_present(self):
+        """5～7 字在向量通道健康时禁用 FTS 低向量分单通道（压掉泛词面误命中）。"""
+        res = self.run_recall(
+            "你理解反了！",
+            [fact("a", "你理解反了的相关规则")],
+            vector=[VectorHit("a", 0.55)],
+            fts=[FtsHit("a", 1.0)],
+            policy=self.SHORT_POLICY,
+        )
+        self.assertEqual(res.reason, "below_relevance_floor")
+        self.assertEqual(res.facts, ())
+
+    def test_short_band_allows_fts_only_in_degraded_mode(self):
+        """向量通道缺席降级 FTS-only 时，5～7 字仍允许 FTS 强命中保底。"""
+        res = self.run_recall(
+            "本地git？",
+            [fact("a", "本地git仓库路径说明")],
+            vector=[],
+            fts=[FtsHit("a", 1.0)],
+            policy=self.SHORT_POLICY,
+        )
+        self.assertEqual(res.reason, "ok")
+        self.assertEqual([f.fact_id for f in res.facts], ["a"])
+
+    def test_short_band_raises_solo_vector_floor_to_075(self):
+        """5～7 字纯向量直通下限提高至 0.75；0.72 拒放，0.75 放行。"""
+        low = self.run_recall(
+            "本地git？",
+            [fact("a", "GitHub 仓库镜像地址")],
+            vector=[VectorHit("a", 0.72)],
+            policy=self.SHORT_POLICY,
+        )
+        self.assertEqual(low.reason, "below_relevance_floor")
+        high = self.run_recall(
+            "本地git？",
+            [fact("a", "GitHub 仓库镜像地址")],
+            vector=[VectorHit("a", 0.75)],
+            policy=self.SHORT_POLICY,
+        )
+        self.assertEqual(high.reason, "ok")
+
+    def test_short_band_keeps_hybrid_resonance_open(self):
+        """5～7 字双路共振（FTS>=0.30 且 vec>=0.60）照常放行。"""
+        res = self.run_recall(
+            "反向搜打撤",
+            [fact("a", "群里讨论了反向搜打撤的玩法")],
+            vector=[VectorHit("a", 0.62)],
+            fts=[FtsHit("a", 0.90)],
+            policy=self.SHORT_POLICY,
+        )
+        self.assertEqual(res.reason, "ok")
+        self.assertEqual([f.fact_id for f in res.facts], ["a"])
+
+    def test_normal_length_keeps_standard_solo_and_fts_gates(self):
+        """8 字以上保持原有 0.70 纯向量与 FTS 强命中单通道基线。"""
+        solo = self.run_recall(
+            "或者公网开放3389端口",
+            [fact("a", "公网机器开放了 3389 端口")],
+            vector=[VectorHit("a", 0.71)],
+            policy=self.SHORT_POLICY,
+        )
+        self.assertEqual(solo.reason, "ok")
+        fts_ok = self.run_recall(
+            "公网机器开放了3389",
+            [fact("a", "公网机器开放了3389端口规则")],
+            vector=[VectorHit("a", 0.55)],
+            fts=[FtsHit("a", 0.90)],
+            policy=self.SHORT_POLICY,
+        )
+        self.assertEqual(fts_ok.reason, "ok")
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

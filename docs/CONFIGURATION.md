@@ -259,7 +259,7 @@ session_idle_reset_exempt:
 长期记忆默认关闭，需要安装 `[memory]` 依赖并在 `.env` 设置 `AGENT_MEMORY_ENABLED=true`。
 
 - **存储与隔离**：事实存 SQLite，向量检索用本地嵌入模型（默认 `BAAI/bge-small-zh-v1.5`，缓存落在 `<localstore 缓存目录>/fastembed`）。如需更换模型下载源（如国内镜像），可在 `nb-acp` 配置向导中选择或在 `.env` 设置 `AGENT_MEMORY_HF_ENDPOINT`（留空走官方源 `https://huggingface.co`；向导在落盘后也会提示是否立即预下载默认模型）。若同进程有其它插件更早导入 `huggingface_hub`，请改在启动环境中直接设置 `HF_ENDPOINT`。默认按群聊／私聊严格隔离；设为 `AGENT_MEMORY_CROSS_SCOPE_ENABLED=true` 时，允许跨会话召回当前发言者本人标记为 `shareable` 的非隐私事实（`private` 事实永不跨会话）。
-- **召回与抽取**：每轮现场召回相关事实。后台抽取在独立会话中运行，累计消息达到阈值、会话压缩后以及闲置清理前 5 分钟自动触发。需要独立指定抽取模型时设置 `AGENT_AUX_MODEL`（`standard` v2、`agy_stdio` 支持切模型；未声明关闭或不支持切模型的 v1 后端会自动跳过或沿用默认模型）。
+- **召回与抽取**：每轮现场召回相关事实。自动召回前会按入库边界精确剥离系统合成的引用前缀，同时去除媒体占位与纯数字 `@QQ` 提及，并按去标点空白后的有效字数过滤短句：通过 `.env` 的 `AGENT_MEMORY_RECALL_MIN_CHARS` 控制最短有效字数（默认 `5`，设为 `0` 关闭限制；重启生效），非零时低于门槛的短消息直接跳过召回，对 `5～7` 字短句同步收紧门控（禁用低向量分 FTS 单通道并将纯向量直通下限提高至 `0.75`）；命令行 `agent-memory search` 不受自动聊天短句门槛限制。后台抽取在独立会话中运行，累计消息达到阈值、会话压缩后以及闲置清理前 5 分钟自动触发。需要独立指定抽取模型时设置 `AGENT_AUX_MODEL`（`standard` v2、`agy_stdio` 支持切模型；未声明关闭或不支持切模型的 v1 后端会自动跳过或沿用默认模型）。
 - **命令行管理 `agent-memory`**：通过本机 Unix socket（默认 `<localstore 数据目录>/memory/long_term/admin.sock`，自定义目录传 `--socket` 或 `AGENT_MEMORY_SOCKET`）操作运行中的机器人：
 
 ```bash

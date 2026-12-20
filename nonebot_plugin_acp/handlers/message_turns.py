@@ -295,17 +295,66 @@ _RECALL_PLACEHOLDER_RE = re.compile(
     r"|嵌套合并转发\s*\([^\]]*\)"
     r")\]"
 )
+# 纯数字 @ 提及（如 @2968545011）：不带实质检索语义，且会虚增短句有效字数；
+# 前置负向断言避免误伤邮箱等字面量。
+_RECALL_AT_MENTION_RE = re.compile(r"(?<![A-Za-z0-9_])@\d+\b")
+
+
+def _strip_row_quote_prefix(content: str, quote_prefix_len: int | None) -> str:
+    """按入库时精确记录的 ``quote_prefix_len`` 剥离系统合成引用前缀，保留用户手打文本。"""
+    text = str(content or "")
+    if not quote_prefix_len or quote_prefix_len <= 0 or len(text) < quote_prefix_len:
+        return text
+    if not text[:quote_prefix_len].startswith("(引用"):
+        return text
+    return text[quote_prefix_len:].lstrip()
+
+
+def _extract_recall_source_text(
+    text: str, *, rows=None, buffered=None
+) -> str:
+    """提取用于长期记忆召回的纯用户正文：优先逐行剥离引用前缀，无行时回落原始文本。"""
+    if rows:
+        parts = []
+        for row in rows:
+            stripped = _strip_row_quote_prefix(
+                getattr(row, "content", ""),
+                getattr(row, "quote_prefix_len", None),
+            )
+            if stripped.strip():
+                parts.append(stripped.strip())
+        return " ".join(parts)
+    if buffered is not None:
+        return _strip_row_quote_prefix(
+            text, getattr(buffered, "quote_prefix_len", None)
+        )
+    return str(text or "")
 
 
 def _sanitize_recall_query(text: str) -> str:
-    """剥离消息中的程序合成媒体占位并规整空白；纯媒体消息返回空串以跳过召回。"""
+    """剥离消息中的程序合成媒体占位与 @QQ 提及并规整空白；无有效文本时返回空串。"""
     cleaned = _RECALL_PLACEHOLDER_RE.sub(" ", str(text or ""))
+    cleaned = _RECALL_AT_MENTION_RE.sub(" ", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
-async def _recall_memory(text, *, adapter_name, is_private, user_id, group_id, natural):
-    query = _sanitize_recall_query(text)
+def _effective_recall_chars(query: str) -> int:
+    """与 memory/query.py 同口径的有效字数（去空白与标点，只计字母数字与东亚字符）。"""
+    from ..memory.query import normalize_for_coverage
+
+    return len(normalize_for_coverage(query))
+
+
+async def _recall_memory(
+    text, *, adapter_name, is_private, user_id, group_id, natural, rows=None, buffered=None
+):
+    raw_query = _extract_recall_source_text(text, rows=rows, buffered=buffered)
+    query = _sanitize_recall_query(raw_query)
     if not natural or not query or not getattr(plugin_config, 'agent_memory_enabled', False):
+        return ''
+    raw_min = getattr(plugin_config, 'agent_memory_recall_min_chars', 5)
+    min_chars = max(0, int(5 if raw_min is None else raw_min))
+    if min_chars > 0 and _effective_recall_chars(query) < min_chars:
         return ''
     service = _memory_service()
     if not service.started:
@@ -1207,6 +1256,8 @@ async def _run_passive_turn(
     # 只有媒体寻址索引在下方过滤无号行，不再把整条身份与媒体清单一起丢掉。
     current_row = current_buffered
     render_rows = list(current_rows or ([current_row] if current_row is not None else []))
+    # 召回查询快照保留原始行（未拼接 absent_note），用于按 quote_prefix_len 精确剥离引用前缀。
+    recall_rows = list(render_rows)
     addressable_current_rows = [r for r in render_rows if r.id is not None]
     label_index = build_media_address_index(list(recent_full) + addressable_current_rows)
     input_kwargs = _turn_input_kwargs(render_rows, adapter=adapter_name, group_id=group_id,
@@ -1291,7 +1342,8 @@ async def _run_passive_turn(
     )
     natural = bool(text.strip() and input_kwargs.get('acp_message_id'))
     memory_block = await _recall_memory(text, adapter_name=adapter_name, is_private=is_private,
-                                        user_id=user_id, group_id=group_id, natural=natural)
+                                        user_id=user_id, group_id=group_id, natural=natural,
+                                        rows=recall_rows, buffered=current_buffered)
     result = await _chat_with_activity(
         bot_self_id=str(bot.self_id),
         text="",
@@ -1683,6 +1735,8 @@ async def _run_reactive_turn(
     # 媒体索引仅收可寻址行，不为系统消息伪造编号。
     current_row = current_buffered
     render_rows = list(current_rows or ([current_row] if current_row is not None else []))
+    # 召回查询快照保留原始行（未拼接 absent_note / 缺图兜底占位），用于精确剥离引用前缀。
+    recall_rows = list(render_rows)
     addressable_current_rows = [r for r in render_rows if r.id is not None]
     label_index = build_media_address_index(
         list(recent_full) + addressable_current_rows
@@ -1805,7 +1859,8 @@ async def _run_reactive_turn(
     )
     natural = bool(text.strip() and input_kwargs.get('acp_message_id'))
     memory_block = await _recall_memory(text, adapter_name=adapter_name, is_private=False,
-                                        user_id=user_id, group_id=group_id, natural=natural)
+                                        user_id=user_id, group_id=group_id, natural=natural,
+                                        rows=recall_rows, buffered=current_buffered)
     result = await _chat_with_activity(
         bot_self_id=str(bot.self_id),
         text="",

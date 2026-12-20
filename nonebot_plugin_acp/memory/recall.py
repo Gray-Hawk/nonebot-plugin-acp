@@ -38,7 +38,10 @@ ABSOLUTE_RELEVANCE_FLOOR = 0.35
 _SPACE_RE = re.compile(r"\s+")
 
 try:  # 包内正常导入
-    from .query import coverage as _shared_coverage
+    from .query import (
+        coverage as _shared_coverage,
+        normalize_for_coverage as _shared_normalize,
+    )
 except Exception:  # noqa: BLE001 - 按路径单独加载时没有可导入的父包
     import importlib.util as _importlib_util
 
@@ -50,6 +53,7 @@ except Exception:  # noqa: BLE001 - 按路径单独加载时没有可导入的�
     _QUERY_MODULE = _importlib_util.module_from_spec(_QUERY_SPEC)
     _QUERY_SPEC.loader.exec_module(_QUERY_MODULE)
     _shared_coverage = _QUERY_MODULE.coverage
+    _shared_normalize = _QUERY_MODULE.normalize_for_coverage
 
 
 
@@ -129,6 +133,11 @@ class RecallPolicy:
     fts_lexical_strong: float = 0.3
     fts_vector_floor: float = 0.50
     max_sources_per_fact: int = 2
+    # 短句门控：0 表示不限（保留低层 recall() 与手动检索全量能力）；
+    # 线上自动召回由服务配置注入（默认 min_query_chars=5、short_query_max_chars=7）。
+    min_query_chars: int = 0
+    short_query_max_chars: int = 0
+    short_query_vector_only_floor: float = 0.75
 
 
 DEFAULT_POLICY = RecallPolicy()
@@ -217,6 +226,11 @@ def _hit_score(hit: Any, *, legacy: str | None = None) -> float:
 def _lexical_coverage(query: str, text: str) -> float:
     """查询对正文的词面覆盖率：字符二元组口径（中文按字，不依赖空格分词）。"""
     return _shared_coverage(query, text)
+
+
+def _effective_query_len(query: str) -> int:
+    """查询有效字数：与覆盖率同口径，去掉空白与标点后计数。"""
+    return len(_shared_normalize(query))
 
 
 def _as_utc(value: Any, *, end_of_day: bool) -> datetime | None:
@@ -444,10 +458,17 @@ def _passes_gate(
     policy: RecallPolicy,
     *,
     has_vector: bool = True,
+    effective_len: int | None = None,
 ) -> bool:
     hybrid_floor = max(policy.vector_floor, ABSOLUTE_RELEVANCE_FLOOR)
-    solo_floor = max(policy.vector_only_floor, hybrid_floor)
-    # 1. 纯向量高置信直通
+    qlen = _effective_query_len(query) if effective_len is None else effective_len
+    is_short = policy.short_query_max_chars > 0 and qlen <= policy.short_query_max_chars
+    solo_floor = (
+        max(policy.short_query_vector_only_floor, policy.vector_only_floor, hybrid_floor)
+        if is_short
+        else max(policy.vector_only_floor, hybrid_floor)
+    )
+    # 1. 纯向量高置信直通（短句区提升直通下限以压低泛语义误命中）
     if item.vector_similarity >= solo_floor:
         return True
     # 2. 双路共振：FTS 词面与向量语义同时过线
@@ -457,8 +478,11 @@ def _passes_gate(
         and item.vector_similarity >= hybrid_floor
     ):
         return True
-    # 3. FTS 强命中单通道：向量正常时需过保底向量分，向量缺席降级 FTS-only 时豁免
+    # 3. FTS 强命中单通道：向量正常时需过保底向量分，向量缺席降级 FTS-only 时豁免；
+    # 短句区在向量通道健康时禁用该低分单通道，防止通用双字／三字片段单靠词面覆盖误放行。
     if item.fts_score <= 0.0:
+        return False
+    if is_short and has_vector:
         return False
     if has_vector and item.vector_similarity < policy.fts_vector_floor:
         return False
@@ -526,6 +550,9 @@ def _recall_inner(
     query_text = _flatten(query)
     if not query_text:
         return RecallResult(reason="empty_query")
+    effective_len = _effective_query_len(query_text)
+    if policy.min_query_chars > 0 and effective_len < policy.min_query_chars:
+        return RecallResult(reason="query_too_short")
     if _blank(scope):
         return RecallResult(reason="invalid_scope")
     if not vector_hits and not fts_hits:
@@ -563,7 +590,9 @@ def _recall_inner(
     has_vector = bool(channels["vector"])
     admitted: list[RecalledFact] = []
     for item in survivors:
-        if _passes_gate(item, query_text, policy, has_vector=has_vector):
+        if _passes_gate(
+            item, query_text, policy, has_vector=has_vector, effective_len=effective_len
+        ):
             admitted.append(item)
         else:
             dropped.append(DroppedFact(fact_id=item.fact_id, reason="below_relevance_floor"))

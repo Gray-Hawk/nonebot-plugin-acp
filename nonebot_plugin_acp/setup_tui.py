@@ -1536,7 +1536,7 @@ class SetupTuiApp(App[int]):
                 ("长期向量记忆与辅助模型", {
                     "AGENT_MEMORY_ENABLED", "AGENT_MEMORY_DATA_DIR", "AGENT_MEMORY_EMBEDDING_MODEL",
                     "AGENT_MEMORY_EMBEDDING_CACHE_DIR", "AGENT_MEMORY_HF_ENDPOINT",
-                    "AGENT_MEMORY_CROSS_SCOPE_ENABLED", "AGENT_AUX_MODEL",
+                    "AGENT_MEMORY_CROSS_SCOPE_ENABLED", "AGENT_MEMORY_RECALL_MIN_CHARS", "AGENT_AUX_MODEL",
                 }),
             ]
             seen: set[str] = set()

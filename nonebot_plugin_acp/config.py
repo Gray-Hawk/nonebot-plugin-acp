@@ -54,6 +54,8 @@ class Config(BaseModel):
     """AGENT_AUX_MODEL：内部辅助轻量模型标识，统一供记忆抽取与 L2 智能审批等可选功能共用。"""
     agent_memory_cross_scope_enabled: bool = Field(False, alias="agent_memory_cross_scope_enabled")
     """AGENT_MEMORY_CROSS_SCOPE_ENABLED：允许用户跨群聊／私聊召回本人名下的 shareable 非隐私事实（默认关闭）。"""
+    agent_memory_recall_min_chars: int = Field(5, ge=0, alias="agent_memory_recall_min_chars")
+    """AGENT_MEMORY_RECALL_MIN_CHARS：自动记忆召回的最短有效字数（默认 5；设为 0 关闭短句限制与 5～7 字收紧门控）。"""
 
     agent_mcp_enabled: bool = Field(default=False, alias="agent_mcp_enabled")
     """AGENT_MCP_ENABLED：是否启动反向 MCP server。"""

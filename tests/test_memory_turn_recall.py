@@ -110,7 +110,8 @@ class _TurnHarness(unittest.IsolatedAsyncioTestCase):
         }
 
     async def _run_passive(self, *, service, rendered, text: str = "我想喝点东西",
-                           interface: str = "standard", private: bool = True):
+                           interface: str = "standard", private: bool = True,
+                           current_buffered=None, current_rows=None):
         from nonebot_plugin_acp.handlers import message_turns as mt
         from nonebot_plugin_acp.config import plugin_config
 
@@ -125,11 +126,13 @@ class _TurnHarness(unittest.IsolatedAsyncioTestCase):
             await mt._run_passive_turn(
                 bot=MagicMock(self_id=1), target=object(), adapter_name="onebotv11", user_id="u1",
                 group_id=None, text=text, image_urls=[], is_private=private, now_ms=1,
+                current_buffered=current_buffered, current_rows=current_rows,
             )
         return capture[0]
 
     async def _run_reactive(self, *, service, rendered, text: str = "我想喝点东西",
-                            interface: str = "standard"):
+                            interface: str = "standard",
+                            current_buffered=None, current_rows=None):
         from nonebot_plugin_acp.handlers import message_turns as mt
         from nonebot_plugin_acp.config import plugin_config
 
@@ -145,6 +148,7 @@ class _TurnHarness(unittest.IsolatedAsyncioTestCase):
                 bot=MagicMock(self_id=1), target=object(), adapter_name="onebotv11", user_id="u1",
                 group_id="g1", text=text, image_urls=[], is_direct=True, addressed_to_bot=True,
                 now_ms=1, recent_override=[], ephemeral=True,
+                current_buffered=current_buffered, current_rows=current_rows,
             )
         return capture[0]
 
@@ -275,6 +279,8 @@ class BlankBodyGuardTests(_TurnHarness):
 
     async def test_mixed_text_strips_placeholders_and_keeps_plain_sticker_words(self) -> None:
         """混合消息仅剥离系统占位，用户手打的“表情”“表情包”照常进入检索。"""
+        from nonebot_plugin_acp.config import plugin_config
+
         cases = (
             ("表情怎么发", "表情怎么发"),
             ("表情包出站怎么改", "表情包出站怎么改"),
@@ -282,15 +288,100 @@ class BlankBodyGuardTests(_TurnHarness):
             ("今天好累 [表情包] [表情:擦汗]", "今天好累"),
             ("分析一下 [文件 m:100#f0:log.txt]", "分析一下"),
         )
-        for raw, expected in cases:
-            with self.subTest(raw=raw):
+        with patch.object(plugin_config, "agent_memory_recall_min_chars", 0):
+            for raw, expected in cases:
+                with self.subTest(raw=raw):
+                    service = StubMemoryService()
+                    kwargs = await self._run_passive(
+                        service=service, rendered=rendered(), text=raw
+                    )
+                    self.assertEqual(len(service.calls), 1)
+                    self.assertEqual(service.calls[0]["query"], expected)
+                    self.assertEqual(kwargs["acp_memory_block"], BLOCK)
+
+
+class ShortQueryAndQuoteStripTests(_TurnHarness):
+    """短句门槛、引用前缀剥离与 @QQ 提及清洗回归测试。"""
+
+    async def test_short_queries_below_default_min_chars_skip_recall(self) -> None:
+        for text in ("3吧", "同步吧", "完善一下", "@2968545011 好的", "？！？！？！", "好，走起！"):
+            with self.subTest(text=text):
                 service = StubMemoryService()
-                kwargs = await self._run_passive(
-                    service=service, rendered=rendered(), text=raw
-                )
-                self.assertEqual(len(service.calls), 1)
-                self.assertEqual(service.calls[0]["query"], expected)
-                self.assertEqual(kwargs["acp_memory_block"], BLOCK)
+                kwargs = await self._run_passive(service=service, rendered=rendered(), text=text)
+                self.assertEqual(service.calls, [])
+                self.assertNotIn("acp_memory_block", kwargs)
+
+    async def test_quoted_short_reply_strips_quote_prefix_and_skips_recall(self) -> None:
+        """含嵌套括号与换行的系统引用前缀须按 quote_prefix_len 整段剥离，不得撑长短回复绕过门槛。"""
+        from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+        from nonebot_plugin_acp.core.message_origin import MessageOrigin, MessageSource
+
+        prefix = "(引用 Normi(2968545011): 整理了三档可选方案（填 0 可关）：\n方案 3（精细版）：默认门槛 5 字)"
+        full = f"{prefix} 3吧"
+        row = BufferedMessage(
+            id=100, ts=1, adapter="onebotv11", group_id=None, user_id="u1",
+            nickname="勒", content=full, origin=MessageOrigin(source=MessageSource.HUMAN_INGRESS),
+            quote_prefix_len=len(prefix),
+        )
+        service = StubMemoryService()
+        kwargs = await self._run_passive(
+            service=service, rendered=rendered(), text=full, current_buffered=row,
+        )
+        self.assertEqual(service.calls, [])
+        self.assertNotIn("acp_memory_block", kwargs)
+
+    async def test_quoted_long_reply_queries_only_user_body(self) -> None:
+        from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+        from nonebot_plugin_acp.core.message_origin import MessageOrigin, MessageSource
+
+        prefix = "(引用 Normi(2968545011): 这里是一段很长的历史汇报正文)"
+        full = f"{prefix} 帮我查一下1562主板电阻"
+        row = BufferedMessage(
+            id=101, ts=1, adapter="onebotv11", group_id="g1", user_id="u1",
+            nickname="勒", content=full, origin=MessageOrigin(source=MessageSource.HUMAN_INGRESS),
+            quote_prefix_len=len(prefix),
+        )
+        service = StubMemoryService()
+        kwargs = await self._run_reactive(
+            service=service, rendered=rendered(), text=full, current_buffered=row,
+        )
+        self.assertEqual(len(service.calls), 1)
+        self.assertEqual(service.calls[0]["query"], "帮我查一下1562主板电阻")
+        self.assertEqual(kwargs["acp_memory_block"], BLOCK)
+
+    async def test_user_typed_literal_quote_marker_without_prefix_len_is_preserved(self) -> None:
+        """用户自己手打的 (引用 …) 没有 quote_prefix_len，必须原样保留。"""
+        from nonebot_plugin_acp.core.message_buffer import BufferedMessage
+        from nonebot_plugin_acp.core.message_origin import MessageOrigin, MessageSource
+
+        literal = "(引用 格式) 这个怎么写"
+        row = BufferedMessage(
+            id=102, ts=1, adapter="onebotv11", group_id=None, user_id="u1",
+            nickname="勒", content=literal, origin=MessageOrigin(source=MessageSource.HUMAN_INGRESS),
+            quote_prefix_len=None,
+        )
+        service = StubMemoryService()
+        await self._run_passive(
+            service=service, rendered=rendered(), text=literal, current_buffered=row,
+        )
+        self.assertEqual(service.calls[0]["query"], literal)
+
+    async def test_at_mention_stripped_while_email_preserved(self) -> None:
+        service = StubMemoryService()
+        await self._run_reactive(
+            service=service, rendered=rendered(),
+            text="@2968545011 帮我发邮件到 test@123.com",
+        )
+        self.assertEqual(service.calls[0]["query"], "帮我发邮件到 test@123.com")
+
+    async def test_setting_min_chars_zero_disables_short_query_limit(self) -> None:
+        from nonebot_plugin_acp.config import plugin_config
+
+        service = StubMemoryService()
+        with patch.object(plugin_config, "agent_memory_recall_min_chars", 0):
+            await self._run_passive(service=service, rendered=rendered(), text="3吧")
+        self.assertEqual(len(service.calls), 1)
+        self.assertEqual(service.calls[0]["query"], "3吧")
 
 
 if __name__ == "__main__":

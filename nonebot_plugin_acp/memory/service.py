@@ -48,6 +48,7 @@ from .models import (
     JobStatus,
     MemoryStoreError,
 )
+from .query import normalize_for_coverage
 from .recall import DEFAULT_POLICY, FtsHit, RecallPolicy, RecallResult, VectorHit, recall
 
 try:  # 服务本身不依赖 NoneBot：离线脚本与测试可直接使用
@@ -79,6 +80,9 @@ _LRU_FACT_KINDS = frozenset({FactKind.DECISION, FactKind.GROUP_EVENT})
 # 受保护的核心事实种类：平时绝不因 LRU 盲删，只在长期零出现时才允许退库。
 _PROTECTED_FACT_KINDS = frozenset({FactKind.PERSON, FactKind.PREFERENCE, FactKind.QUOTE})
 _CAPACITY_LRU_REASON = "capacity_lru_cleanup"
+# 自动召回短句门槛与收紧区间默认基线：低于 5 有效字跳过召回，5～7 字收紧门控。
+DEFAULT_RECALL_MIN_CHARS = 5
+SHORT_QUERY_TIGHTEN_MAX_CHARS = 7
 
 
 class MemoryServiceError(RuntimeError):
@@ -174,6 +178,13 @@ def config_from_plugin_config(plugin_config: Any) -> MemoryServiceConfig:
     """把启动配置里的记忆开关/路径/模型设置映射成服务配置。"""
     from ..config import resolve_aux_model  # noqa: PLC0415
 
+    raw_min = getattr(plugin_config, "agent_memory_recall_min_chars", DEFAULT_RECALL_MIN_CHARS)
+    min_chars = max(0, int(DEFAULT_RECALL_MIN_CHARS if raw_min is None else raw_min))
+    recall_policy = replace(
+        DEFAULT_POLICY,
+        min_query_chars=min_chars,
+        short_query_max_chars=SHORT_QUERY_TIGHTEN_MAX_CHARS if min_chars > 0 else 0,
+    )
     return MemoryServiceConfig(
         enabled=bool(getattr(plugin_config, "agent_memory_enabled", False)),
         data_dir=(
@@ -192,6 +203,7 @@ def config_from_plugin_config(plugin_config: Any) -> MemoryServiceConfig:
         ),
         hf_endpoint=str(getattr(plugin_config, "agent_memory_hf_endpoint", "") or "").strip(),
         extract_model=resolve_aux_model(plugin_config),
+        recall_policy=recall_policy,
         admin_enabled=True,
         cross_scope_enabled=bool(
             getattr(plugin_config, "agent_memory_cross_scope_enabled", False)
@@ -605,6 +617,9 @@ class MemoryService:
         text = str(query or "").strip()
         if not text or not str(scope or "").strip():
             return RecallResult(reason="empty_query" if not text else "invalid_scope")
+        active = policy or self._config.recall_policy
+        if active.min_query_chars > 0 and len(normalize_for_coverage(text)) < active.min_query_chars:
+            return RecallResult(reason="query_too_short")
         extra = tuple(
             item for item in (str(raw or "").strip() for raw in extra_shareable_scopes) if item
         )
@@ -1032,6 +1047,9 @@ class MemoryService:
             self._config.recall_policy,
             top_k=max(1, int(limit)),
             channel_depth=max(int(limit) * 4, 16),
+            # 显式管理／CLI 检索不受自动聊天的短句门槛限制，方便人工按短词查库。
+            min_query_chars=0,
+            short_query_max_chars=0,
         )
         result = await self.recall(query, scope=target, policy=policy)
         return [

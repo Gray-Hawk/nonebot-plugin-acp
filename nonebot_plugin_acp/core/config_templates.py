@@ -213,6 +213,7 @@ FIELD_LABELS: dict[tuple[str, str], str] = {
     (".env", "AGENT_MEMORY_HF_ENDPOINT"): "嵌入模型下载源",
     (".env", "AGENT_AUX_MODEL"): "内部辅助轻量模型",
     (".env", "AGENT_MEMORY_CROSS_SCOPE_ENABLED"): "启用跨会话记忆召回",
+    (".env", "AGENT_MEMORY_RECALL_MIN_CHARS"): "记忆召回最短有效字数",
     # chat_config.yaml
     ("chat_config.yaml", "gemini_strict_mode"): "主人独占模式",
     ("chat_config.yaml", "output_mode"): "消息输出模式",
@@ -474,6 +475,13 @@ ENV_SPEC: list[tuple[str, Any, str, list[str]]] = [
         [
             "是否允许用户跨群聊／私聊召回本人名下的 shareable 非隐私记忆；默认 false（各会话域硬隔离）。",
             "打开后仅召回当前发言者本人在同平台域其它群／私聊中 visibility 为 shareable 的事实，private 零例外。重启生效。",
+        ],
+    ),
+    (
+        "AGENT_MEMORY_RECALL_MIN_CHARS", 5, "int",
+        [
+            "长期向量记忆自动召回的最短有效字数（剥离引用前缀、媒体占位、@提及与标点空白后计数）；默认 5，设为 0 关闭短句限制。",
+            "非零时低于该字数的短消息跳过自动召回，且对 5～7 字短句收紧门控（禁用低向量分 FTS 单通道并提高纯向量直通下限）。重启生效。",
         ],
     ),
 ]

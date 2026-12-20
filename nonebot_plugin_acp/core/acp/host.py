@@ -35,6 +35,14 @@ from .rpc import ACPError, ACPRequestError
 from .v2 import V2Client
 
 
+_AGY_BACKGROUND_TASK_GUIDANCE = (
+    '\n\n【长耗时后台任务纪律】预计耗时超过数分钟、或本轮不打算等待结果的长任务'
+    '（如大文件下载、长期监听、常驻服务），调用 run_command 时须设 IsDaemon=true'
+    '（或以独立进程脱离当前会话运行），避免阻塞本轮结束触发超时；此类任务不会自动回唤，'
+    '应如实告知用户已转后台。短时间可结束且本轮需回报结果的命令照常同步或短后台等待完成。'
+)
+
+
 @dataclass
 class _Request:
     control_key: tuple[str, str] | None
@@ -306,6 +314,8 @@ class ProductionHost:
                     guidance = ('\n\n【ACP 系统续跑】回执发送后需要继续时，先用 submit_control 登记 not_final。'
                                 if standard_control else
                                 '\n\n【当前 ACP 接入限制】不要设置 not_final；请在本轮完成任务或说明原因。')
+                if self.backend == 'agy_stdio':
+                    guidance += _AGY_BACKGROUND_TASK_GUIDANCE
                 last = prompt_blocks[-1]
                 prompt_blocks = [*prompt_blocks[:-1], {**last, 'text': last['text'] + guidance}]
 
@@ -442,6 +452,14 @@ class ProductionHost:
                     if stream_queue is not None and not stream_queue.disabled:
                         stream_queue.put(decision, batch=stream_batch)
 
+                def _close_tool_batch() -> None:
+                    # 单次 send_reply 调用原子提交整批气泡，全部入队后立即封批，
+                    # 避免轮次继续挂起等待（如后台任务）且无后续工具边界时发送闸锁死 steer。
+                    nonlocal stream_batch
+                    if stream_queue is not None:
+                        stream_queue.close_batch(stream_batch)
+                        stream_batch += 1
+
                 tool_sink = ToolTurnSink(
                     session_key=session_key,
                     delivery_generation=scope['delivery_generation'] or 0,
@@ -451,6 +469,7 @@ class ProductionHost:
                     run_id=run_id,
                     loop=asyncio.get_running_loop(),
                     enqueue=_enqueue_tool_decision if stream_queue is not None else None,
+                    on_batch_done=_close_tool_batch if stream_queue is not None else None,
                 )
                 tool_output_registry.register(tool_sink)
 

@@ -32,6 +32,7 @@ class ToolTurnSink:
     run_id: str
     loop: asyncio.AbstractEventLoop | None = None
     enqueue: Callable[[dict[str, Any]], None] | None = None
+    on_batch_done: Callable[[], None] | None = None
     decisions: list[dict[str, Any]] = field(default_factory=list)
     closed: bool = False
 
@@ -39,9 +40,12 @@ class ToolTurnSink:
 def _enqueue_batch(
     enqueue: Callable[[dict[str, Any]], None],
     decisions: list[dict[str, Any]],
+    on_batch_done: Callable[[], None] | None = None,
 ) -> None:
     for decision in decisions:
         enqueue(decision)
+    if on_batch_done is not None:
+        on_batch_done()
 
 
 class ToolOutputRegistry:
@@ -88,6 +92,7 @@ class ToolOutputRegistry:
                 sink.decisions.extend(decisions)
             visible = [item for item in decisions if item.get("should_reply")]
             enqueue = sink.enqueue
+            on_batch_done = sink.on_batch_done
             loop = sink.loop
 
         if enqueue is not None and visible:
@@ -96,9 +101,9 @@ class ToolOutputRegistry:
             except RuntimeError:
                 running = None
             if loop is None or running is loop:
-                _enqueue_batch(enqueue, visible)
+                _enqueue_batch(enqueue, visible, on_batch_done)
             else:
-                loop.call_soon_threadsafe(_enqueue_batch, enqueue, visible)
+                loop.call_soon_threadsafe(_enqueue_batch, enqueue, visible, on_batch_done)
         return None
 
 

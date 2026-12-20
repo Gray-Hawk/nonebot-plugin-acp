@@ -412,6 +412,191 @@ class ToolModeHostIntegrationTests(unittest.TestCase):
         self.assertFalse(late.ok)
         self.assertIn("no active turn", late.error or "")
 
+    def test_tool_mode_unlocks_reply_batch_busy_without_subsequent_tool_boundary(self) -> None:
+        """Regression: send_reply closes its own batch so reply_batch_busy unlocks
+        while the turn stays open (e.g. waiting on a background task) without
+        needing another working tool boundary or turn finish."""
+        host = self._make_host(mcp_enabled=True)
+        fake_wire = SimpleNamespace(
+            supports_images=True,
+            supports_system_prompt=True,
+            plain_content=False,
+            supports_tool_receipts=False,
+        )
+        host.candidate._client = None
+
+        async def _conn():
+            return fake_wire
+
+        delivered: list[str] = []
+        busy_states: list[bool] = []
+        sleep_calls: list[float] = []
+        drained_evt: asyncio.Event | None = None
+        drained_count = 0
+
+        async def fake_stream_cb(decision, run_id):
+            delivered.append(decision["body"])
+
+        def set_busy(value: bool) -> None:
+            busy_states.append(bool(value))
+
+        async def on_drained() -> None:
+            nonlocal drained_count
+            drained_count += 1
+            if drained_evt is not None:
+                drained_evt.set()
+
+        now_val = 100.0
+
+        def fake_clock() -> float:
+            return now_val
+
+        async def fake_sleep(sec: float) -> None:
+            nonlocal now_val
+            sleep_calls.append(sec)
+            now_val += sec
+            await asyncio.sleep(0)
+
+        fake_stream_cb.interval_sec = 3.0  # type: ignore[attr-defined]
+        fake_stream_cb.set_busy = set_busy  # type: ignore[attr-defined]
+        fake_stream_cb.on_drained = on_drained  # type: ignore[attr-defined]
+        fake_stream_cb.clock = fake_clock  # type: ignore[attr-defined]
+        fake_stream_cb.sleep = fake_sleep  # type: ignore[attr-defined]
+
+        mid_turn_busy_after_drain: list[bool] = []
+        mid_turn_drained_count: list[int] = []
+
+        async def fake_candidate_chat(**kwargs):
+            nonlocal drained_evt
+            drained_evt = asyncio.Event()
+            caller = _make_scope(session_key="sess-tool-bg", generation=7)
+            r1 = send_reply_impl(
+                SendReplyInput(adapter="milky", user_id="1581124503", messages=["气泡1", "气泡2"]),
+                scope=caller,
+                interface="acp-agy_stdio",
+            )
+            self.assertTrue(r1.ok)
+            self.assertEqual(r1.queued, 2)
+            # Do NOT fire on_tool_boundary and do NOT return yet — simulate an open turn
+            # waiting on a background task. reply_batch_busy must unlock once both bubbles send.
+            await asyncio.wait_for(drained_evt.wait(), timeout=2.0)
+            mid_turn_busy_after_drain.append(busy_states[-1])
+            mid_turn_drained_count.append(drained_count)
+            kwargs["on_completed"]("sid-bg", {"stopReason": "end_turn"}, "rcpt-bg", None)
+            return "Done.", []
+
+        host.candidate._connection = _conn  # type: ignore[method-assign]
+        host.candidate.chat = fake_candidate_chat  # type: ignore[method-assign]
+
+        with tempfile.TemporaryDirectory() as td:
+            ledger = DeliveryLedger(Path(td) / "ledger.db")
+            scope = {
+                "adapter": "milky",
+                "is_private": True,
+                "user_id": "1581124503",
+                "group_id": None,
+                "bot_self_id": "2968545011",
+                "delivery_generation": 7,
+                "source_event_id": "ev-bg",
+                "expect_structured": True,
+            }
+            with patch.object(chat_config, "output_mode", return_value="tool"):
+                res = asyncio.run(
+                    host.chat(
+                        tracker=ledger,
+                        session_key="sess-tool-bg",
+                        content="start bg task",
+                        prompt_blocks=[{"type": "text", "text": "sys"}],
+                        scope=scope,
+                        approval_callback=None,
+                        activity_callback=None,
+                        stream_callback=fake_stream_cb,
+                    )
+                )
+
+        self.assertEqual(delivered, ["气泡1", "气泡2"])
+        # Same-batch 3s pacing between bubbles inside one send_reply is preserved
+        self.assertEqual(sleep_calls, [3.0])
+        # Busy gate went True during send and unlocked to False BEFORE candidate.chat returned
+        self.assertIn(True, busy_states)
+        self.assertEqual(mid_turn_busy_after_drain, [False])
+        self.assertEqual(mid_turn_drained_count, [1])
+        self.assertEqual(len(res.streamed_decisions or []), 2)
+
+    def test_agy_backend_injects_background_task_daemon_guidance_only_for_agy(self) -> None:
+        async def _run_for(backend: str) -> str:
+            if backend == "agy_stdio":
+                cfg = Config(
+                    agent_acp_backend="agy_stdio",
+                    agent_acp_argv=["/bin/true", "acp"],
+                    agent_acp_cwd="/tmp",
+                    agent_mcp_enabled=True,
+                    agent_mcp_host="127.0.0.1",
+                    agent_mcp_port=8643,
+                )
+            else:
+                cfg = Config(
+                    agent_acp_backend="standard",
+                    agent_acp_url="ws://127.0.0.1:8765/acp",
+                    agent_acp_cwd="/tmp",
+                    agent_mcp_enabled=True,
+                    agent_mcp_host="127.0.0.1",
+                    agent_mcp_port=8643,
+                )
+            host = ProductionHost(cfg)
+            fake_wire = SimpleNamespace(
+                supports_images=True,
+                supports_system_prompt=True,
+                plain_content=False,
+                supports_tool_receipts=False,
+            )
+
+            async def _conn():
+                return fake_wire
+
+            captured: list[str] = []
+
+            async def fake_candidate_chat(**kwargs):
+                blocks = kwargs["system_prompt"]
+                captured.append(blocks[-1]["text"])
+                kwargs["on_completed"]("sid-p", {"stopReason": "end_turn"}, "rcpt-p", None)
+                return "", []
+
+            host.candidate._connection = _conn  # type: ignore[method-assign]
+            host.candidate.chat = fake_candidate_chat  # type: ignore[method-assign]
+
+            with tempfile.TemporaryDirectory() as td:
+                ledger = DeliveryLedger(Path(td) / "ledger.db")
+                scope = {
+                    "adapter": "milky",
+                    "is_private": True,
+                    "user_id": "1581124503",
+                    "group_id": None,
+                    "bot_self_id": "2968545011",
+                    "delivery_generation": 1,
+                    "source_event_id": "ev-p",
+                    "expect_structured": True,
+                }
+                with patch.object(chat_config, "output_mode", return_value="tool"):
+                    await host.chat(
+                        tracker=ledger,
+                        session_key=f"sess-bg-prompt-{backend}",
+                        content="hi",
+                        prompt_blocks=[{"type": "text", "text": "base"}],
+                        scope=scope,
+                        approval_callback=None,
+                        activity_callback=None,
+                        project_policy=True,
+                    )
+            return captured[0]
+
+        agy_text = asyncio.run(_run_for("agy_stdio"))
+        std_text = asyncio.run(_run_for("standard"))
+        self.assertIn("IsDaemon=true", agy_text)
+        self.assertIn("长耗时后台任务纪律", agy_text)
+        self.assertNotIn("IsDaemon=true", std_text)
+        self.assertNotIn("长耗时后台任务纪律", std_text)
+
 
 class ToolModePromptAssemblyTests(unittest.TestCase):
     def tearDown(self) -> None:

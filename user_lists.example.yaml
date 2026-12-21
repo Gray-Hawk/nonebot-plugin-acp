@@ -5,21 +5,16 @@
 # 作用域：由 .env 的 AGENT_SCOPE 统一指定（默认 qqtpc，覆盖 OneBot v11／v12、Milky、icqq）。
 # 校验：包含冒号或格式非法的条目在启动加载时会输出 WARN 日志并跳过。
 
-# 【黑名单】全局黑名单账号列表（填裸 ID，如 ["10001"]），覆盖所有群聊与私聊。
-# 群聊为软拉黑：不响应其 @、关键词触发与戳一戳，发言照常入库并在上下文中可见；私聊直接静默丢弃（含戳一戳）。
+# 【黑名单】全局黑名单账号列表（填裸 ID，如 ["10001"]），最高优先级，覆盖所有群聊与私聊。
+# 压制所有访问权限配置与用户组（冲突时一律按黑名单执行并记告警）；群聊为软拉黑（行头标 [黑名单]，不响应 @、关键词与戳一戳），私聊直接静默丢弃。
 blacklist: []
 
-# 【已知 bot 账号】已知机器人账号列表（填裸 ID，如 ["10001"]）。
-# 名单内账号的发言不钉群聊任务锚，并受 chat_config.yaml 的 reply_delay_for_bot_sec 延迟约束，照常可被回应。
+# 【已知 bot 账号】已知机器人账号列表（填裸 ID，如 ["10001"]），属于最低用户组（低于普通用户／管理员／主人）。
+# 与管理员或主人组冲突时按已知 bot 执行；发言不钉群聊任务锚，并受 chat_config.yaml 的 reply_delay_for_bot_sec 延迟约束，照常可被回应。
 known_bots: []
 
-# 【私聊 MCP 白名单】私聊 MCP 白名单（填裸 ID，如 ["10001"]）：允许 Agent 通过 send_file／poke_user／recall_message 等工具操作私聊的目标账号。
-# 与下方 allow_users（私聊白名单）语义独立，互不合并。
-# 不配置本键时默认回落为 admin_users 中的管理员账号；显式配置为 [] 表示禁止对任何人执行私聊 MCP 下行操作。按需取消注释填写。
-# private_allow: []
-
-# 【私聊白名单】私聊白名单（填裸 ID，如 ["10001"]）。
-# 仅当 chat_config.yaml 的 private_trigger 为 allowlist 时生效。
+# 【私聊白名单】私聊白名单（填裸 ID，如 ["10001"]），统一管控私聊入站聊天与私聊 MCP 操作（send_file／poke_user／recall_message 等）。
+# 仅当 chat_config.yaml 的 private_trigger 为 allowlist 时生效；属于独立访问权限配置，仅受 blacklist 压制。
 allow_users: []
 
 # 【群聊白名单】群聊白名单（填裸群号，如 ["20002"]）；空列表 = 允许全部群聊。

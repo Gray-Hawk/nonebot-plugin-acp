@@ -449,7 +449,7 @@ def _check_bare_id_items(field_label: str, raw: Any, warnings: list[str]) -> Non
 
 
 def _check_user_lists_ids(users_doc: dict[str, Any], warnings: list[str]) -> None:
-    for key in ("blacklist", "known_bots", "private_allow", "allow_users", "allow_groups", "admin_users", "master_users"):
+    for key in ("blacklist", "known_bots", "allow_users", "allow_groups", "admin_users", "master_users"):
         _check_bare_id_items(f"user_lists.yaml.{key}", users_doc.get(key), warnings)
 
 
@@ -707,7 +707,7 @@ def _normalize_single_bare_id(raw: str) -> str:
 
 
 def has_any_scoped_ids(users_doc: Mapping[str, Any], chat_doc: Mapping[str, Any]) -> bool:
-    for key in ("blacklist", "known_bots", "private_allow", "allow_users", "allow_groups", "admin_users", "master_users"):
+    for key in ("blacklist", "known_bots", "allow_users", "allow_groups", "admin_users", "master_users"):
         val = users_doc.get(key)
         if isinstance(val, list) and val:
             return True
@@ -723,7 +723,7 @@ def clear_all_scoped_ids(users_doc: dict[str, Any], chat_doc: dict[str, Any]) ->
     """清空所有归属到 AGENT_SCOPE 的账号与群聊 ID（切换作用域确认清空时使用）。"""
     for key in ("blacklist", "known_bots", "allow_users", "allow_groups", "admin_users"):
         users_doc[key] = []
-    users_doc["private_allow"] = None
+    users_doc.pop("private_allow", None)
     users_doc["master_users"] = None
     chat_doc["session_idle_reset_exempt"] = {"private": [], "group": []}
     chat_doc["proactive_groups"] = []

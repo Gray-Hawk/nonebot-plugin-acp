@@ -223,7 +223,7 @@ class PromptLatestSemanticFidelityTests(unittest.TestCase):
             "<系统通知区域结束>",
             "[有人@我]",
             "[寻址：…]",
-            "[黑名单：…]",
+            "[黑名单]",
             "[其他BOT]",
             "提及<id>",
             "`@QQ号`",

@@ -1719,10 +1719,6 @@ async def _run_reactive_turn(
         self_id=str(bot.self_id),
         self_nickname=self_nickname,
     )
-    # 本部署补丁: 黑名单标记进 runtime_state。
-    # 在 turn 内按 (group_id, user_id) 重算而非从 handler 透传——refire/pending
-    # 接力链不用为此加字段。
-    sender_blacklisted = _is_blacklisted(adapter_name, group_id, user_id)
     # 本部署补丁: 取在钉委托锚(懒式超龄剔除)。
     # 改手动单轨后,入口不再自动钉锚;这里只会读到“之前判断轮已确认
     # 并 pin 成功”的锚。ephemeral 临时 session 不注册进管理器,天然无锚。
@@ -1808,7 +1804,6 @@ async def _run_reactive_turn(
         rows=render_rows,
         current_image_urls=_label_groups(label_index, inlined_frames),
         current_sticker_urls=_label_groups(label_index, sticker_inlined),
-        sender_blacklisted=sender_blacklisted,
         pinned_anchors=pinned_anchors,
         # 分级反馈:弹出本 scope 的插件提示便签贴进本轮(见即焚)
         # 任务锚总开关关闭:上一轮(开启时)排队的两类非法锚纠错便签不再组装进
@@ -2166,11 +2161,15 @@ async def _run_reactive_turn(
                 f"(group={group_id} starter={merge_starter} user={user_id})"
             )
         elif ctl["pin_anchor"] is True and not ctl["should_exit_active"]:
-            # 本部署补丁: known_bots 挡钉——bot 账号的委托轮不许起任务锚
-            # (bot 派的活不是真人任务,双 bot 互 @ 下 bot 钉锚会占住双槽)。
+            # 黑名单与 known_bots 均不许起任务锚：黑名单属于访问控制拒绝层，
+            # known_bots 属于最低用户组（bot 派的活不是真人任务）。
             # 门控放调用点不放 pin_anchor 内部:manager 是纯状态机,“谁配钉”
             # 是 handler 的策略判断。merge 归并(加入别人的锚)不在此闸内。
-            if user_lists.is_known_bot(adapter_name, user_id):
+            if _is_blacklisted(adapter_name, group_id, user_id):
+                logger.info(
+                    f"[ACP reactive] pin_anchor skipped: blacklisted (group={group_id} user={user_id})"
+                )
+            elif user_lists.is_known_bot(adapter_name, user_id):
                 logger.info(
                     f"[ACP reactive] pin_anchor skipped: known_bot (group={group_id} user={user_id})"
                 )

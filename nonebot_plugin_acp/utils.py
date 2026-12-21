@@ -5,7 +5,7 @@ from .adapter_norm import normalize_adapter_name
 from .config import configured_scope
 from .core.chat_config import gemini_strict_mode, load_chat_config
 from .core.session import composite_matches, same_session_domain
-from .core.user_lists import is_blacklisted, load_user_lists
+from .core.user_lists import is_blacklisted, is_known_bot, load_user_lists, private_allowed
 
 
 def get_adapter_name(source) -> str:
@@ -29,8 +29,10 @@ def strict_master_allowed(adapter_name: str, user_id: str) -> bool:
 
     ``master_users`` 缺省（None）或显式空集都拒绝所有用户——不得沿用呈现层
     “未配置即 admin_users 全为主人”的回退，否则管理员会被误放行。
-    复用 ``composite_matches``（OneBot/Milky/icqq 同域互通），不新增身份表。
+    同时服从黑名单与 known_bots 压制。
     """
+    if is_blacklisted(adapter_name, None, user_id) or is_known_bot(adapter_name, user_id):
+        return False
     masters = load_user_lists().master_users or set()
     return any(composite_matches(entry, adapter_name, user_id) for entry in masters)
 
@@ -63,15 +65,13 @@ def check_isolation(event: Event, target: alconna.Target) -> bool:
     lists = load_user_lists()
 
     if target.private:
-        # 私聊触发检查
-        if (
-            load_chat_config().private_trigger == "allowlist"
-            and not any(
-                composite_matches(entry, adapter_name, user_id)
-                for entry in lists.allow_users
-            )
-        ):
-            return False
+        # 私聊入站与私聊 MCP 共用统一访问口径（黑名单 + private_trigger / allow_users）
+        return private_allowed(
+            adapter_name,
+            user_id,
+            lists=lists,
+            private_trigger=load_chat_config().private_trigger,
+        )
     else:
         # 群聊触发检查
         group_id = target.id

@@ -112,20 +112,22 @@ def _format_speaker_tag(nickname: str | None, user_id: str,
 #
 # 优先级(高 → 低):
 #   1. 我        —— user_id 严格等于当前 self_id。平台账号身份精确,压过一切。
-#   2. 其他 BOT  —— is_bot 行(非本 self)或 user_lists.known_bots 命中。
-#                  账号类型是客观事实,且现有委托/钉锚逻辑本来就用 known_bots
-#                  做排除,权限标签不能盖掉“这是自动账号”的更强事实。
-#   3. 主人      —— user_lists.authority_role()=="master"(admin_users 或其显式子集)。
-#   4. 管理员    —— 同一权限集合里被 master_users 显式排除在外的账号。
-#   5. 普通用户  —— 其余;权限表读不到/adapter 为空时也降级到这里,不猜权限。
+#   2. 黑名单    —— user_lists.user_group() 返回 None(命中全局 blacklist)。
+#                  黑名单属于访问控制最高拒绝层，压过其他 BOT 与全部人类权限档位。
+#   3. 其他 BOT  —— is_bot 行(非本 self)或 user_group() 为 KNOWN_BOT（最低用户组）。
+#   4. 主人      —— user_group() 为 MASTER（admin_users 的唯一子集）。
+#   5. 管理员    —— user_group() 为 ADMIN。
+#   6. 普通用户  —— 其余;权限表读不到/adapter 为空时也降级到这里,不猜权限。
 _IDENTITY_SELF = "我"
+_IDENTITY_BLACKLIST = "黑名单"
 _IDENTITY_OTHER_BOT = "其他BOT"
 _IDENTITY_MASTER = "主人"
 _IDENTITY_ADMIN = "管理员"
 _IDENTITY_USER = "普通用户"
 # 固定档位全集:渲染只产出这些字面量,回收剥壳按同一份清单锚定,不各写一份。
 _IDENTITY_LABELS = (
-    _IDENTITY_SELF, _IDENTITY_OTHER_BOT, _IDENTITY_MASTER, _IDENTITY_ADMIN, _IDENTITY_USER,
+    _IDENTITY_SELF, _IDENTITY_BLACKLIST, _IDENTITY_OTHER_BOT,
+    _IDENTITY_MASTER, _IDENTITY_ADMIN, _IDENTITY_USER,
 )
 _AT_ME_MARK = "[有人@我] "
 
@@ -140,8 +142,8 @@ def _identity_context(self_id: str | None, adapter: str | None) -> tuple[str, st
 def _identity_label(row: BufferedMessage, ctx: tuple[str, str] | None) -> str | None:
     """一行消息的身份档位;系统/混合合成行没有人类或 bot 身份,不贴。
 
-    复用既有事实源:self_id 来自 bot 会话、known_bots 与 admin_users/master_users
-    来自 user_lists 快照——不新建第二套身份映射,也不看昵称。
+    复用既有事实源:self_id 来自 bot 会话、访问控制与用户组等级统一经
+    ``user_lists.user_group`` 裁决——与执行层共用同一份口径,绝不分裂。
     """
     if ctx is None:
         return None
@@ -151,16 +153,18 @@ def _identity_label(row: BufferedMessage, ctx: tuple[str, str] | None) -> str | 
     user_id = str(row.user_id)
     if user_id == self_id:
         return _IDENTITY_SELF
+    group = user_lists.user_group(adapter, user_id)
+    if group is None:
+        return _IDENTITY_BLACKLIST
     if (
         row.is_bot
         or row.origin.author_kind is AuthorKind.BOT
-        or user_lists.is_known_bot(adapter, user_id)
+        or group is user_lists.UserGroup.KNOWN_BOT
     ):
         return _IDENTITY_OTHER_BOT
-    role = user_lists.authority_role(adapter, user_id)
-    if role == "master":
+    if group is user_lists.UserGroup.MASTER:
         return _IDENTITY_MASTER
-    if role == "admin":
+    if group is user_lists.UserGroup.ADMIN:
         return _IDENTITY_ADMIN
     return _IDENTITY_USER
 
@@ -185,7 +189,7 @@ _GROUP_RULES = (
     '- 开头“（引用 …）”为历史引用（m:id 指被引消息；“提及<id>”不算当前 @ 你），当前 @ 看块外 @<id>。\n'
     '- 块外 @ 你（含同 @ 他人）或 reply/quote 聊天行/历史里 [我] → 归你；只 @ 或 reply/quote 他人/[其他BOT] 且未 @ 你 → 不归你，不输出正文。\n'
     '- 无 @/reply 看正文末尾：末条 [我] 且接话 → 归你；同窗有 [其他BOT] 或上轮同 @ 多方且当前无锚泛指（“你这”“这个”“不够深入”等）→ 默认不归你；仅你一 bot → 走插话。宁默勿抢答。\n'
-    '黑名单（“[黑名单：…]”）：默认不输出正文（即使 @ 你）；唯一例外是当前 <pinned_tasks> 锚或近期人类消息明确委托你与它互动，完结恢复默认。\n'
+    '黑名单（聊天行头标 [黑名单]）：默认不输出正文（即使 @ 你）；唯一例外是当前 <pinned_tasks> 锚或近期非黑名单人类消息明确委托你与它互动，完结恢复默认。\n'
     '主人/管理指令优先：明确指令（“闭嘴/别说/不用回”）压过新点名，他人 @ 不打断，仅本人新指令可改（按 id=）。\n'
     '任务锚（输入里出现 <pinned_tasks> 块时）：\n'
     '- 一锚一事，📌 发起者+年龄，参与者平权，同任务补充/追问/验收归此锚。\n'
@@ -215,7 +219,7 @@ _TOOL_GROUP_RULES = (
     '- 开头“（引用 …）”为历史引用（m:id 指被引消息；“提及<id>”不算当前 @ 你），当前 @ 看块外 @<id>。\n'
     '- 块外 @ 你（含同 @ 他人）或 reply/quote 聊天行/历史里 [我] → 归你；只 @ 或 reply/quote 他人/[其他BOT] 且未 @ 你 → 不归你，保持静默。\n'
     '- 无 @/reply 看正文末尾：末条 [我] 且接话 → 归你；同窗有 [其他BOT] 或上轮同 @ 多方且当前无锚泛指（“你这”“这个”“不够深入”等）→ 默认不归你；仅你一 bot → 走插话。宁默勿抢答。\n'
-    '黑名单（“[黑名单：…]”）：默认保持静默（即使 @ 你）；唯一例外是当前 <pinned_tasks> 锚或近期人类消息明确委托你与它互动，完结恢复默认。\n'
+    '黑名单（聊天行头标 [黑名单]）：默认保持静默（即使 @ 你）；唯一例外是当前 <pinned_tasks> 锚或近期非黑名单人类消息明确委托你与它互动，完结恢复默认。\n'
     '主人/管理指令优先：明确指令（“闭嘴/别说/不用回”）压过新点名，他人 @ 不打断，仅本人新指令可改（按 id=）。\n'
     '任务锚（输入里出现 <pinned_tasks> 块时）：\n'
     '- 一锚一事，📌 发起者+年龄，参与者平权，同任务补充/追问/验收归此锚。\n'
@@ -415,22 +419,16 @@ def _render_notice_region(notices: Sequence[str]) -> str:
 
 
 def _turn_fact_notices(
-    *, addressed_to_bot: bool, sender_blacklisted: bool,
+    *, addressed_to_bot: bool,
     chat_rows: Sequence[BufferedMessage], identity_ctx: tuple[str, str] | None,
 ) -> list[str]:
-    """本轮寻址/黑名单事实 → 通知。
+    """本轮寻址事实 → 通知。
 
-    真 @ 当前 BOT 由聊天行的 `[有人@我]` 表达;这里只补它表达不了的两种事实:
-    平台确认“这条冲你说的”但没有结构化 @ 段(引用/被适配器剥掉的 @),以及
-    发言者在黑名单里。都固定为系统通知,不套用户昵称、不伪造成用户发言。
+    真 @ 当前 BOT 由聊天行的 `[有人@我]` 表达，黑名单由聊天行头的 `[黑名单]` 逐行表达；
+    这里只补行头表达不了的事实：平台确认“这条冲你说的”但没有结构化 @ 段
+    （引用/被适配器剥掉的 @），固定为系统通知，不套用户昵称、不伪造成用户发言。
     """
     notices: list[str] = []
-    if sender_blacklisted:
-        notices.append(_render_notice(
-            "黑名单",
-            "当前发言者在黑名单里",
-            "默认不回应，即使它 @ 了你；只有明确委托你与它互动时才接续。",
-        ))
     if addressed_to_bot and chat_rows and not any(
         _at_me_mark(row, identity_ctx) for row in chat_rows
     ):
@@ -903,7 +901,6 @@ def build_reactive_user_content(
     rows: Sequence[BufferedMessage],
     current_image_urls: Sequence[Any],
     current_sticker_urls: Sequence[Any] = (),
-    sender_blacklisted: bool = False,
     pinned_anchors: Sequence[Any] = (),
     plugin_note: str | None = None,
     now_ms: int = 0,
@@ -929,7 +926,7 @@ def build_reactive_user_content(
     chat_rows = [r for r in rows if r.origin.author_kind is not AuthorKind.SYSTEM]
     notices = [_notice_from_row(r) for r in notice_rows]
     notices.extend(_turn_fact_notices(
-        addressed_to_bot=addressed_to_bot, sender_blacklisted=sender_blacklisted,
+        addressed_to_bot=addressed_to_bot,
         chat_rows=chat_rows, identity_ctx=ctx,
     ))
     if plugin_note:

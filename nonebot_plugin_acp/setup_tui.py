@@ -137,7 +137,6 @@ _MULTI_ENUM_OPTIONS: dict[tuple[str, str], list[tuple[str, str]]] = {
 _ID_LIST_KEYS = {
     ("user_lists.yaml", "blacklist"),
     ("user_lists.yaml", "known_bots"),
-    ("user_lists.yaml", "private_allow"),
     ("user_lists.yaml", "allow_users"),
     ("user_lists.yaml", "allow_groups"),
     ("user_lists.yaml", "admin_users"),

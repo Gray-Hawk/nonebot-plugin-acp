@@ -109,16 +109,18 @@ class ChatConfigMatrix(unittest.TestCase):
         self.assertEqual(legacy.session_idle_reset_exempt, {'private': set(), 'group': set()})
 
     def test_user_lists_strict_bare_ids_and_global_blacklist(self):
+        from nonebot_plugin_acp.core import chat_config as cc
         from nonebot_plugin_acp.core import user_lists as ul
 
         parsed = ul.parse_user_lists({
             'blacklist': ['200', 'qqtpc:201', 202],
             'known_bots': ['300', 'qqtpc:301'],
-            'private_allow': ['400', 'qqtpc:401'],
+            'allow_users': ['400', 'qqtpc:401'],
         })
         self.assertEqual(parsed.blacklist, ('qqtpc:200', 'qqtpc:202'))
         self.assertEqual(parsed.known_bots, ('qqtpc:300',))
-        self.assertEqual(parsed.private_allow, ('qqtpc:400',))
+        self.assertEqual(parsed.allow_users, {'qqtpc:400'})
+        self.assertFalse(hasattr(parsed, 'private_allow'))
         with patch.object(ul, 'load_user_lists', return_value=parsed):
             # 全局黑名单：任意群与私聊均命中（同域互通）
             self.assertTrue(ul.is_blacklisted('milky', '100', '200'))
@@ -129,8 +131,62 @@ class ChatConfigMatrix(unittest.TestCase):
             self.assertFalse(ul.is_blacklisted('milky', '100', '201'))
             self.assertTrue(ul.is_known_bot('milky', '300'))
             self.assertFalse(ul.is_known_bot('qq', '300'))
-            self.assertTrue(ul.private_allowed('onebotv11', '400'))
-            self.assertFalse(ul.private_allowed('qq', '400'))
+            with patch.object(cc, 'load_chat_config', return_value=ChatConfig(private_trigger='allowlist')):
+                self.assertTrue(ul.private_allowed('onebotv11', '400'))
+                self.assertFalse(ul.private_allowed('onebotv11', '999'))
+                self.assertFalse(ul.private_allowed('onebotv11', '200'))
+                self.assertFalse(ul.private_allowed('qq', '400'))
+            with patch.object(cc, 'load_chat_config', return_value=ChatConfig(private_trigger='all')):
+                self.assertTrue(ul.private_allowed('onebotv11', '999'))
+                self.assertFalse(ul.private_allowed('onebotv11', '200'))
+                self.assertFalse(ul.private_allowed('qq', '999'))
+
+    def test_user_lists_access_layer_and_group_tiers(self):
+        """访问控制层黑名单压制一切；用户组等级冲突按更低等级执行，allow_users 不受 known_bots 压制。"""
+        from nonebot_plugin_acp.core import chat_config as cc
+        from nonebot_plugin_acp.core import user_lists as ul
+
+        parsed = ul.parse_user_lists({
+            'blacklist': ['10', '20'],
+            'known_bots': ['10', '30', '40'],
+            'allow_users': ['10', '30', '50'],
+            'admin_users': ['20', '30', '60', '70'],
+            'master_users': ['20'],
+        })
+        # 10/20 被黑名单从所有其余组剥离；显式 master_users 被剥空后保留显式空集而非回退 None
+        self.assertEqual(parsed.known_bots, ('qqtpc:30', 'qqtpc:40'))
+        self.assertEqual(parsed.allow_users, {'qqtpc:30', 'qqtpc:50'})
+        # 30 同时在 known_bots 与 admin_users，按较低用户组 known_bots 剥离管理员身份，但保留 allow_users
+        self.assertEqual(parsed.admin_users, {'qqtpc:60', 'qqtpc:70'})
+        self.assertEqual(parsed.master_users, set())
+
+        with patch.object(ul, 'load_user_lists', return_value=parsed):
+            self.assertIsNone(ul.user_group('milky', '10'))
+            self.assertIsNone(ul.user_group('milky', '20'))
+            self.assertFalse(ul.is_known_bot('milky', '10'))
+            self.assertIsNone(ul.authority_role('milky', '20'))
+            self.assertEqual(ul.user_group('milky', '30'), ul.UserGroup.KNOWN_BOT)
+            self.assertIsNone(ul.authority_role('milky', '30'))
+            self.assertEqual(ul.user_group('milky', '50'), ul.UserGroup.USER)
+            # master_users 显式空集 -> 其余 admin_users 保持 ADMIN 而非回退 MASTER
+            self.assertEqual(ul.user_group('milky', '60'), ul.UserGroup.ADMIN)
+            self.assertEqual(ul.authority_role('milky', '60'), 'admin')
+            with patch.object(cc, 'load_chat_config', return_value=ChatConfig(private_trigger='allowlist')):
+                self.assertFalse(ul.private_allowed('milky', '10'))
+                self.assertTrue(ul.private_allowed('milky', '30'))
+                self.assertTrue(ul.private_allowed('milky', '50'))
+
+        # master_users 与 admin_users 正常包含不算冲突
+        normal = ul.parse_user_lists({
+            'admin_users': ['100', '101'],
+            'master_users': ['100'],
+        })
+        with patch.object(ul, 'load_user_lists', return_value=normal):
+            self.assertEqual(ul.user_group('milky', '100'), ul.UserGroup.MASTER)
+            self.assertEqual(ul.user_group('milky', '101'), ul.UserGroup.ADMIN)
+            self.assertLess(ul.UserGroup.KNOWN_BOT, ul.UserGroup.USER)
+            self.assertLess(ul.UserGroup.USER, ul.UserGroup.ADMIN)
+            self.assertLess(ul.UserGroup.ADMIN, ul.UserGroup.MASTER)
 
     def test_boolean_and_number_keys_both_states(self):
         for key in ('long_reply_forward', 'task_anchor_enabled', 'greet_on_join'):

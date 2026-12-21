@@ -200,8 +200,8 @@ _ANCHOR_GUIDE_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "需要静默退窗时传 messages=[] 加 should_exit_active=true 即可。",
     ),
     (
-        "当前 <pinned_tasks> 锚或近期人类消息明确委托你与它互动",
-        "近期人类消息明确委托你与它互动",
+        "当前 <pinned_tasks> 锚或近期非黑名单人类消息明确委托你与它互动",
+        "近期非黑名单人类消息明确委托你与它互动",
     ),
     (
         "（有 <pinned_tasks> 锚时锚行可作委托原话）",

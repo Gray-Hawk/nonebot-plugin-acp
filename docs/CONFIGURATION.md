@@ -154,7 +154,7 @@ AGENT_ACP_MODEL=
 
 | 名单键（`user_lists.yaml`） | 格式与示例 |
 | --- | --- |
-| `blacklist`、`known_bots`、`private_allow`、`allow_users`、`allow_groups`、`admin_users`、`master_users` | 裸 ID 列表，如 `["10001"]`（其中 `blacklist` 为全局黑名单，覆盖所有群聊与私聊：群聊软拉黑，私聊静默丢弃） |
+| `blacklist`、`known_bots`、`allow_users`、`allow_groups`、`admin_users`、`master_users` | 裸 ID 列表，如 `["10001"]`（访问控制层中 `blacklist` 最高优先级，压制 `allow_users` 与全部用户组；可访问用户的用户组等级为 `known_bots < 普通用户 < admin_users < master_users`，冲突按更低等级执行） |
 
 ---
 

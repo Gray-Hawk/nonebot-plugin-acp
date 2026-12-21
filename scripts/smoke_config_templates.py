@@ -8,7 +8,7 @@
   2. 68 目标键对账（19 env + 27 chat + 12 misc + 7 media + 3 user_lists，默认值一致）；
   3. 注释与空行（每个键上一行是注释，键间至少一个空行）；
   4. media 保留既有嵌套结构（mode/inline/fetch/sticker/forward_image_cap/exemptions）；
-  5. user_lists 保留 private_allow（注释示例，不合并进 allow_users）并新增三键；
+  5. user_lists 已合并 private_allow 至 allow_users，并包含 blacklist/known_bots/allow_users/allow_groups/admin_users；
   6. .env 模板 19 键带注释。
 """
 
@@ -127,18 +127,17 @@ check("media forward_image_cap 保留", media.get("forward_image_cap") == 30)
 check("media exemptions 保留(空)", media.get("exemptions") == {})
 
 # --------------------------------------------------------------------------- #
-# 5. user_lists 保留 private_allow 并新增三键
+# 5. user_lists 名单结构（private_allow 已合并至 allow_users）
 # --------------------------------------------------------------------------- #
 
 ul_text = ct.TEMPLATES["user_lists.yaml"]
 ul = yaml.safe_load(ul_text)
-check("user_lists blacklist 保留", ul.get("blacklist") == {})
+check("user_lists blacklist 保留", ul.get("blacklist") == [])
 check("user_lists known_bots 保留", ul.get("known_bots") == [])
 check("user_lists 新增 allow_users", "allow_users" in ul and ul["allow_users"] == [])
 check("user_lists 新增 allow_groups", "allow_groups" in ul and ul["allow_groups"] == [])
 check("user_lists 新增 admin_users", "admin_users" in ul and ul["admin_users"] == [])
-check("private_allow 在模板中保留(注释示例,不写死空表)", "private_allow" in ul_text and "# private_allow:" in ul_text)
-check("private_allow 不与 allow_users 合并(模板里两键分离)", "allow_users:" in ul_text and "# private_allow:" in ul_text)
+check("private_allow 已移除", "private_allow" not in ul_text)
 
 # --------------------------------------------------------------------------- #
 # 6. .env 模板 19 键

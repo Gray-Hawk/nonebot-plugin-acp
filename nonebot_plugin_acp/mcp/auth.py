@@ -133,8 +133,8 @@ def validate_push_context(
       - 私侧(无窗体系):不验窗;registry 不硬要求——无 entry 由 impl 侧走
         “registry 优先、无 entry 合成兜底”单路径。闸只有两个:调用方身份
         可识别(防匿名端点;群侧的范围标签模型不覆盖私聊目标)
-        + 私聊主动下行白名单(user_lists.yaml 的 private_allow,
-        未配置回落管理员集合)。
+        + 统一私聊访问规则(user_lists.private_allowed:黑名单一律拒,
+        private_trigger=allowlist 时校验 allow_users,all 时放行非黑名单)。
 
     Raises:
         PushContextError: 任一前置不满足;调用方映射 HTTP 422。
@@ -146,7 +146,7 @@ def validate_push_context(
             raise PushContextError(refusal)
         if not user_lists.private_allowed(adapter, user_id):
             raise PushContextError(
-                f"目标不在私聊主动下行白名单(user_lists.yaml 的 private_allow 或管理员集合): {user_id}"
+                f"目标不在私聊访问允许范围内（命中黑名单或不在 allow_users 白名单）: {user_id}"
             )
         return
     if group_id is None:  # pragma: no cover - 由上方互斥校验保证,这里是类型收窄

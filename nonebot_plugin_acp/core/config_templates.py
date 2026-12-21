@@ -33,8 +33,8 @@ class _Section:
 class _Key:
     """一个扁平设置键。target=True 计入核心键清单；False 表示可选或嵌套配置。
 
-    optional=True 且取值为 None 时，渲染成注释掉的示例行（用于 private_allow：
-    未配置 = 回落管理员集合，模板不能写显式空表，否则把语义改成“拒绝所有人”）。
+    optional=True 且取值为 None 时，渲染成注释掉的示例行（例如 master_users：
+    未配置 = 沿用 admin_users 全为主人，显式配置 [] = 不指定主人）。
     """
 
     def __init__(
@@ -247,7 +247,6 @@ FIELD_LABELS: dict[tuple[str, str], str] = {
     # user_lists.yaml
     ("user_lists.yaml", "blacklist"): "黑名单",
     ("user_lists.yaml", "known_bots"): "已知 bot 账号",
-    ("user_lists.yaml", "private_allow"): "私聊 MCP 白名单",
     ("user_lists.yaml", "allow_users"): "私聊白名单",
     ("user_lists.yaml", "allow_groups"): "群聊白名单",
     ("user_lists.yaml", "admin_users"): "管理员账号",
@@ -1004,8 +1003,8 @@ YAML_SPECS: dict[str, list[Any]] = {
             "blacklist",
             [],
             [
-                "全局黑名单账号列表（填裸 ID，如 [\"10001\"]），覆盖所有群聊与私聊。",
-                "群聊为软拉黑：不响应其 @、关键词触发与戳一戳，发言照常入库并在上下文中可见；私聊直接静默丢弃（含戳一戳）。",
+                "全局黑名单账号列表（填裸 ID，如 [\"10001\"]），最高优先级，覆盖所有群聊与私聊。",
+                "压制所有访问权限配置与用户组（冲突时一律按黑名单执行并记告警）；群聊为软拉黑（行头标 [黑名单]，不响应 @、关键词与戳一戳），私聊直接静默丢弃。",
             ],
             type_="list",
             target=False,
@@ -1014,31 +1013,18 @@ YAML_SPECS: dict[str, list[Any]] = {
             "known_bots",
             [],
             [
-                "已知机器人账号列表（填裸 ID，如 [\"10001\"]）。",
-                "名单内账号的发言不钉群聊任务锚，并受 chat_config.yaml 的 reply_delay_for_bot_sec 延迟约束，照常可被回应。",
+                "已知机器人账号列表（填裸 ID，如 [\"10001\"]），属于最低用户组（低于普通用户／管理员／主人）。",
+                "与管理员或主人组冲突时按已知 bot 执行；发言不钉群聊任务锚，并受 chat_config.yaml 的 reply_delay_for_bot_sec 延迟约束，照常可被回应。",
             ],
             type_="list",
             target=False,
-        ),
-        _Key(
-            "private_allow",
-            None,
-            [
-                "私聊 MCP 白名单（填裸 ID，如 [\"10001\"]）：允许 Agent 通过 send_file／poke_user／recall_message 等工具操作私聊的目标账号。",
-                "与下方 allow_users（私聊白名单）语义独立，互不合并。",
-                "不配置本键时默认回落为 admin_users 中的管理员账号；显式配置为 [] 表示禁止对任何人执行私聊 MCP 下行操作。按需取消注释填写。",
-            ],
-            type_="list",
-            target=False,
-            optional=True,
-            example=[],
         ),
         _Key(
             "allow_users",
             [],
             [
-                "私聊白名单（填裸 ID，如 [\"10001\"]）。",
-                "仅当 chat_config.yaml 的 private_trigger 为 allowlist 时生效。",
+                "私聊白名单（填裸 ID，如 [\"10001\"]），统一管控私聊入站聊天与私聊 MCP 操作（send_file／poke_user／recall_message 等）。",
+                "仅当 chat_config.yaml 的 private_trigger 为 allowlist 时生效；属于独立访问权限配置，仅受 blacklist 压制。",
             ],
             type_="list",
         ),

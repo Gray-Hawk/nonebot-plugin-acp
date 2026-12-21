@@ -27,8 +27,8 @@ class SetupTuiTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(_fmt_val_markup("user_lists.yaml", "blacklist", []), ("0 项", "val-muted"))
         self.assertEqual(_fmt_val_markup("user_lists.yaml", "known_bots", ["1"]), ("1 项", "val-norm"))
-        self.assertEqual(_fmt_val_markup("user_lists.yaml", "private_allow", None), ("未配置（随默认）", "val-muted"))
-        self.assertEqual(_fmt_val_markup("user_lists.yaml", "private_allow", []), ("0 项", "val-muted"))
+        self.assertEqual(_fmt_val_markup("user_lists.yaml", "master_users", None), ("未配置（随默认）", "val-muted"))
+        self.assertEqual(_fmt_val_markup("user_lists.yaml", "master_users", []), ("0 项", "val-muted"))
         self.assertEqual(_fmt_val_markup(".env", "AGENT_ACP_MODEL", ""), ("未配置", "val-muted"))
 
         with tempfile.TemporaryDirectory() as tmp:

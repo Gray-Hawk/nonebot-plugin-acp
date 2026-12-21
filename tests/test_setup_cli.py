@@ -287,7 +287,7 @@ class SetupCliWizardAndCheckTests(unittest.TestCase):
             (custom / "user_lists.yaml").write_text(
                 "blacklist:\n  '100': ['200']\n"
                 "known_bots: ['400', 'qqtpc:401']\n"
-                "private_allow: ['qqtpc:500']\n"
+                "admin_users: ['qqtpc:500']\n"
                 "allow_users: ['bad id!']\n",
                 encoding="utf-8",
             )
@@ -299,7 +299,7 @@ class SetupCliWizardAndCheckTests(unittest.TestCase):
             self.assertIn("proactive_groups", joined)
             self.assertIn("blacklist 应为列表", joined)
             self.assertIn("known_bots", joined)
-            self.assertIn("private_allow", joined)
+            self.assertIn("admin_users", joined)
             self.assertIn("allow_users", joined)
 
     def test_wizard_defaults_to_qqtpc_scope_and_bare_ids(self):

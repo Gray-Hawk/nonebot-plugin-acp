@@ -33,7 +33,8 @@ class SendFileInput(BaseModel):
     user_id: str | None = Field(
         default=None,
         description="Private-chat peer id (mutually exclusive with group_id; must be "
-        "listed in private_allow / the admin set)",
+        "allowed by private chat access rules: non-blacklisted, and in allow_users "
+        "when private_trigger=allowlist)",
     )
     file_paths: list[str] = Field(
         ...,

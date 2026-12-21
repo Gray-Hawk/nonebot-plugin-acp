@@ -181,6 +181,40 @@ class ChatIdentityAtTests(unittest.TestCase):
         )
         self.assertIn("[m:8] [其他BOT] [id=777 user=旧号]:\n我在", block)
 
+    def test_blacklist_header_overrides_all_other_roles_except_self(self) -> None:
+        """黑名单在聊天行头统一标 [黑名单]，压过其他 BOT、管理员与主人，但不压过机器人自身 [我]。"""
+        self._commit(
+            blacklist=("qqtpc:10001", "qqtpc:20001", "qqtpc:30001", f"qqtpc:{SELF_ID}"),
+            known_bots=("qqtpc:30001", "qqtpc:20002"),
+            admin_users={"qqtpc:20001", "qqtpc:20002"},
+            master_users={"qqtpc:20001"},
+        )
+        self.assertEqual(
+            self._current(human("10001", "黑名单路人")),
+            "[m:7] [黑名单] [id=10001 user=黑名单路人]:\n你好",
+        )
+        self.assertEqual(
+            self._current(human("20001", "黑名单原主人")),
+            "[m:7] [黑名单] [id=20001 user=黑名单原主人]:\n你好",
+        )
+        self.assertEqual(
+            self._current(human("30001", "黑名单bot")),
+            "[m:7] [黑名单] [id=30001 user=黑名单bot]:\n你好",
+        )
+        # 20002 同时在 known_bots 与 admin_users -> 按更低用户组显示 [其他BOT]
+        self.assertEqual(
+            self._current(human("20002", "bot管理员")),
+            "[m:7] [其他BOT] [id=20002 user=bot管理员]:\n你好",
+        )
+        # 机器人自身始终保持 [我]
+        history = prompt_probe._render_chat_region(
+            history_rows=[bot_row(mid=8), human("10001", "黑名单路人", mid=9)],
+            self_id=SELF_ID,
+            adapter=ADAPTER,
+        )
+        self.assertIn("[m:8] [我] [id=999 user=小桥]:\n我在", history)
+        self.assertIn("[m:9] [黑名单] [id=10001 user=黑名单路人]:\n你好", history)
+
     def test_master_users_parse_semantics(self) -> None:
         absent = user_lists.parse_user_lists(
             {"admin_users": ["1"]}

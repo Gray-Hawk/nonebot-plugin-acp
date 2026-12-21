@@ -71,9 +71,9 @@ class RegionPresentationTests(unittest.TestCase):
 
     def test_note_and_addressing_stay_in_system_notices(self):
         value = self.build([human(3, '你好', at=('99',))], addressed_to_bot=True,
-                           sender_blacklisted=True, plugin_note='锚已过期')
+                           plugin_note='锚已过期')
         self.assertIn('[有人@我] [m:3] [普通用户] [id=42 user=小光]:\n你好', value.content)
         self.assertIn('[插件提示：锚已过期]', value.context_notices)
-        self.assertIn('[黑名单：', value.context_notices)
+        self.assertNotIn('[黑名单：', value.context_notices)
         self.assertNotIn('[寻址：', value.context_notices)
         self.assertNotIn('m:3', value.request_context)

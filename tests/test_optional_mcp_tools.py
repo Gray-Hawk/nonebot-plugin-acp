@@ -50,8 +50,10 @@ from nonebot_plugin_acp.mcp.tools.vision_utils import (  # noqa: E402
     inspect_image_region_impl,
 )
 from nonebot_plugin_acp.mcp.tools.web_read import (  # noqa: E402
+    WebFetchImageInput,
     WebFetchInput,
     validate_public_http_url,
+    web_fetch_image_impl,
     web_fetch_impl,
 )
 
@@ -126,7 +128,7 @@ class McpToolsConfigAndRegistrationTests(unittest.TestCase):
         self.assertEqual(parse_mcp_tools_config({"enabled": []}).resolved_tools, frozenset())
         self.assertEqual(
             parse_mcp_tools_config({"enabled": ["anime_media", "web_read"]}).resolved_tools,
-            frozenset({"booru_search", "reverse_image_search", "web_fetch"}),
+            frozenset({"booru_search", "reverse_image_search", "web_fetch", "web_fetch_image"}),
         )
 
     def test_server_registration_follows_config_snapshot(self) -> None:
@@ -158,10 +160,11 @@ class McpToolsConfigAndRegistrationTests(unittest.TestCase):
         self.assertNotIn("list_active_sessions", empty_tools)
         self.assertNotIn("inspect_image_region", empty_tools)
         self.assertNotIn("web_fetch", empty_tools)
+        self.assertNotIn("web_fetch_image", empty_tools)
 
         all_cfg = parse_mcp_tools_config({"enabled": ["vision_utils", "anime_media", "web_read"]})
         all_tools = build_and_list(all_cfg)
-        for name in ("inspect_image_region", "decode_qr_code", "booru_search", "reverse_image_search", "web_fetch"):
+        for name in ("inspect_image_region", "decode_qr_code", "booru_search", "reverse_image_search", "web_fetch", "web_fetch_image"):
             self.assertIn(name, all_tools)
 
 
@@ -443,7 +446,116 @@ class WebReadTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("导航栏忽略", res.text)
         self.assertNotIn("alert(1)", res.text)
         self.assertNotIn("页脚忽略", res.text)
+        self.assertEqual(res.images, [])
         self.assertIn("不可信", res.notice)
+
+    async def test_web_fetch_extract_images_prioritizes_meta_and_filters_noise(self) -> None:
+        html_doc = (
+            "<html><head>"
+            "<meta property='og:image' content='https://cdn.example.com/cover.jpg'>"
+            "<meta name='twitter:image' content='/tw.png'>"
+            "</head><body>"
+            "<nav><img src='/nav-logo.png'></nav>"
+            "<main>"
+            "<img src='data:image/gif;base64,R0lGODlh' data-src='/screenshots/01.webp' alt='  游戏实机截图 1  '>"
+            "<img src='https://cdn.example.com/cover.jpg' alt='重复图'>"
+            "<img src='/pixel.png' width='1' height='1'>"
+            "<img src='/icon.svg'>"
+            "<img src='https://cdn.example.com/shot2.png' alt='截图二'>"
+            "</main></body></html>"
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, headers={"Content-Type": "text/html; charset=utf-8"}, text=html_doc)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            res = await web_fetch_impl(
+                WebFetchInput(url="https://example.com/game/123", extract_images=True),
+                resolver=_public_resolver,
+                http_client=client,
+            )
+        self.assertTrue(res.ok)
+        urls = [img.url for img in res.images]
+        self.assertEqual(
+            urls,
+            [
+                "https://cdn.example.com/cover.jpg",
+                "https://example.com/tw.png",
+                "https://example.com/screenshots/01.webp",
+                "https://cdn.example.com/shot2.png",
+            ],
+        )
+        self.assertEqual(res.images[0].source, "meta")
+        self.assertEqual(res.images[2].alt, "游戏实机截图 1")
+
+    async def test_web_fetch_image_saves_verified_image_and_enforces_guards(self) -> None:
+        png_bytes = _make_test_png((320, 180), (40, 140, 220))
+        seen_referers: list[str | None] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen_referers.append(request.headers.get("referer"))
+            path = request.url.path
+            if path == "/ok.png":
+                return httpx.Response(200, headers={"Content-Type": "image/png"}, content=png_bytes)
+            if path == "/html.png":
+                return httpx.Response(200, headers={"Content-Type": "text/html"}, text="<html>nope</html>")
+            if path == "/fake.png":
+                return httpx.Response(200, headers={"Content-Type": "image/png"}, content=b"not-a-real-image")
+            if path == "/huge.png":
+                return httpx.Response(200, headers={"Content-Type": "image/png"}, content=b"x" * (5 * 1024 * 1024 + 32))
+            if path == "/redirect-local":
+                return httpx.Response(302, headers={"Location": "http://127.0.0.1:3080/secret.png"})
+            return httpx.Response(404)
+
+        scratch = _ROOT / "web_img_scratch"
+        scratch.mkdir(exist_ok=True)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            # 1) 正常下载、带 referer、落盘 scratch/web_images 并带缩略预览
+            blocks = await web_fetch_image_impl(
+                WebFetchImageInput(url="https://cdn.example.com/ok.png", referer="https://store.example.com/app/1"),
+                resolver=_public_resolver,
+                http_client=client,
+                scratch_root=scratch,
+            )
+            header = json.loads(blocks[0].text)
+            self.assertTrue(header["ok"])
+            self.assertEqual(header["width"], 320)
+            self.assertEqual(header["height"], 180)
+            self.assertEqual(header["format"], "png")
+            saved = Path(header["local_path"])
+            self.assertTrue(saved.is_file())
+            self.assertEqual(saved.parent.name, "web_images")
+            self.assertEqual(header["media_tag"], f"MEDIA:{saved}")
+            self.assertEqual(sum(1 for b in blocks if type(b).__name__ == "ImageContent"), 1)
+            self.assertEqual(seen_referers[0], "https://store.example.com/app/1")
+
+            # 2) 非法 referer（私网/回环）被拦截
+            bad_ref = await web_fetch_image_impl(
+                WebFetchImageInput(url="https://cdn.example.com/ok.png", referer="http://127.0.0.1/admin"),
+                resolver=_public_resolver,
+                http_client=client,
+                scratch_root=scratch,
+            )
+            self.assertFalse(json.loads(bad_ref[0].text)["ok"])
+            self.assertIn("invalid_referer", json.loads(bad_ref[0].text)["error"])
+
+            # 3) HTML 响应 / 假图字节 / 超 5MB / 重定向私网均被拦截
+            for path, expected_err in (
+                ("/html.png", "unsupported_content_type"),
+                ("/fake.png", "image_decode_failed"),
+                ("/huge.png", "image_too_large"),
+                ("/redirect-local", "private_or_loopback_ip"),
+                ("/missing.png", "http_status_404"),
+            ):
+                res = await web_fetch_image_impl(
+                    WebFetchImageInput(url=f"https://cdn.example.com{path}"),
+                    resolver=_public_resolver,
+                    http_client=client,
+                    scratch_root=scratch,
+                )
+                body = json.loads(res[0].text)
+                self.assertFalse(body["ok"], f"expected failure for {path}")
+                self.assertEqual(body["error"], expected_err)
 
 
 class AnimeMediaTests(unittest.IsolatedAsyncioTestCase):

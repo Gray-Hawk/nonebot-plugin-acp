@@ -709,6 +709,16 @@ class TestAutoApproveAll(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(form_outcome, {"choice": "A"})
         self.assertEqual(len(notified), 1)
 
+    def test_l2_prompt_default_allows_normal_builtin_mcp_tools(self) -> None:
+        prompt = ap._build_l2_prompt(
+            role="normal_user",
+            scope_desc="群 10001（发言人 20002）",
+            preview_text="call_mcp_tool nonebot.web_fetch_image",
+            custom_rules=(),
+        )
+        self.assertIn("本插件内置受控 MCP 工具", prompt)
+        self.assertIn("默认放行", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

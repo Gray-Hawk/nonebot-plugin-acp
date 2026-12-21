@@ -33,7 +33,7 @@ NBMCP_CORE_TOOL_NAMES: frozenset[str] = frozenset({
 NBMCP_OPTIONAL_TOOL_BUNDLES: dict[str, tuple[str, ...]] = {
     "vision_utils": ("inspect_image_region", "decode_qr_code"),
     "anime_media": ("booru_search", "reverse_image_search"),
-    "web_read": ("web_fetch",),
+    "web_read": ("web_fetch", "web_fetch_image"),
 }
 
 # 纯本地只读且严格遵守 CallerScope 聊天隔离的可选工具：可纳入本 server 自动放行白名单。
@@ -47,6 +47,7 @@ NBMCP_NETWORK_OPTIONAL_TOOLS: frozenset[str] = frozenset({
     "booru_search",
     "reverse_image_search",
     "web_fetch",
+    "web_fetch_image",
 })
 
 NBMCP_OPTIONAL_TOOL_NAMES: frozenset[str] = (

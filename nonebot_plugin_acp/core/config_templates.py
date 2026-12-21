@@ -1180,7 +1180,7 @@ YAML_SPECS: dict[str, list[Any]] = {
             ["vision_utils"],
             [
                 "启用的可选扩展工具列表，支持混填合集名或单个工具名；设为 [] 表示不暴露任何可选扩展工具。",
-                "合集：vision_utils（inspect_image_region、decode_qr_code）、anime_media（booru_search、reverse_image_search）、web_read（web_fetch）。",
+                "合集：vision_utils（inspect_image_region、decode_qr_code）、anime_media（booru_search、reverse_image_search）、web_read（web_fetch、web_fetch_image）。",
                 "重启生效。",
             ],
             type_="list",

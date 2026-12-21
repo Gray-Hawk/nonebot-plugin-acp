@@ -93,8 +93,10 @@ from .tools.vision_utils import (
     inspect_image_region_impl,
 )
 from .tools.web_read import (
+    WebFetchImageInput,
     WebFetchInput,
     WebFetchResult,
+    web_fetch_image_impl,
     web_fetch_impl,
 )
 from .tools.anime_media import (
@@ -932,23 +934,54 @@ def build_mcp_app(
     async def web_fetch(
         url: str,
         max_chars: int = 12000,
+        extract_images: bool = False,
     ) -> WebFetchResult:
         """Fetch a single public http(s) webpage and extract readable plain text.
 
+        Set extract_images=True to also return up to 12 deduplicated public image URLs
+        (og:image, twitter:image, and body <img> tags) for follow-up web_fetch_image calls.
         Blocks loopback, private, link-local, and reserved IPs across every redirect hop,
         caps raw downloads at 2MB, and marks returned text as untrusted web content.
         """
         if "web_fetch" not in enabled_optional:
             return WebFetchResult(ok=False, url=url, error="tool_disabled")
-        inp = WebFetchInput(url=url, max_chars=max_chars)
+        inp = WebFetchInput(url=url, max_chars=max_chars, extract_images=extract_images)
         result = await web_fetch_impl(inp)
         _log_tool_call(
             "web_fetch",
-            f"url_len={len(url)} max_chars={max_chars}",
-            f"ok={result.ok} status={result.status_code} text_len={len(result.text)}"
+            f"url_len={len(url)} max_chars={max_chars} extract_images={extract_images}",
+            f"ok={result.ok} status={result.status_code} text_len={len(result.text)} imgs={len(result.images)}"
             + (f" error={_clip(result.error)!r}" if result.error else ""),
         )
         return result
+
+    async def web_fetch_image(
+        url: str,
+        referer: str | None = None,
+    ) -> list:
+        """Download a single public http(s) image (<=5MB) into plugin scratch/web_images/ with a preview.
+
+        Enforces hop-by-hop SSRF blocking, verifies the downloaded bytes with Pillow, and returns
+        local_path, media_tag (MEDIA:<path> usable in send_reply), plus a thumbnail preview so you
+        can inspect the image before sharing it in chat. Pass referer when a site requires it.
+        """
+        if "web_fetch_image" not in enabled_optional:
+            return [mcp_types.TextContent(type="text", text=json.dumps({"ok": False, "url": url, "error": "tool_disabled"}, ensure_ascii=False))]
+        inp = WebFetchImageInput(url=url, referer=referer)
+        blocks = await web_fetch_image_impl(inp)
+        header_info = {}
+        if blocks and getattr(blocks[0], "text", None):
+            try:
+                header_info = json.loads(blocks[0].text)
+            except Exception:
+                header_info = {}
+        _log_tool_call(
+            "web_fetch_image",
+            f"url_len={len(url)} referer={'yes' if referer else 'no'}",
+            f"ok={header_info.get('ok')} status={header_info.get('status_code', 0)} bytes={header_info.get('byte_size', 0)}"
+            + (f" error={_clip(header_info.get('error'))!r}" if header_info.get("error") else ""),
+        )
+        return blocks
 
     if "inspect_image_region" in enabled_optional:
         mcp.tool()(inspect_image_region)
@@ -960,6 +993,8 @@ def build_mcp_app(
         mcp.tool()(reverse_image_search)
     if "web_fetch" in enabled_optional:
         mcp.tool()(web_fetch)
+    if "web_fetch_image" in enabled_optional:
+        mcp.tool()(web_fetch_image)
 
     http_app = mcp.http_app(stateless_http=True)
 

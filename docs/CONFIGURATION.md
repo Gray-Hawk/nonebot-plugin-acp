@@ -248,7 +248,7 @@ session_idle_reset_exempt:
 - **12 个内置聊天桥工具**：拉取近期消息、读取图文／文件／群文件、发本地文件、撤回、戳一戳、搜索表情库、后台任务查询，以及随 `output_mode` 互斥暴露的回复与控制工具（`tool` 模式暴露 `send_reply`，经活跃轮接收口直接校验入队、不依赖 ACP 工具回执镜像，支持空数组静默与纯空格保留；`section` 模式暴露 `submit_control`）。
 - **可选扩展工具（`mcp_tools.yaml`，重启生效）**：
   - `vision_utils`（默认开启）：`inspect_image_region`（局部裁切、1～3 倍放大、脱敏图片头信息）和 `decode_qr_code`（二维码识别）。
-  - `web_read`：`web_fetch`（网页正文抓取）。
+  - `web_read`：`web_fetch`（网页正文与可选图片直链提取）、`web_fetch_image`（受控公网图片下载到插件 `scratch/web_images/` 并附预览图）。
   - `anime_media`：`booru_search`（Danbooru／Gelbooru 搜图）和 `reverse_image_search`（SauceNAO／Google Vision 以图搜图）。
 - 扩展工具的第三方 API Key **不要写入 YAML**，统一放在 `.env` 中：`AGENT_MCP_GELBOORU_API_KEY`、`AGENT_MCP_GELBOORU_USER_ID`、`AGENT_MCP_SAUCENAO_API_KEY`、`AGENT_MCP_GOOGLE_VISION_API_KEY`。
 

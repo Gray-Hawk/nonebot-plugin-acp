@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import builtins
+import time
 from dataclasses import dataclass
 
 from .session import session_domain
@@ -126,6 +127,8 @@ class ActiveSessionManager:
         self._leases: dict[tuple[str, str], int] = {}
         # 本部署补丁(阶段2a): 窗口持久化镜像(可选绑定)。
         self._store = None
+        # 群活跃窗口最近一次结束的毫秒时间戳（内存态，供桥接层精确计算退窗后冷却）。
+        self._last_ended_at: dict[tuple[str, str], int] = {}
 
     # --- 阶段2a 持久化镜像 ---
     @staticmethod
@@ -258,6 +261,28 @@ class ActiveSessionManager:
         if s is None or not self.is_alive_with_lease(adapter, group_id, now_ms) or self._beyond_t5(s, now_ms):
             return None
         return s
+
+    def _natural_end_ms(self, s: ActiveSession, now_ms: int) -> int:
+        """已过期 session 的自然结束时刻（取 TTL 与 T5 封顶中较早者，不超过 now_ms）。"""
+        from .chat_config import load_chat_config
+
+        ended = int(s.expires_at)
+        t5_ms = load_chat_config().active_session_timeout_sec * 1000
+        if t5_ms > 0 and s.last_strong_activation_at > 0:
+            ended = min(ended, int(s.last_strong_activation_at) + t5_ms)
+        return min(ended, int(now_ms))
+
+    def last_window_ended_ms(self, adapter: str, group_id: str, now_ms: int) -> int | None:
+        """返回该群最近一次活跃窗口结束的毫秒时间戳；窗口当前活跃或无历史退窗记录时返回 None。"""
+        if self.is_alive_for_trigger(adapter, group_id, now_ms):
+            return None
+        key = self._key(adapter, group_id)
+        prev = self._last_ended_at.get(key)
+        s = self._sessions.get(key)
+        if s is not None:
+            nat = self._natural_end_ms(s, now_ms)
+            return nat if prev is None else max(prev, nat)
+        return prev
 
     def is_alive_for_trigger(self, adapter: str, group_id: str, now_ms: int) -> bool:
         s = self._sessions.get(self._key(adapter, group_id))
@@ -516,7 +541,9 @@ class ActiveSessionManager:
 
     def end(self, adapter: str, group_id: str) -> None:
         """按 key 无条件收窗。turn 内表达"这轮谈完了"请用 `end_if_current_generation`。"""
-        self._sessions.pop(self._key(adapter, group_id), None)
+        key = self._key(adapter, group_id)
+        if self._sessions.pop(key, None) is not None:
+            self._last_ended_at[key] = int(time.time() * 1000)
         self._drop(adapter, group_id)
 
     def end_if_current_generation(self, session: ActiveSession, generation: int) -> bool:
@@ -533,6 +560,7 @@ class ActiveSessionManager:
         if self._sessions.get(key) is not session or session.generation != generation:
             return False
         del self._sessions[key]
+        self._last_ended_at[key] = int(time.time() * 1000)
         self._drop(*key)
         return True
 
@@ -549,6 +577,9 @@ class ActiveSessionManager:
             if not s.is_alive_ttl(now_ms) and self._leases.get(key, 0) <= 0
         ]
         for s in expired:
-            self._sessions.pop(self._key(s.adapter, s.group_id), None)
+            key = self._key(s.adapter, s.group_id)
+            prev = self._last_ended_at.get(key, 0)
+            self._last_ended_at[key] = max(prev, self._natural_end_ms(s, now_ms))
+            self._sessions.pop(key, None)
             self._drop(s.adapter, s.group_id)
         return expired

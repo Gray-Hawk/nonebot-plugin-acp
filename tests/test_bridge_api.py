@@ -611,6 +611,22 @@ class RenderGroupMessagesAndSenderFilterTests(_RuntimeCase):
             self.assertEqual(empty_text, "")
             self.assertEqual(empty_msgs, [])
 
+    async def test_group_state_reports_last_window_ended_ts(self) -> None:
+        now_ms = int(time.time() * 1000)
+        # 初始无退窗记录 -> 0.0
+        s0 = bridge_api.get_group_state("onebotv11", GROUP)
+        self.assertEqual(s0.last_window_ended_ts, 0.0)
+        # 活跃期内 -> 0.0
+        self.sessions.trigger("onebotv11", GROUP, "10001", now_ms)
+        s1 = bridge_api.get_group_state("onebotv11", GROUP)
+        self.assertTrue(s1.active_window_alive)
+        self.assertEqual(s1.last_window_ended_ts, 0.0)
+        # 主动退窗后 -> 返回退窗秒级时间戳
+        self.sessions.end("onebotv11", GROUP)
+        s2 = bridge_api.get_group_state("onebotv11", GROUP)
+        self.assertFalse(s2.active_window_alive)
+        self.assertGreater(s2.last_window_ended_ts, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

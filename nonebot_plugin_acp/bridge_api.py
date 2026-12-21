@@ -54,6 +54,8 @@ class GroupBridgeState:
     """是否处于启动期定型的严格模式。"""
     bot_self_id: str | None
     """该群路由到的 bot 自身账号；无路由时为 None。"""
+    last_window_ended_ts: float = 0.0
+    """该群最近一次活跃窗口结束的 Unix 秒级时间戳；当前活跃或无记录时为 0.0。"""
 
 
 @dataclass(frozen=True)
@@ -166,6 +168,7 @@ def get_group_state(adapter: str, group_id: str) -> GroupBridgeState:
 
     now_ms = _now_ms()
     entry = registry.get(adapter, "group", group_id)
+    ended_ms = sessions.last_window_ended_ms(adapter, group_id, now_ms)
     return GroupBridgeState(
         runtime_ready=True,
         group_allowed=allowed,
@@ -176,6 +179,7 @@ def get_group_state(adapter: str, group_id: str) -> GroupBridgeState:
         fault_tripped=bool(group_fault_breaker.is_tripped()),
         strict_mode=bool(gemini_strict_mode()),
         bot_self_id=(entry.bot_self_id if entry is not None else None),
+        last_window_ended_ts=(ended_ms / 1000.0 if ended_ms is not None else 0.0),
     )
 
 

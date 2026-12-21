@@ -271,5 +271,25 @@ class PromptLatestSemanticFidelityTests(unittest.TestCase):
     def test_reply_reference_contract_preserved(self) -> None:
         self.assertEqual(dc.parse_reply_to("m:42"), 42)
         self.assertIsNone(dc.parse_reply_to("42"))
+
+    def test_other_bot_no_obligation_rule_present_in_section_and_tool_modes(self) -> None:
+        cases = [
+            ("section", "默认不输出正文"),
+            ("tool", "默认保持静默"),
+        ]
+        for out_mode, expected_default in cases:
+            for anchor in (True, False):
+                with self.subTest(output_mode=out_mode, anchor=anchor):
+                    with patch.object(cc, "output_mode", return_value=out_mode):
+                        prompt = _render_system("standard", "group", anchor=anchor)
+                    self.assertIn("受下方黑名单与其他BOT规则约束", prompt)
+                    self.assertIn(
+                        "其他BOT（聊天行头标 [其他BOT]）：无答复义务（即使 @ 你）",
+                        prompt,
+                    )
+                    self.assertIn(expected_default, prompt)
+                    self.assertIn("避免多 bot 循环互答", prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

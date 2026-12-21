@@ -69,6 +69,8 @@ class BridgeMessage:
     content: str
     is_bot: bool
     reply_to_msg_id: int | None
+    is_known_bot: bool = False
+    is_blacklisted: bool = False
 
 
 @dataclass(frozen=True)
@@ -230,6 +232,46 @@ def _raw_recent(
     return sorted(kept, key=lambda m: (int(getattr(m, "ts", 0) or 0), int(getattr(m, "id", 0) or 0)))
 
 
+def _sender_flags(
+    adapter: str, group_id: str, user_id: str, *, is_self_bot: bool = False
+) -> tuple[bool, bool]:
+    """返回 ``(is_blacklisted, is_known_bot)``；机器人自身或配置未就绪时保守返回 ``(False, False)``。"""
+    if is_self_bot or not user_id:
+        return False, False
+    try:
+        from .core import user_lists
+
+        return (
+            user_lists.is_blacklisted(adapter, group_id, user_id),
+            user_lists.is_known_bot(adapter, user_id),
+        )
+    except Exception:  # noqa: BLE001 - 离线/测试环境安全降级
+        return False, False
+
+
+def is_ignored_group_sender(adapter: str, group_id: str, user_id: str) -> bool:
+    """判定群内发言者是否命中黑名单或已知 bot（供附属决策插件跳过攒批计数）。"""
+    blacklisted, known_bot = _sender_flags(adapter, str(group_id), str(user_id or ""))
+    return blacklisted or known_bot
+
+
+def _project_bridge_message(adapter: str, group_id: str, m: object) -> BridgeMessage:
+    uid = str(getattr(m, "user_id", "") or "")
+    is_bot = bool(getattr(m, "is_bot", False))
+    blacklisted, known_bot = _sender_flags(adapter, str(group_id), uid, is_self_bot=is_bot)
+    return BridgeMessage(
+        id=int(getattr(m, "id", 0) or 0),
+        ts=int(getattr(m, "ts", 0) or 0),
+        user_id=uid,
+        nickname=str(getattr(m, "nickname", "") or ""),
+        content=str(getattr(m, "content", "") or ""),
+        is_bot=is_bot,
+        reply_to_msg_id=getattr(m, "reply_to_msg_id", None),
+        is_known_bot=known_bot,
+        is_blacklisted=blacklisted,
+    )
+
+
 def get_recent_group_messages(
     adapter: str,
     group_id: str,
@@ -240,19 +282,67 @@ def get_recent_group_messages(
 ) -> list[BridgeMessage]:
     """读取近期群消息，按时间升序(旧→新)返回只读投影。"""
     return [
-        BridgeMessage(
-            id=int(getattr(m, "id", 0) or 0),
-            ts=int(getattr(m, "ts", 0) or 0),
-            user_id=str(getattr(m, "user_id", "") or ""),
-            nickname=str(getattr(m, "nickname", "") or ""),
-            content=str(getattr(m, "content", "") or ""),
-            is_bot=bool(getattr(m, "is_bot", False)),
-            reply_to_msg_id=getattr(m, "reply_to_msg_id", None),
-        )
+        _project_bridge_message(adapter, str(group_id), m)
         for m in _raw_recent(
             adapter, group_id, limit=limit, since_ms=since_ms, include_bot=include_bot
         )
     ]
+
+
+def _bridge_name_resolver():
+    """与主会话同源的用户主名称解析器；记忆服务未启用或查询失败时静默回退 None。"""
+    try:
+        from .handlers.message_turns import _speaker_name_resolver
+
+        return _speaker_name_resolver("")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def render_group_messages(
+    adapter: str,
+    group_id: str,
+    *,
+    after_id: int = 0,
+    limit: int = 30,
+    since_ms: int = 0,
+    include_bot: bool = True,
+    max_chars_per_message: int | None = None,
+    expand_forward: bool = False,
+) -> tuple[str, list[BridgeMessage]]:
+    """按主会话完全相同的聊天正文拼装规则渲染近期增量群消息。
+
+    复用 ``prompt_builder._render_chat_region``（含 ``[m:id]``、身份档位
+    ``[我]/[黑名单]/[其他BOT]/[主人]/[管理员]/[普通用户]``、``[有人@我]``、
+    主名解析与媒体清单），默认不展开超长合并转发并可限制单条字符上限以保护小模型滑窗。
+    返回 ``(rendered_text, bridge_messages)``，按时间升序（旧→新）。
+    """
+    gid = str(group_id)
+    raw = _raw_recent(
+        adapter, gid, limit=limit, since_ms=since_ms, include_bot=include_bot
+    )
+    fresh_raw = [m for m in raw if int(getattr(m, "id", 0) or 0) > int(after_id)]
+    if not fresh_raw:
+        return "", []
+
+    registry = _mcp.bot_registry
+    entry = registry.get(adapter, "group", gid) if registry is not None else None
+    bot_self_id = entry.bot_self_id if entry is not None else None
+
+    from .core import prompt_builder as pb
+
+    # _render_chat_region 的 history_rows 接收新→旧序，内部反转输出旧→新。
+    rendered = pb._render_chat_region(
+        history_rows=list(reversed(fresh_raw)),
+        is_private=False,
+        name_resolver=_bridge_name_resolver(),
+        self_id=bot_self_id,
+        adapter=adapter,
+        history_max_chars=max_chars_per_message,
+        expand_forward=expand_forward,
+    )
+    projected = [_project_bridge_message(adapter, gid, m) for m in fresh_raw]
+    return rendered, projected
 
 
 def close_group_window(adapter: str, group_id: str, *, reason: str = "") -> bool:

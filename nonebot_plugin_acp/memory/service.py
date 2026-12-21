@@ -379,6 +379,7 @@ class MemoryService:
                 min_confidence=self._config.min_confidence,
                 source_resolver=source_resolver,
                 admin_ids_resolver=self._default_admin_ids,
+                blacklisted_ids_resolver=self._default_blacklisted_ids,
                 clock=self._clock,
                 max_active=self._config.hard_capacity_limit,
             )
@@ -1020,7 +1021,26 @@ class MemoryService:
         except Exception:  # noqa: BLE001 - 离线/测试无配置时返回空集
             return frozenset()
         ids: set[str] = set()
-        for entry in (*getattr(cfg, "master_users", ()), *getattr(cfg, "admin_users", ())):
+        for entry in (*(getattr(cfg, "master_users", None) or ()), *(getattr(cfg, "admin_users", None) or ())):
+            raw = str(entry or "").strip()
+            if not raw:
+                continue
+            bare = raw.rsplit(":", 1)[-1].strip()
+            if bare:
+                ids.add(bare)
+        return frozenset(ids)
+
+    @staticmethod
+    def _default_blacklisted_ids() -> frozenset[str]:
+        """从 user_lists 提取全部黑名单裸 ID，禁止自动写入别名表。"""
+        try:
+            from ..core.user_lists import load_user_lists
+
+            cfg = load_user_lists()
+        except Exception:  # noqa: BLE001 - 离线/测试无配置时返回空集
+            return frozenset()
+        ids: set[str] = set()
+        for entry in (getattr(cfg, "blacklist", None) or ()):
             raw = str(entry or "").strip()
             if not raw:
                 continue

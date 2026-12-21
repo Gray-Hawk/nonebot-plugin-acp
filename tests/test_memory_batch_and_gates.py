@@ -543,3 +543,73 @@ class MemoryBatchAndGateTests(unittest.IsolatedAsyncioTestCase):
                 await pending.pop()
             self.assertEqual(len(service.ingest_calls), 1)
             self.assertEqual(mem_store.get_cursor("nb-transcript:nb-auto").last_row_id, last_mid)
+
+    def test_scope_batch_rows_skips_blacklisted_and_known_bots_while_advancing_cursor(self) -> None:
+        from nonebot_plugin_acp.core import user_lists
+        from nonebot_plugin_acp.core.message_origin import MessageOrigin
+        from nonebot_plugin_acp.memory.acp_sources import scope_batch_rows
+
+        lists = user_lists.parse_user_lists({
+            "blacklist": ["200"],
+            "known_bots": ["300"],
+        })
+        with tempfile.TemporaryDirectory() as tmp:
+            messages = MessageStore(Path(tmp) / "messages.sqlite")
+            self.addCleanup(messages.close)
+            m1 = messages.append(BufferedMessage(
+                ts=1001, adapter="milky", group_id="8888", user_id="100",
+                nickname="真人", content="普通群友发言",
+                origin=MessageOrigin.from_stored(is_bot=False), is_bot=False,
+            ))
+            m2 = messages.append(BufferedMessage(
+                ts=1002, adapter="milky", group_id="8888", user_id="200",
+                nickname="黑名单", content="黑名单胡话",
+                origin=MessageOrigin.from_stored(is_bot=False), is_bot=False,
+            ))
+            m3 = messages.append(BufferedMessage(
+                ts=1003, adapter="milky", group_id="8888", user_id="300",
+                nickname="他家bot", content="AI RP 台词",
+                origin=MessageOrigin.from_stored(is_bot=False), is_bot=False,
+            ))
+            m4 = messages.append(BufferedMessage(
+                ts=1004, adapter="milky", group_id="8888", user_id="999",
+                nickname="自己", content="本机回复",
+                origin=MessageOrigin.from_stored(is_bot=True), is_bot=True,
+            ))
+            with patch.object(user_lists, "load_user_lists", return_value=lists):
+                source, max_row_id, kept_raw = scope_batch_rows(
+                    messages,
+                    key="nb-transcript:g8888",
+                    adapter="milky",
+                    is_private=False,
+                    user_id="100",
+                    group_id="8888",
+                )
+            self.assertEqual(max_row_id, m4)
+            self.assertEqual(kept_raw, 2)
+            self.assertIsNotNone(source)
+            joined = "\n".join(item.content for item in source.rows)
+            self.assertIn(f"m:{m1} human u:100: 普通群友发言", joined)
+            self.assertIn(f"m:{m4} bot u:999: 本机回复", joined)
+            self.assertNotIn("黑名单胡话", joined)
+            self.assertNotIn("AI RP 台词", joined)
+
+            # 全员黑名单／已知 bot 时 source=None，但游标仍推进到最后一条 m:id
+            m5 = messages.append(BufferedMessage(
+                ts=1005, adapter="milky", group_id="8888", user_id="200",
+                nickname="黑名单", content="单独发一句",
+                origin=MessageOrigin.from_stored(is_bot=False), is_bot=False,
+            ))
+            with patch.object(user_lists, "load_user_lists", return_value=lists):
+                source2, max_row_id2, kept_raw2 = scope_batch_rows(
+                    messages,
+                    key="nb-transcript:g8888",
+                    adapter="milky",
+                    is_private=False,
+                    user_id="100",
+                    group_id="8888",
+                    after_id=m4,
+                )
+            self.assertIsNone(source2)
+            self.assertEqual(max_row_id2, m5)
+            self.assertEqual(kept_raw2, 0)

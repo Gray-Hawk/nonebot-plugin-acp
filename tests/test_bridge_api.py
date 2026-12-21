@@ -548,5 +548,69 @@ class OutboundReviewHookTests(_RuntimeCase):
         self.assertEqual(order, ["allow", "block"])
 
 
+class RenderGroupMessagesAndSenderFilterTests(_RuntimeCase):
+    async def test_render_group_messages_matches_main_headers_and_flags(self) -> None:
+        self.registry.upsert("onebotv11", "group", GROUP, "999", object(), 1000)
+        lists = user_lists.parse_user_lists({
+            "blacklist": ["200"],
+            "known_bots": ["300", "200"],
+            "admin_users": ["100", "101"],
+            "master_users": ["100"],
+        })
+        self.buffer.rows = [
+            BufferedMessage(
+                ts=4000, adapter="onebotv11", group_id=GROUP,
+                user_id="100", nickname="主人", content="长" * 600,
+                origin=MessageOrigin.from_stored(is_bot=False),
+                is_bot=False, id=14, at_user_ids=("999",),
+            ),
+            BufferedMessage(
+                ts=3000, adapter="onebotv11", group_id=GROUP,
+                user_id="300", nickname="别家bot", content="机器人接话",
+                origin=MessageOrigin.from_stored(is_bot=False),
+                is_bot=False, id=13,
+            ),
+            BufferedMessage(
+                ts=2000, adapter="onebotv11", group_id=GROUP,
+                user_id="200", nickname="黑名单人", content="捣乱发言",
+                origin=MessageOrigin.from_stored(is_bot=False),
+                is_bot=False, id=12,
+            ),
+            BufferedMessage(
+                ts=1000, adapter="onebotv11", group_id=GROUP,
+                user_id="999", nickname="自己", content="旧回复",
+                origin=MessageOrigin.from_stored(is_bot=True),
+                is_bot=True, id=11,
+            ),
+        ]
+        with patch.object(user_lists, "load_user_lists", return_value=lists):
+            self.assertTrue(bridge_api.is_ignored_group_sender("onebotv11", GROUP, "200"))
+            self.assertTrue(bridge_api.is_ignored_group_sender("onebotv11", GROUP, "300"))
+            self.assertFalse(bridge_api.is_ignored_group_sender("onebotv11", GROUP, "100"))
+
+            text, projected = bridge_api.render_group_messages(
+                "onebotv11", GROUP, after_id=10, limit=10,
+                max_chars_per_message=120, expand_forward=False,
+            )
+            self.assertEqual([m.id for m in projected], [11, 12, 13, 14])
+            self.assertTrue(projected[0].is_bot and not projected[0].is_blacklisted)
+            self.assertTrue(projected[1].is_blacklisted and not projected[1].is_known_bot)
+            self.assertTrue(projected[2].is_known_bot and not projected[2].is_blacklisted)
+            self.assertFalse(projected[3].is_blacklisted or projected[3].is_known_bot)
+
+            self.assertIn("[m:11] [我] [id=999 user=自己]:\n旧回复", text)
+            self.assertIn("[m:12] [黑名单] [id=200 user=黑名单人]:\n捣乱发言", text)
+            self.assertIn("[m:13] [其他BOT] [id=300 user=别家bot]:\n机器人接话", text)
+            self.assertIn("[有人@我] [m:14] [主人] [id=100 user=主人]:\n", text)
+            self.assertIn("[历史过长已截断]", text)
+
+            # after_id 增量过滤
+            empty_text, empty_msgs = bridge_api.render_group_messages(
+                "onebotv11", GROUP, after_id=14, limit=10,
+            )
+            self.assertEqual(empty_text, "")
+            self.assertEqual(empty_msgs, [])
+
+
 if __name__ == "__main__":
     unittest.main()

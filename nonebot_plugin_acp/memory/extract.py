@@ -135,7 +135,8 @@ class ExtractionContext:
 
     ``sources`` 是权威来源目录（m:id → 真实来源，带真实 scope）；``subjects`` 提供
     可归属人物集合，``None`` 表示调用方无法归属、不做人物存在性校验；
-    ``admin_ids`` 为裸平台 ID 集合，用于校验 ``aliases`` 的纠偏权限。
+    ``admin_ids`` 为裸平台 ID 集合，用于校验 ``aliases`` 的纠偏权限；
+    ``blacklisted_ids`` 为裸平台 ID 集合，命中账号禁止自动录入别名表。
     """
 
     scope: str
@@ -143,6 +144,7 @@ class ExtractionContext:
     sources: Mapping[str, FactSource] | None = None
     subjects: frozenset[str] | None = None
     admin_ids: frozenset[str] = frozenset()
+    blacklisted_ids: frozenset[str] = frozenset()
 
     def source_for(self, message_id: str) -> FactSource | None:
         if not self.sources:
@@ -392,6 +394,8 @@ def _plan_one_alias(index: int, raw: Any, context: ExtractionContext) -> AliasPl
     raw_uid = raw.get("user_id") if "user_id" in raw else raw.get("subject_id")
     uid = normalize_user_id(raw_uid)
     if not uid or not uid.isdigit():
+        return None
+    if uid in context.blacklisted_ids:
         return None
     if context.subjects is not None and f"u:{uid}" not in context.subjects:
         return None
@@ -654,6 +658,7 @@ class ExtractionPipeline:
         filter_fn: Callable[[str], Any] = structural_filter,
         source_resolver: Callable | None = None,
         admin_ids_resolver: Callable[[], frozenset[str]] | None = None,
+        blacklisted_ids_resolver: Callable[[], frozenset[str]] | None = None,
         min_confidence: float = DEFAULT_MIN_CONFIDENCE,
         clock: Callable[[], float] = time.time,
         max_active: int | None = None,
@@ -663,6 +668,7 @@ class ExtractionPipeline:
         self._filter = filter_fn
         self._source_resolver = source_resolver
         self._admin_ids_resolver = admin_ids_resolver
+        self._blacklisted_ids_resolver = blacklisted_ids_resolver
         self._min_confidence = float(min_confidence)
         self._clock = clock
         # 容量硬上限：None = 不限制（默认），由服务层按配置注入。
@@ -768,12 +774,14 @@ class ExtractionPipeline:
                 sources = self._source_resolver(sources, summary.logical_scope)
         catalog = dict(sources)
         admin_ids = self._resolve_admin_ids()
+        blacklisted_ids = self._resolve_blacklisted_ids()
         context = ExtractionContext(
             scope=summary.logical_scope,
             summary_text=text,
             sources=catalog,
             subjects=subjects,
             admin_ids=admin_ids,
+            blacklisted_ids=blacklisted_ids,
         )
         try:
             plan = parse_extraction(
@@ -842,6 +850,15 @@ class ExtractionPipeline:
             return frozenset()
         try:
             raw = self._admin_ids_resolver()
+        except Exception:  # noqa: BLE001 - 权限表读取异常不影响事实抽取
+            return frozenset()
+        return frozenset(normalize_user_id(item) for item in (raw or ()) if normalize_user_id(item))
+
+    def _resolve_blacklisted_ids(self) -> frozenset[str]:
+        if self._blacklisted_ids_resolver is None:
+            return frozenset()
+        try:
+            raw = self._blacklisted_ids_resolver()
         except Exception:  # noqa: BLE001 - 权限表读取异常不影响事实抽取
             return frozenset()
         return frozenset(normalize_user_id(item) for item in (raw or ()) if normalize_user_id(item))

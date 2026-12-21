@@ -170,7 +170,9 @@ class QqHistoryReader:
     def window_rows(
         self, *, owner: str, adapters: Sequence[str], after_id: int, cap: int
     ) -> list[LedgerRow]:
-        """按 id 升序取 ``id > after_id`` 的候选行（最多 ``cap`` 行）。"""
+        """按 id 升序取 ``id > after_id`` 的候选行（最多 ``cap`` 行；跳过黑名单与已知 bot）。"""
+        from .acp_sources import _is_ignored_memory_sender
+
         placeholders = ",".join("?" for _ in adapters)
         rows = self._conn.execute(
             "SELECT id, ts, adapter, user_id, content, is_bot FROM messages "
@@ -178,17 +180,24 @@ class QqHistoryReader:
             f"AND adapter IN ({placeholders}) AND id > ? ORDER BY id LIMIT ?",
             [str(owner), *adapters, int(after_id), max(1, int(cap))],
         ).fetchall()
-        return [
-            LedgerRow(
-                id=int(row["id"]),
-                ts=int(row["ts"]),
-                adapter=str(row["adapter"]),
-                user_id=str(row["user_id"]),
-                content="" if row["content"] is None else str(row["content"]),
-                is_bot=bool(row["is_bot"]),
+        out: list[LedgerRow] = []
+        for row in rows:
+            adapter_name = str(row["adapter"])
+            uid = str(row["user_id"])
+            is_bot = bool(row["is_bot"])
+            if _is_ignored_memory_sender(adapter_name, None, uid, is_bot):
+                continue
+            out.append(
+                LedgerRow(
+                    id=int(row["id"]),
+                    ts=int(row["ts"]),
+                    adapter=adapter_name,
+                    user_id=uid,
+                    content="" if row["content"] is None else str(row["content"]),
+                    is_bot=is_bot,
+                )
             )
-            for row in rows
-        ]
+        return out
 
     def images_for(self, message_ids: Sequence[int]) -> dict[int, list[tuple[int, str]]]:
         """m:id → [(idx, kind)]，按 idx 升序；没有媒体的行不出现在结果里。"""

@@ -57,6 +57,29 @@ def extractable_message_body(content: str) -> str:
     return body
 
 
+def _is_ignored_memory_sender(
+    adapter: str,
+    group_id: str | None,
+    user_id: str | None,
+    is_bot: bool,
+) -> bool:
+    """黑名单账号与已知其他 bot 的发言不送入长期记忆抽取（机器人自身发言不受限）。"""
+    if is_bot:
+        return False
+    uid = str(user_id or "").strip()
+    if not uid:
+        return False
+    try:
+        from ..core import user_lists
+
+        return (
+            user_lists.is_blacklisted(adapter, group_id, uid)
+            or user_lists.is_known_bot(adapter, uid)
+        )
+    except Exception:  # noqa: BLE001 - 离线/无运行态配置时保守不拦截
+        return False
+
+
 def scope_batch_rows(
     store,
     *,
@@ -73,9 +96,9 @@ def scope_batch_rows(
     """把本 scope 在 after_id 之后的新消息聚合成有界摘要批次。
 
     返回 ``(source, max_row_id, raw_count)``：
-    - ``raw_count``：账本内新增原始行数（用于 300 条门槛统计）；
-    - ``max_row_id``：本批覆盖的最大 m:id（含跳过纯表情行的推进水位）；
-    - ``source``：可喂给 ``MemoryIngestor`` 的聚合摘要块，全为纯表情／空壳时为 None。
+    - ``raw_count``：剔除黑名单与已知 bot 后的有效原始行数；
+    - ``max_row_id``：本批覆盖的最大 m:id（含跳过纯表情／黑名单／已知 bot 行的推进水位）；
+    - ``source``：可喂给 ``MemoryIngestor`` 的聚合摘要块，无有效正文时为 None。
     """
     if store is None:
         return None, None, 0
@@ -90,11 +113,16 @@ def scope_batch_rows(
     if not rows:
         return None, None, 0
     max_row_id = rows[-1][0]
+    scope_group = None if is_private else group_id
     items: list[SummaryPageItem] = []
     buf: list[str] = []
     buf_chars = 0
     last_mid = after_id
+    kept_raw = 0
     for mid, uid, content, is_bot in rows:
+        if _is_ignored_memory_sender(adapter, scope_group, uid, bool(is_bot)):
+            continue
+        kept_raw += 1
         body = extractable_message_body(content)
         if not body:
             continue
@@ -109,10 +137,10 @@ def scope_batch_rows(
         buf_chars += len(line) + 1
         last_mid = mid
     if buf:
-        # 末块 row_id 对齐本批 max_row_id，确保纯表情尾巴也一并推进游标。
+        # 末块 row_id 对齐本批 max_row_id，确保纯表情或跳过尾巴也一并推进游标。
         items.append(SummaryPageItem(max_row_id, key, '\n'.join(buf)))
     source = CapturedRows(key, tuple(items)) if items else None
-    return source, max_row_id, len(rows)
+    return source, max_row_id, kept_raw
 
 
 def committed_rows(store, key, scope, message_id):
@@ -129,6 +157,8 @@ def committed_rows(store, key, scope, message_id):
         adapter, group, user = targets[mid]
         if make_scope_key(adapter, group is None, user, group) != scope:
             return None
+        if _is_ignored_memory_sender(adapter, group, user, False):
+            continue
         content = store.get_content(mid)
         if content and (body := structural_filter(content).text).strip():
             rows.append(SummaryPageItem(mid, key, f'm:{mid} {body}'))

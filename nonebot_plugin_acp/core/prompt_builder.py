@@ -813,6 +813,8 @@ def _render_chat_region(
     self_id: str | None = None,
     adapter: str | None = None,
     quote_ctx: QuoteContext | None = None,
+    history_max_chars: int | None = None,
+    expand_forward: bool = True,
 ) -> str:
     """聊天消息正文：全部待处理新消息，最新一条自然在末位。
 
@@ -824,20 +826,24 @@ def _render_chat_region(
     历史行内容先按压缩边界改写引用前缀，再过 `_sanitize_history_content`
     （渲染端是最后一道闸，DB 里存了什么都不能让单行无上限地进 prompt）；触发批
     原样呈递，调用方已完成自己的投影。窗口内最新一条带 forward_content 的折叠行
-    把 preview 原位替换为全文块。消息之间空一行，正文里的多行/冒号/形似标签的
-    字面量原样保留。
+    把 preview 原位替换为全文块（``expand_forward=False`` 时跳过展开以控滑窗预算）。
+    消息之间空一行，正文里的多行/冒号/形似标签的字面量原样保留。
 
     行头判据（私聊省略对方身份与 speaker、真实 @ 强提醒、身份栏）与触发批
     同源（`_row_marks` + `_render_chat_line`），不存在第二套外观。
     """
     ctx = _identity_context(self_id, adapter)
     # 单轮一致快照：历史行与展开转发截断上限一次取出复用，循环内不反复读配置。
-    history_cap = load_misc_config().history_text_max_chars
+    history_cap = (
+        int(history_max_chars)
+        if history_max_chars is not None and int(history_max_chars) > 0
+        else load_misc_config().history_text_max_chars
+    )
     forward_cap = max(history_cap, load_chat_config().forward_extract_max_chars + _FORWARD_EXPANDED_LINE_MARGIN)
     msgs = list(history_rows)
     # 新→旧序里第一条带全文的折叠 = 窗口内最新一条；只展开它，更旧的保持 preview——
     # 展开成本按 turn 支付，预算只给最可能被追问的那条。
-    expand_target = next((m for m in msgs if m.forward_content), None)
+    expand_target = next((m for m in msgs if m.forward_content), None) if expand_forward else None
     lines: list[str] = []
     for m in reversed(msgs):
         if m.origin.author_kind not in (AuthorKind.HUMAN, AuthorKind.BOT):

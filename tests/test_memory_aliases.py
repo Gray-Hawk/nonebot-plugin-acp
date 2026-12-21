@@ -315,6 +315,44 @@ class AdminAliasAndFactsApiTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await svc.stop()
 
+    def test_blacklisted_user_alias_rejected_and_default_admin_ids_handles_none_master(self) -> None:
+        from unittest.mock import patch
+
+        from nonebot_plugin_acp.core import user_lists
+        from nonebot_plugin_acp.memory.extract import ExtractionContext, parse_extraction
+        from nonebot_plugin_acp.memory.models import FactSource
+        from nonebot_plugin_acp.memory.service import MemoryService
+
+        ctx = ExtractionContext(
+            scope="qqtpc:group:1",
+            summary_text="m:10 human u:500: 叫我大王",
+            sources={"m:10": FactSource(message_id="m:10", scope="qqtpc:group:1", speaker_id="u:500")},
+            blacklisted_ids=frozenset({"500"}),
+        )
+        plan = parse_extraction(
+            {
+                "facts": [],
+                "aliases": [
+                    {
+                        "action": "observe",
+                        "user_id": "u:500",
+                        "alias": "大王",
+                        "self_claimed": True,
+                        "sources": ["m:10"],
+                    }
+                ],
+            },
+            context=ctx,
+        )
+        self.assertEqual(plan.aliases, ())
+
+        # master_users=None 时 _default_admin_ids 仍能正确提取 admin_users
+        lists = user_lists.parse_user_lists({"admin_users": ["10001"], "blacklist": ["500"]})
+        self.assertIsNone(lists.master_users)
+        with patch.object(user_lists, "load_user_lists", return_value=lists):
+            self.assertEqual(MemoryService._default_admin_ids(), frozenset({"10001"}))
+            self.assertEqual(MemoryService._default_blacklisted_ids(), frozenset({"500"}))
+
 
 if __name__ == "__main__":
     unittest.main()

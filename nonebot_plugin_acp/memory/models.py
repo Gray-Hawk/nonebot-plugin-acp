@@ -15,6 +15,8 @@ from typing import Any, Mapping, Sequence
 
 __all__ = [
     "AddResult",
+    "AliasStats",
+    "AliasStatus",
     "Cursor",
     "EnqueueResult",
     "Fact",
@@ -33,6 +35,8 @@ __all__ = [
     "SummaryPage",
     "SummaryRecord",
     "SummaryStatus",
+    "UserAlias",
+    "UserProfile",
     "coerce_visibility",
     "normalize_text",
     "sha256_raw_text",
@@ -377,6 +381,55 @@ class SearchHit:
     embedding_fingerprint: str | None
     score: float = 0.0
     visibility: str = "private"
+
+
+class AliasStatus(str, Enum):
+    """全局用户别名生命周期状态。"""
+
+    CANDIDATE = "candidate"
+    ACTIVE = "active"
+    REJECTED = "rejected"
+
+
+@dataclass(frozen=True)
+class UserProfile:
+    """全局用户展示主名（行头显示用）。"""
+
+    user_id: str
+    primary_name: str = ""
+    locked: bool = False
+    note: str = ""
+    updated_at: float = 0.0
+
+
+@dataclass(frozen=True)
+class UserAlias:
+    """全局用户别名记录（含跨窗口计数、来源群元数据与置信度）。"""
+
+    user_id: str
+    alias: str
+    alias_norm: str
+    status: AliasStatus = AliasStatus.CANDIDATE
+    source: str = "auto"  # auto | manual
+    locked: bool = False
+    confidence: str = "low"  # low | high
+    hit_count: int = 1
+    window_keys: tuple[str, ...] = ()
+    source_groups: tuple[str, ...] = ()
+    evidence_refs: tuple[str, ...] = ()
+    reject_reason: str = ""
+    created_at: float = 0.0
+    updated_at: float = 0.0
+
+
+@dataclass(frozen=True)
+class AliasStats:
+    """全局用户主名与别名统计快照。"""
+
+    profiles: int = 0
+    active: int = 0
+    candidate: int = 0
+    rejected: int = 0
 
 
 @dataclass(frozen=True)

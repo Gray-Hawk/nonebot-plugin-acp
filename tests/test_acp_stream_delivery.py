@@ -449,7 +449,7 @@ class MessageTurnsStreamDedupeTests(unittest.IsolatedAsyncioTestCase):
             origin=MessageOrigin.human(), image_urls=[], is_bot=False, id=102,
         )
         fake_misc = SimpleNamespace(
-            group_profile_enabled=False,
+            custom_prompt_file="",
             transport_error_fallback_text="服务出错啦兜底文本",
         )
         with patch.object(message_turns, "load_misc_config", return_value=fake_misc), \
@@ -508,7 +508,7 @@ class MessageTurnsStreamDedupeTests(unittest.IsolatedAsyncioTestCase):
             user_id="1000000111", nickname="FixtureUser", content="干活吧",
             origin=MessageOrigin.human(), image_urls=[], is_bot=False, id=102,
         )
-        fake_misc = SimpleNamespace(group_profile_enabled=False, transport_error_fallback_text="")
+        fake_misc = SimpleNamespace(custom_prompt_file="", transport_error_fallback_text="")
         with patch.object(message_turns, "load_misc_config", return_value=fake_misc), \
              patch.object(message_turns, "send_text_with_media", side_effect=fake_send), \
              patch.object(message_turns.acp_client, "chat", side_effect=fake_chat):
@@ -566,13 +566,13 @@ class MessageTurnsStreamDedupeTests(unittest.IsolatedAsyncioTestCase):
                     origin=MessageOrigin.human(), image_urls=[], is_bot=False, id=109,
                 )
                 fake_misc = SimpleNamespace(
-                    group_profile_enabled=False,
+                    custom_prompt_file="",
                     transport_error_fallback_text="服务出错啦兜底文本",
                 )
                 with patch.object(message_turns, "load_misc_config", return_value=fake_misc), \
                      patch.object(message_turns, "send_text_with_media", side_effect=fake_send), \
                      patch.object(message_turns.acp_client, "chat", side_effect=fake_chat), \
-                     patch.object(message_turns, "build_group_profile_block", return_value=None):
+                     patch.object(message_turns, "build_custom_prompt_block", return_value=None):
                     await message_turns._run_reactive_turn(
                         bot=bot, target=object(), adapter_name="milky",
                         group_id=group_id, user_id="1000000111",

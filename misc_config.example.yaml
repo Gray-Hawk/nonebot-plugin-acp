@@ -7,8 +7,8 @@
 # 【单条历史文本截断字数】单条聊天记录在入库与拼装模型上下文时共用的最大字符数，默认 800（须为正整数，不支持 0 无限制）。
 history_text_max_chars: 800
 
-# 【启用群友画像注入】是否启用群档案注入与用户画像读写路由，默认 true；关闭不影响反馈规则等其他功能。
-group_profile_enabled: true
+# 【自定义附加提示词文件】群聊与私聊共用的自定义附加提示词文件路径；留空使用 <AGENT_PLUGIN_CUSTOM_DIR>/custom_prompt.md，文件内容为空或仅注释时不注入。
+custom_prompt_file: ''
 
 # 【启用本地表情库】本地表情库总开关，默认 false；开启后注册表情检索与预览工具，并在回复中解析“表情=ID”标记。重启生效。
 sticker_enabled: false

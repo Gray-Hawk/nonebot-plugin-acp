@@ -7,7 +7,7 @@ from .. import prompt_builder as _builder
 from .. import chat_config as _chat_config
 from ..chat_config import gemini_strict_mode
 from ..prompt_builder import (
-    _FILE_TOOL_GUIDANCE, _build_group_profile_routing_note, _build_private_profile_routing_note,
+    _FILE_TOOL_GUIDANCE,
     _private_protocol_block, _reactive_protocol_block, _render_session_context,
     _render_sticker_tool_guidance, render_message_context_head,
 )
@@ -33,7 +33,7 @@ def _tools():
 
 
 def strict_passive():
-    """Gemini 严格模式：单用户 passive 提示词（无会话头/身份/群档案/记忆路由）。
+    """Gemini 严格模式：单用户 passive 提示词（无会话头/身份/自定义附加提示词）。
 
     与入站门禁共用 ``chat_config.gemini_strict_mode()`` 启动期快照；普通文件
     说明保留，群文件工具说明与表情库按现有开关裁剪。
@@ -45,24 +45,20 @@ def strict_passive():
     return _blocks(protocol, guidance)
 
 
-def reactive(*, profile_block=None, group_profile_enabled=False, memory_root=None,
+def reactive(*, custom_prompt_block=None,
              adapter=None, group_id=None, self_id=None, self_nickname=None):
     core = _reactive_protocol_block()
     guidance = _tools()
     if adapter and self_id:
         guidance.append(_render_session_context(adapter=adapter, group_id=group_id,
                                                 self_id=self_id, self_nickname=self_nickname))
-    if profile_block and memory_root:
-        guidance.append(_build_group_profile_routing_note(memory_root))
-    elif group_profile_enabled and memory_root:
-        guidance.append(_build_private_profile_routing_note(memory_root))
-    if profile_block:
-        guidance.append(profile_block)
+    if custom_prompt_block:
+        guidance.append(custom_prompt_block)
     return _blocks(core, guidance)
 
 
 def passive(*, adapter, is_private, user_id, group_id, private_decision=False,
-            profile_block=None, group_profile_enabled=False, memory_root=None):
+            custom_prompt_block=None):
     if gemini_strict_mode():
         return strict_passive()
     core = render_message_context_head(adapter=adapter, is_private=is_private,
@@ -71,10 +67,6 @@ def passive(*, adapter, is_private, user_id, group_id, private_decision=False,
         core += '\n\n' + _private_protocol_block()
     guidance = [*_tools(), _render_session_context(adapter=adapter, group_id=group_id,
                                                    private_user_id=user_id if is_private else None)]
-    if profile_block and memory_root:
-        guidance.append(_build_group_profile_routing_note(memory_root))
-    if profile_block:
-        guidance.append(profile_block)
-    elif group_profile_enabled and is_private and memory_root:
-        guidance.append(_build_private_profile_routing_note(memory_root))
+    if custom_prompt_block:
+        guidance.append(custom_prompt_block)
     return _blocks(core, guidance)

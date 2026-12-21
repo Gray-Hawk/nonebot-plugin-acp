@@ -94,11 +94,13 @@ def scope_batch_rows(
     buf: list[str] = []
     buf_chars = 0
     last_mid = after_id
-    for mid, _uid, content, _is_bot in rows:
+    for mid, uid, content, is_bot in rows:
         body = extractable_message_body(content)
         if not body:
             continue
-        line = f'm:{mid} {body}'
+        role = 'bot' if is_bot else 'human'
+        speaker = f' u:{uid}' if uid else ''
+        line = f'm:{mid} {role}{speaker}: {body}'
         if buf and buf_chars + len(line) + 1 > max_chars:
             items.append(SummaryPageItem(last_mid, key, '\n'.join(buf)))
             buf = []
@@ -157,5 +159,9 @@ def source_catalog(store, refs, scope):
         targets = store.get_message_targets(batch)
         for mid, (adapter, group, user) in targets.items():
             if mid in ids and make_scope_key(adapter, group is None, user, group) == scope:
-                catalog[ids[mid]] = FactSource(message_id=ids[mid], scope=scope)
+                catalog[ids[mid]] = FactSource(
+                    message_id=ids[mid],
+                    scope=scope,
+                    speaker_id=str(user) if user else None,
+                )
     return catalog

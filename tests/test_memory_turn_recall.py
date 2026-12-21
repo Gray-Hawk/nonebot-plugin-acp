@@ -58,7 +58,7 @@ class _ChatReached(Exception):
 
 def _cfg() -> MagicMock:
     cfg = MagicMock()
-    cfg.group_profile_enabled = False
+    cfg.custom_prompt_file = ""
     cfg.sticker_vision_enabled = False
     cfg.history_message_limit = 5
     cfg.anchor_max_age_sec = 3600
@@ -86,7 +86,7 @@ class _TurnHarness(unittest.IsolatedAsyncioTestCase):
             "_current_delivery_generation": MagicMock(return_value=None),
             "_filter_current_rows": MagicMock(return_value=[]),
             "resolve_custom_dir": MagicMock(return_value=None),
-            "build_group_profile_block": MagicMock(return_value=""),
+            "build_custom_prompt_block": MagicMock(return_value=None),
             "build_media_address_index": MagicMock(return_value={}),
             "_collect_inline_image_urls": MagicMock(return_value=[]),
             "inline_image_frames": AsyncMock(return_value=[]),

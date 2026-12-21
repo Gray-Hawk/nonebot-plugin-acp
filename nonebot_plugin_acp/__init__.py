@@ -73,9 +73,11 @@ async def _startup():
     )
 
     from .core.config_reload import initialize_runtime_config
+    from .core.custom_prompt import ensure_custom_prompt_template
     from .core.sticker_library import ensure_sticker_library_template, init_sticker_feature
 
     initialize_runtime_config()
+    ensure_custom_prompt_template()
     init_sticker_feature()
     ensure_sticker_library_template()
     init_runtime_state()

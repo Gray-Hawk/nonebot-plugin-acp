@@ -26,12 +26,22 @@ except Exception:  # noqa: BLE001 - 无 NoneBot 时退化为标准日志
 
     logger = logging.getLogger("memory.store")
 
+from .aliases import (
+    DEFAULT_PROMOTE_WINDOWS,
+    MAX_ALIAS_CHARS,
+    alias_key,
+    is_forbidden_auto_alias,
+    normalize_alias,
+    normalize_user_id,
+)
 from .models import (
     REASON_NO_SOURCES,
     REASON_SOURCE_INCOMPLETE,
     REASON_SOURCE_SCOPE,
     SCHEMA_VERSION,
     AddResult,
+    AliasStats,
+    AliasStatus,
     Cursor,
     EnqueueResult,
     Fact,
@@ -50,6 +60,8 @@ from .models import (
     SummaryPage,
     SummaryRecord,
     SummaryStatus,
+    UserAlias,
+    UserProfile,
     normalize_text,
     sha256_raw_text,
 )
@@ -174,6 +186,43 @@ _SCHEMA = (
         text,
         tokenize = 'trigram'
     )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS user_profiles (
+        user_id TEXT PRIMARY KEY,
+        primary_name TEXT NOT NULL DEFAULT '',
+        locked INTEGER NOT NULL DEFAULT 0,
+        note TEXT NOT NULL DEFAULT '',
+        updated_at REAL NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS user_aliases (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        alias TEXT NOT NULL,
+        alias_norm TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'candidate',
+        source TEXT NOT NULL DEFAULT 'auto',
+        locked INTEGER NOT NULL DEFAULT 0,
+        confidence TEXT NOT NULL DEFAULT 'low',
+        hit_count INTEGER NOT NULL DEFAULT 1,
+        window_keys TEXT NOT NULL DEFAULT '[]',
+        source_groups TEXT NOT NULL DEFAULT '[]',
+        evidence_refs TEXT NOT NULL DEFAULT '[]',
+        reject_reason TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        UNIQUE (user_id, alias_norm)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS user_aliases_norm_status
+        ON user_aliases (alias_norm, status)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS user_aliases_user_status
+        ON user_aliases (user_id, status)
     """,
 )
 
@@ -1893,4 +1942,585 @@ class MemoryStore:
                 ),
                 summaries=scalar("SELECT COUNT(*) FROM compaction_summaries"),
                 cursors=scalar("SELECT COUNT(*) FROM ingestion_cursors"),
+            )
+
+    # ----------------------------------------------------- facts browsing
+    def list_scopes(self) -> list[str]:
+        """列出权威库中所有出现过的事实逻辑域。"""
+        with self._lock:
+            rows = self._db().execute(
+                "SELECT DISTINCT scope FROM facts ORDER BY scope ASC"
+            ).fetchall()
+        return [str(row["scope"]) for row in rows if row["scope"]]
+
+    def list_facts_page(
+        self,
+        *,
+        scope: str | None = None,
+        status: FactStatus | str | None = None,
+        query: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[Fact], int]:
+        """按域／状态／子串分页浏览事实列表，返回 ``(facts, total_count)``。"""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if scope:
+            clauses.append("scope = ?")
+            params.append(str(scope).strip())
+        if status is not None and str(status).strip():
+            clauses.append("status = ?")
+            params.append(_raw_value(status))
+        q = normalize_text(query)
+        if q:
+            clauses.append("(text LIKE ? OR subject_id LIKE ? OR fact_id LIKE ?)")
+            like = f"%{q}%"
+            params.extend([like, like, like])
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        lim = max(1, min(200, int(limit)))
+        off = max(0, int(offset))
+        with self._lock:
+            conn = self._db()
+            total_row = conn.execute(f"SELECT COUNT(*) FROM facts {where}", params).fetchone()
+            total = int(total_row[0] or 0) if total_row else 0
+            rows = conn.execute(
+                f"SELECT * FROM facts {where} ORDER BY updated_at DESC, seq DESC LIMIT ? OFFSET ?",
+                [*params, lim, off],
+            ).fetchall()
+        return [self._row_to_fact(row) for row in rows], total
+
+    # -------------------------------------------------- user profiles & aliases
+    @staticmethod
+    def _parse_json_list(raw: Any) -> tuple[str, ...]:
+        if not raw:
+            return ()
+        try:
+            parsed = json.loads(str(raw))
+        except ValueError:
+            return ()
+        if not isinstance(parsed, list):
+            return ()
+        return tuple(str(item) for item in parsed if str(item).strip())
+
+    @staticmethod
+    def _append_bounded(existing: tuple[str, ...], value: str | None, *, cap: int = 16) -> list[str]:
+        items = list(existing)
+        token = str(value or "").strip()
+        if token and token not in items:
+            items.append(token)
+        if len(items) > cap:
+            items = items[-cap:]
+        return items
+
+    @staticmethod
+    def _row_to_user_profile(row: Any) -> UserProfile:
+        return UserProfile(
+            user_id=str(row["user_id"]),
+            primary_name=str(row["primary_name"] or ""),
+            locked=bool(row["locked"]),
+            note=str(row["note"] or ""),
+            updated_at=float(row["updated_at"] or 0.0),
+        )
+
+    @classmethod
+    def _row_to_user_alias(cls, row: Any) -> UserAlias:
+        return UserAlias(
+            user_id=str(row["user_id"]),
+            alias=str(row["alias"]),
+            alias_norm=str(row["alias_norm"]),
+            status=AliasStatus(str(row["status"])),
+            source=str(row["source"] or "auto"),
+            locked=bool(row["locked"]),
+            confidence=str(row["confidence"] or "low"),
+            hit_count=int(row["hit_count"] or 0),
+            window_keys=cls._parse_json_list(row["window_keys"]),
+            source_groups=cls._parse_json_list(row["source_groups"]),
+            evidence_refs=cls._parse_json_list(row["evidence_refs"]),
+            reject_reason=str(row["reject_reason"] or ""),
+            created_at=float(row["created_at"] or 0.0),
+            updated_at=float(row["updated_at"] or 0.0),
+        )
+
+    def get_user_profile(self, user_id: str) -> UserProfile | None:
+        uid = normalize_user_id(user_id)
+        if not uid:
+            return None
+        with self._lock:
+            row = self._db().execute(
+                "SELECT * FROM user_profiles WHERE user_id = ?", (uid,)
+            ).fetchone()
+        return None if row is None else self._row_to_user_profile(row)
+
+    def list_user_profiles(
+        self,
+        *,
+        query: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> list[UserProfile]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        q = normalize_text(query)
+        if q:
+            clauses.append("(user_id LIKE ? OR primary_name LIKE ? OR note LIKE ?)")
+            like = f"%{q}%"
+            params.extend([like, like, like])
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        lim = max(1, min(500, int(limit)))
+        off = max(0, int(offset))
+        with self._lock:
+            rows = self._db().execute(
+                f"SELECT * FROM user_profiles {where} ORDER BY updated_at DESC, user_id ASC LIMIT ? OFFSET ?",
+                [*params, lim, off],
+            ).fetchall()
+        return [self._row_to_user_profile(row) for row in rows]
+
+    def primary_name_map(self) -> dict[str, str]:
+        """返回所有非空 ``user_id -> primary_name`` 映射，供行头快速渲染。"""
+        with self._lock:
+            rows = self._db().execute(
+                "SELECT user_id, primary_name FROM user_profiles WHERE primary_name != ''"
+            ).fetchall()
+        return {str(row["user_id"]): str(row["primary_name"]) for row in rows}
+
+    def upsert_user_profile(
+        self,
+        user_id: str,
+        *,
+        primary_name: str | None = None,
+        locked: bool | None = None,
+        note: str | None = None,
+        force: bool = True,
+        now: float | None = None,
+    ) -> UserProfile:
+        """创建或更新全局用户展示主名；人工锁定条目仅在 ``force=True`` 时可改写。"""
+        uid = normalize_user_id(user_id)
+        if not uid:
+            raise ValueError("user_id is required")
+        stamp = float(now if now is not None else time.time())
+        with self._lock, self._db() as conn:
+            existing = conn.execute(
+                "SELECT * FROM user_profiles WHERE user_id = ?", (uid,)
+            ).fetchone()
+            if existing is not None:
+                if bool(existing["locked"]) and not force:
+                    return self._row_to_user_profile(existing)
+                new_name = (
+                    normalize_alias(primary_name)[:MAX_ALIAS_CHARS]
+                    if primary_name is not None
+                    else str(existing["primary_name"] or "")
+                )
+                new_locked = bool(locked) if locked is not None else bool(existing["locked"])
+                new_note = normalize_text(note)[:200] if note is not None else str(existing["note"] or "")
+                conn.execute(
+                    """
+                    UPDATE user_profiles
+                       SET primary_name = ?, locked = ?, note = ?, updated_at = ?
+                     WHERE user_id = ?
+                    """,
+                    (new_name, 1 if new_locked else 0, new_note, stamp, uid),
+                )
+            else:
+                new_name = normalize_alias(primary_name)[:MAX_ALIAS_CHARS] if primary_name is not None else ""
+                new_locked = bool(locked) if locked is not None else False
+                new_note = normalize_text(note)[:200] if note is not None else ""
+                conn.execute(
+                    """
+                    INSERT INTO user_profiles(user_id, primary_name, locked, note, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (uid, new_name, 1 if new_locked else 0, new_note, stamp),
+                )
+            row = conn.execute(
+                "SELECT * FROM user_profiles WHERE user_id = ?", (uid,)
+            ).fetchone()
+        return self._row_to_user_profile(row)
+
+    def delete_user_profile(self, user_id: str) -> bool:
+        uid = normalize_user_id(user_id)
+        if not uid:
+            return False
+        with self._lock, self._db() as conn:
+            cursor = conn.execute("DELETE FROM user_profiles WHERE user_id = ?", (uid,))
+        return cursor.rowcount > 0
+
+    def get_alias(self, user_id: str, alias: str) -> UserAlias | None:
+        uid = normalize_user_id(user_id)
+        norm = alias_key(alias)
+        if not uid or not norm:
+            return None
+        with self._lock:
+            row = self._db().execute(
+                "SELECT * FROM user_aliases WHERE user_id = ? AND alias_norm = ?",
+                (uid, norm),
+            ).fetchone()
+        return None if row is None else self._row_to_user_alias(row)
+
+    def observe_alias(
+        self,
+        user_id: str,
+        alias: str,
+        *,
+        window_key: str,
+        source_group: str | None = None,
+        evidence_ref: str | None = None,
+        self_claimed: bool = False,
+        promote_threshold: int = DEFAULT_PROMOTE_WINDOWS,
+        now: float | None = None,
+    ) -> UserAlias | None:
+        """抽取器观测到一条用户别名：按跨窗口门槛／本人自称转正，尊重拉黑与人工锁。
+
+        返回写入或更新后的记录；被黑名单、同群泛称冲突、拉黑态或人工锁拦截时返回 ``None``。
+        """
+        uid = normalize_user_id(user_id)
+        clean = normalize_alias(alias)
+        norm = alias_key(clean)
+        if not uid or not norm or is_forbidden_auto_alias(clean):
+            return None
+        stamp = float(now if now is not None else time.time())
+        group_tag = str(source_group or "").strip()
+        win_tag = str(window_key or "").strip() or f"ts:{int(stamp // 86400)}"
+        threshold = max(1, int(promote_threshold))
+
+        with self._lock, self._db() as conn:
+            existing = conn.execute(
+                "SELECT * FROM user_aliases WHERE user_id = ? AND alias_norm = ?",
+                (uid, norm),
+            ).fetchone()
+            if existing is not None:
+                cur = self._row_to_user_alias(existing)
+                # 已被本人/管理员否掉或人工锁定的条目，抽取器一律不覆盖。
+                if cur.status is AliasStatus.REJECTED or cur.locked:
+                    return None
+                windows = self._append_bounded(cur.window_keys, win_tag)
+                groups = self._append_bounded(cur.source_groups, group_tag)
+                refs = self._append_bounded(cur.evidence_refs, evidence_ref)
+                new_status = cur.status
+                if cur.status is AliasStatus.CANDIDATE:
+                    if self_claimed or len(windows) >= threshold:
+                        if not self._has_same_group_collision(conn, norm, uid, group_tag):
+                            new_status = AliasStatus.ACTIVE
+                new_hits = cur.hit_count + (1 if win_tag not in cur.window_keys else 0)
+                conn.execute(
+                    """
+                    UPDATE user_aliases
+                       SET alias = ?, status = ?, hit_count = ?, window_keys = ?,
+                           source_groups = ?, evidence_refs = ?, updated_at = ?
+                     WHERE user_id = ? AND alias_norm = ?
+                    """,
+                    (
+                        clean,
+                        new_status.value,
+                        new_hits,
+                        json.dumps(windows, ensure_ascii=False),
+                        json.dumps(groups, ensure_ascii=False),
+                        json.dumps(refs, ensure_ascii=False),
+                        stamp,
+                        uid,
+                        norm,
+                    ),
+                )
+            else:
+                # 同群里同一个词已挂在别的人名下时，不录入（排除同群泛称）。
+                if self._has_same_group_collision(conn, norm, uid, group_tag):
+                    return None
+                status = (
+                    AliasStatus.ACTIVE
+                    if (self_claimed or threshold <= 1)
+                    else AliasStatus.CANDIDATE
+                )
+                windows = [win_tag]
+                groups = [group_tag] if group_tag else []
+                refs = [str(evidence_ref).strip()] if str(evidence_ref or "").strip() else []
+                conn.execute(
+                    """
+                    INSERT INTO user_aliases(
+                        user_id, alias, alias_norm, status, source, locked, confidence,
+                        hit_count, window_keys, source_groups, evidence_refs,
+                        reject_reason, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, 'auto', 0, 'low', 1, ?, ?, ?, '', ?, ?)
+                    """,
+                    (
+                        uid,
+                        clean,
+                        norm,
+                        status.value,
+                        json.dumps(windows, ensure_ascii=False),
+                        json.dumps(groups, ensure_ascii=False),
+                        json.dumps(refs, ensure_ascii=False),
+                        stamp,
+                        stamp,
+                    ),
+                )
+            row = conn.execute(
+                "SELECT * FROM user_aliases WHERE user_id = ? AND alias_norm = ?",
+                (uid, norm),
+            ).fetchone()
+        return None if row is None else self._row_to_user_alias(row)
+
+    @classmethod
+    def _has_same_group_collision(
+        cls,
+        conn: sqlite3.Connection,
+        alias_norm: str,
+        user_id: str,
+        source_group: str,
+    ) -> bool:
+        """同群中若该别名已指向其他用户（active 或 candidate），判定为同群泛称冲突。"""
+        if not source_group:
+            return False
+        rows = conn.execute(
+            """
+            SELECT user_id, source_groups FROM user_aliases
+             WHERE alias_norm = ? AND user_id != ? AND status IN ('active', 'candidate')
+            """,
+            (alias_norm, user_id),
+        ).fetchall()
+        for row in rows:
+            groups = cls._parse_json_list(row["source_groups"])
+            if source_group in groups:
+                return True
+        return False
+
+    def reject_alias(
+        self,
+        user_id: str,
+        alias: str,
+        *,
+        reason: str = "",
+        evidence_ref: str | None = None,
+        force: bool = False,
+        now: float | None = None,
+    ) -> UserAlias | None:
+        """把某用户的某别名标为 rejected（拉黑防复录）。
+
+        人工锁定条目在 ``force=False`` 时不被抽取器改删（返回 ``None``）。
+        如果原表尚无该条，也写入一条 ``rejected`` 墓碑记录，阻止后续再自动录入。
+        """
+        uid = normalize_user_id(user_id)
+        clean = normalize_alias(alias)
+        norm = alias_key(clean)
+        if not uid or not norm:
+            return None
+        stamp = float(now if now is not None else time.time())
+        clean_reason = normalize_text(reason)[:200]
+        with self._lock, self._db() as conn:
+            existing = conn.execute(
+                "SELECT * FROM user_aliases WHERE user_id = ? AND alias_norm = ?",
+                (uid, norm),
+            ).fetchone()
+            if existing is not None:
+                cur = self._row_to_user_alias(existing)
+                if cur.locked and not force:
+                    return None
+                refs = self._append_bounded(cur.evidence_refs, evidence_ref)
+                conn.execute(
+                    """
+                    UPDATE user_aliases
+                       SET status = 'rejected', reject_reason = ?, evidence_refs = ?,
+                           locked = CASE WHEN ? THEN 1 ELSE locked END,
+                           updated_at = ?
+                     WHERE user_id = ? AND alias_norm = ?
+                    """,
+                    (
+                        clean_reason or cur.reject_reason,
+                        json.dumps(refs, ensure_ascii=False),
+                        1 if force else 0,
+                        stamp,
+                        uid,
+                        norm,
+                    ),
+                )
+            else:
+                refs = [str(evidence_ref).strip()] if str(evidence_ref or "").strip() else []
+                conn.execute(
+                    """
+                    INSERT INTO user_aliases(
+                        user_id, alias, alias_norm, status, source, locked, confidence,
+                        hit_count, window_keys, source_groups, evidence_refs,
+                        reject_reason, created_at, updated_at
+                    ) VALUES (?, ?, ?, 'rejected', ?, ?, ?, 0, '[]', '[]', ?, ?, ?, ?)
+                    """,
+                    (
+                        uid,
+                        clean[:MAX_ALIAS_CHARS],
+                        norm[:MAX_ALIAS_CHARS],
+                        "manual" if force else "auto",
+                        1 if force else 0,
+                        "high" if force else "low",
+                        json.dumps(refs, ensure_ascii=False),
+                        clean_reason,
+                        stamp,
+                        stamp,
+                    ),
+                )
+            row = conn.execute(
+                "SELECT * FROM user_aliases WHERE user_id = ? AND alias_norm = ?",
+                (uid, norm),
+            ).fetchone()
+        return None if row is None else self._row_to_user_alias(row)
+
+    def set_alias_manual(
+        self,
+        user_id: str,
+        alias: str,
+        *,
+        status: AliasStatus | str = AliasStatus.ACTIVE,
+        locked: bool = True,
+        confidence: str | None = None,
+        source_groups: Sequence[str] | None = None,
+        reason: str = "",
+        now: float | None = None,
+    ) -> UserAlias:
+        """人工（nb-acp／迁移）创建或修改一条别名记录，默认高置信并锁定。"""
+        uid = normalize_user_id(user_id)
+        clean = normalize_alias(alias)
+        norm = alias_key(clean)
+        if not uid:
+            raise ValueError("user_id is required")
+        if not clean or len(clean) > MAX_ALIAS_CHARS:
+            raise ValueError(f"alias must be 1..{MAX_ALIAS_CHARS} chars")
+        st = AliasStatus(str(_raw_value(status)))
+        conf = str(confidence or ("high" if locked else "low")).strip().lower()
+        if conf not in {"low", "high"}:
+            raise ValueError("confidence must be 'low' or 'high'")
+        stamp = float(now if now is not None else time.time())
+        clean_reason = normalize_text(reason)[:200]
+        with self._lock, self._db() as conn:
+            existing = conn.execute(
+                "SELECT * FROM user_aliases WHERE user_id = ? AND alias_norm = ?",
+                (uid, norm),
+            ).fetchone()
+            if existing is not None:
+                cur = self._row_to_user_alias(existing)
+                groups = (
+                    [str(g).strip() for g in source_groups if str(g).strip()][:16]
+                    if source_groups is not None
+                    else list(cur.source_groups)
+                )
+                conn.execute(
+                    """
+                    UPDATE user_aliases
+                       SET alias = ?, status = ?, source = 'manual', locked = ?,
+                           confidence = ?, source_groups = ?, reject_reason = ?,
+                           updated_at = ?
+                     WHERE user_id = ? AND alias_norm = ?
+                    """,
+                    (
+                        clean,
+                        st.value,
+                        1 if locked else 0,
+                        conf,
+                        json.dumps(groups, ensure_ascii=False),
+                        clean_reason if st is AliasStatus.REJECTED else "",
+                        stamp,
+                        uid,
+                        norm,
+                    ),
+                )
+            else:
+                groups = (
+                    [str(g).strip() for g in source_groups if str(g).strip()][:16]
+                    if source_groups is not None
+                    else []
+                )
+                conn.execute(
+                    """
+                    INSERT INTO user_aliases(
+                        user_id, alias, alias_norm, status, source, locked, confidence,
+                        hit_count, window_keys, source_groups, evidence_refs,
+                        reject_reason, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, 'manual', ?, ?, 1, '[]', ?, '[]', ?, ?, ?)
+                    """,
+                    (
+                        uid,
+                        clean,
+                        norm,
+                        st.value,
+                        1 if locked else 0,
+                        conf,
+                        json.dumps(groups, ensure_ascii=False),
+                        clean_reason if st is AliasStatus.REJECTED else "",
+                        stamp,
+                        stamp,
+                    ),
+                )
+            row = conn.execute(
+                "SELECT * FROM user_aliases WHERE user_id = ? AND alias_norm = ?",
+                (uid, norm),
+            ).fetchone()
+        return self._row_to_user_alias(row)
+
+    def delete_alias(self, user_id: str, alias: str) -> bool:
+        """物理删除一条别名记录。"""
+        uid = normalize_user_id(user_id)
+        norm = alias_key(alias)
+        if not uid or not norm:
+            return False
+        with self._lock, self._db() as conn:
+            cursor = conn.execute(
+                "DELETE FROM user_aliases WHERE user_id = ? AND alias_norm = ?",
+                (uid, norm),
+            )
+        return cursor.rowcount > 0
+
+    def list_aliases(
+        self,
+        *,
+        user_id: str | None = None,
+        status: AliasStatus | str | None = None,
+        query: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> list[UserAlias]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if user_id:
+            clauses.append("user_id = ?")
+            params.append(normalize_user_id(user_id))
+        if status is not None and str(status).strip():
+            clauses.append("status = ?")
+            params.append(str(_raw_value(status)))
+        q = normalize_text(query)
+        if q:
+            clauses.append("(user_id LIKE ? OR alias LIKE ? OR alias_norm LIKE ?)")
+            like = f"%{q}%"
+            params.extend([like, like, f"%{q.casefold()}%"])
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        lim = max(1, min(500, int(limit)))
+        off = max(0, int(offset))
+        with self._lock:
+            rows = self._db().execute(
+                f"SELECT * FROM user_aliases {where} ORDER BY updated_at DESC, seq DESC LIMIT ? OFFSET ?",
+                [*params, lim, off],
+            ).fetchall()
+        return [self._row_to_user_alias(row) for row in rows]
+
+    def active_aliases_for_matching(self) -> tuple[list[UserAlias], dict[str, UserProfile]]:
+        """一次性读出活跃别名与主名表，供本轮正文按需匹配。"""
+        with self._lock:
+            conn = self._db()
+            alias_rows = conn.execute(
+                "SELECT * FROM user_aliases WHERE status = 'active' ORDER BY seq ASC"
+            ).fetchall()
+            profile_rows = conn.execute("SELECT * FROM user_profiles").fetchall()
+        aliases = [self._row_to_user_alias(row) for row in alias_rows]
+        profiles = {
+            str(row["user_id"]): self._row_to_user_profile(row) for row in profile_rows
+        }
+        return aliases, profiles
+
+    def alias_stats(self) -> AliasStats:
+        with self._lock:
+            conn = self._db()
+
+            def scalar(sql: str, params: Sequence[Any] = ()) -> int:
+                row = conn.execute(sql, params).fetchone()
+                return int(row[0] or 0) if row else 0
+
+            return AliasStats(
+                profiles=scalar("SELECT COUNT(*) FROM user_profiles WHERE primary_name != ''"),
+                active=scalar("SELECT COUNT(*) FROM user_aliases WHERE status = 'active'"),
+                candidate=scalar("SELECT COUNT(*) FROM user_aliases WHERE status = 'candidate'"),
+                rejected=scalar("SELECT COUNT(*) FROM user_aliases WHERE status = 'rejected'"),
             )

@@ -22,7 +22,7 @@ class MiscConfig:
     """
 
     history_text_max_chars: int = 800
-    group_profile_enabled: bool = True
+    custom_prompt_file: str = ""
     sticker_enabled: bool = False  # 本地表情库总开关，重启生效
     max_length: int = 4000
     transport_error_fallback_text: str = ""
@@ -40,7 +40,7 @@ class MiscConfig:
 def parse_misc_config(doc: dict) -> MiscConfig:
     return MiscConfig(
         history_text_max_chars=int_field(doc, "history_text_max_chars", 800, min_v=1),
-        group_profile_enabled=bool_field(doc, "group_profile_enabled", True),
+        custom_prompt_file=str_field(doc, "custom_prompt_file", ""),
         sticker_enabled=bool_field(doc, "sticker_enabled", False),
         max_length=int_field(doc, "max_length", 4000, min_v=1),
         transport_error_fallback_text=str_field(doc, "transport_error_fallback_text", ""),

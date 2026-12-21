@@ -312,7 +312,7 @@ class _ReactiveHarness(unittest.IsolatedAsyncioTestCase):
         _publish_fixture_result(tracker, result, ("onebotv11", "group:g1"))
         calls = {"send": [], "settle": [], "history": [], "files": [], "control": {}}
         cfg = MagicMock(reply_segment_interval_sec=0.0)
-        cfg.group_profile_enabled = False
+        cfg.custom_prompt_file = ""
         cfg.sticker_vision_enabled = False
         cfg.history_message_limit = 5
         # 锚控制路径要拿真实数值算超龄；MagicMock 参与 `>` 比较会直接 TypeError。
@@ -349,7 +349,7 @@ class _ReactiveHarness(unittest.IsolatedAsyncioTestCase):
             "_current_delivery_generation": MagicMock(return_value=None),
             "_filter_current_rows": MagicMock(return_value=[]),
             "resolve_custom_dir": MagicMock(return_value=None),
-            "build_group_profile_block": MagicMock(return_value=""),
+            "build_custom_prompt_block": MagicMock(return_value=None),
             "get_bot_nickname": AsyncMock(return_value="nano"),
             "split_unpushed_messages": MagicMock(return_value=([], None)),
             "ActiveSession": MagicMock(return_value=SimpleNamespace(
@@ -487,7 +487,7 @@ class _PassiveHarness(unittest.IsolatedAsyncioTestCase):
         _publish_fixture_result(tracker, result, ("onebotv11", "private:u1" if is_private else f"group:{group_id}"))
         calls = {"send": [], "settle": [], "history": [], "files": [], "heal": []}
         cfg = MagicMock(reply_segment_interval_sec=0.0)
-        cfg.group_profile_enabled = False
+        cfg.custom_prompt_file = ""
         cfg.sticker_vision_enabled = False
         cfg.history_message_limit = 5
         cfg.sticker_enabled = False
@@ -527,7 +527,7 @@ class _PassiveHarness(unittest.IsolatedAsyncioTestCase):
             "_current_delivery_generation": MagicMock(return_value=None),
             "_filter_current_rows": MagicMock(return_value=[]),
             "resolve_custom_dir": MagicMock(return_value=None),
-            "build_group_profile_block": MagicMock(return_value=""),
+            "build_custom_prompt_block": MagicMock(return_value=None),
             "build_media_address_index": MagicMock(return_value={}),
             "_collect_inline_image_urls": MagicMock(return_value=[]),
             "inline_image_frames": AsyncMock(return_value=[]),

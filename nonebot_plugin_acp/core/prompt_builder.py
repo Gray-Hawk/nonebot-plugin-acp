@@ -72,7 +72,7 @@ def _current_time_str() -> str:
 
 def _sanitize_tag_text(text: str) -> str:
     """标签内嵌文本的定界符加固：半角 ()[]=: 全角化（同引用归属标签的 _label_safe
-    思路）——身份表正主名是人手维护的 CSV 字段，混入结构字符会伪造标签边界；
+    思路）——展示主名称可能含特殊字符，混入结构字符会伪造标签边界；
     `=` 是标签字段分隔符，必须一并拆掉。"""
     for half, full in (("(", "\uff08"), (")", "\uff09"), ("[", "\uff3b"),
                        ("]", "\uff3d"), (":", "\uff1a"), ("=", "\uff1d")):
@@ -309,29 +309,6 @@ def _render_sticker_tool_guidance() -> str:
     lines.append(header)
     lines.extend(_format_sticker_entry_line(entry) for entry in shown)
     return "\n".join(lines)
-
-# 本部署补丁: 群档案启用时的记忆写入路由提示。
-# 路径根需动态跟随 agent_custom_dir 配置，不能写死。
-def _build_group_profile_routing_note(memory_root: str) -> str:
-    """群聊版路由提示：三层落点 + 身份索引，路径根动态跟随配置。"""
-    return (
-        "【群记忆写入路由】按内容性质选落点：\n"
-        f"- 普通用户个人画像（外貌、性格、互动约定）→ write_file 写 {memory_root}/people/<QQ号>.md。\n"
-        "- 群层面（群规、生态、bot 名单、群梗、群友昵称变动）→ write_file 写同根路径 groups/<群号>.md。\n"
-        "- 主人/管理员的通用偏好、跨场景技术/环境事实 → memory 工具写全局库。\n"
-        "- 身份索引：查画像前先查同根路径 identities.csv 定位主档（merged 小号归并主档），再读 people/<主档QQ>.md。"
-    )
-
-
-def _build_private_profile_routing_note(memory_root: str) -> str:
-    """私聊版路由提示：两层落点（无群层面）+ 身份索引，路径根动态跟随配置。"""
-    return (
-        "【记忆写入路由】按内容性质选落点：\n"
-        f"- 普通用户个人画像（外貌、性格、互动约定）→ write_file 写 {memory_root}/people/<QQ号>.md。\n"
-        "- 主人/管理员的通用偏好、跨场景技术/环境事实 → memory 工具写全局库。\n"
-        "- 身份索引：查画像前先查同根路径 identities.csv 定位主档（merged 小号归并主档），再读 people/<主档QQ>.md。"
-    )
-
 
 def _render_session_context(
     *,

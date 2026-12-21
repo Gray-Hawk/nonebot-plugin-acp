@@ -22,6 +22,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+from .aliases import (
+    match_aliases_in_text,
+    normalize_user_id,
+    render_alias_hint_block,
+)
 from .embedding import (
     DEFAULT_MODEL_NAME,
     DEFAULT_TIMEOUT_SECONDS,
@@ -40,9 +45,12 @@ from .extract import (
 )
 from .ingest import MemoryIngestor, SummarySource
 from .models import (
+    AliasStatus,
+    FactDraft,
     FactKind,
     FactSource,
     FactStatus,
+    FactVisibility,
     Job,
     JobKind,
     JobStatus,
@@ -370,6 +378,7 @@ class MemoryService:
                 self._extractor,
                 min_confidence=self._config.min_confidence,
                 source_resolver=source_resolver,
+                admin_ids_resolver=self._default_admin_ids,
                 clock=self._clock,
                 max_active=self._config.hard_capacity_limit,
             )
@@ -968,6 +977,58 @@ class MemoryService:
             logger.info("memory: post-ingest drain failed", exc_info=True)
         return report
 
+    def resolve_primary_name(self, user_id: str) -> str | None:
+        """同步解析发言者展示主名（行头显示用）；未启动、无记录或异常均静默回 None。"""
+        if not self._started or self._store is None:
+            return None
+        getter = getattr(self._store, "get_user_profile", None)
+        if not callable(getter):
+            return None
+        try:
+            profile = getter(normalize_user_id(user_id))
+        except Exception:  # noqa: BLE001 - 行头渲染热路径绝不抛错
+            return None
+        if profile is None or not str(profile.primary_name or "").strip():
+            return None
+        return str(profile.primary_name).strip()
+
+    async def build_alias_hint_block(self, text: str) -> str:
+        """按本轮聊天正文按需匹配活跃别名，返回精简对照块；无命中或未启动返回空串。"""
+        if not self._started or self._store is None:
+            return ""
+        body = str(text or "").strip()
+        if not body:
+            return ""
+        fetcher = getattr(self._store, "active_aliases_for_matching", None)
+        if not callable(fetcher):
+            return ""
+        try:
+            aliases, profiles = await asyncio.to_thread(fetcher)
+            matches = match_aliases_in_text(body, aliases, profiles)
+            return render_alias_hint_block(matches)
+        except Exception as exc:  # noqa: BLE001 - 别名匹配失败不影响聊天
+            logger.info("memory: alias hint skipped ({})", type(exc).__name__)
+            return ""
+
+    @staticmethod
+    def _default_admin_ids() -> frozenset[str]:
+        """从 user_lists 提取全部主人与管理员裸 ID，供抽取器校验别名纠偏权限。"""
+        try:
+            from ..core.user_lists import load_user_lists
+
+            cfg = load_user_lists()
+        except Exception:  # noqa: BLE001 - 离线/测试无配置时返回空集
+            return frozenset()
+        ids: set[str] = set()
+        for entry in (*getattr(cfg, "master_users", ()), *getattr(cfg, "admin_users", ())):
+            raw = str(entry or "").strip()
+            if not raw:
+                continue
+            bare = raw.rsplit(":", 1)[-1].strip()
+            if bare:
+                ids.add(bare)
+        return frozenset(ids)
+
     # ----------------------------------------------------------------- admin
     async def status(self) -> dict[str, Any]:
         if self._store is None:
@@ -1003,6 +1064,10 @@ class MemoryService:
             version = self._index.active_collection if self._index is not None else None
         except Exception:  # noqa: BLE001 - 索引未初始化
             version = None
+        alias_stats_fn = getattr(self._store, "alias_stats", None)
+        alias_stats = alias_stats_fn() if callable(alias_stats_fn) else None
+        list_scopes_fn = getattr(self._store, "list_scopes", None)
+        scopes = list_scopes_fn() if callable(list_scopes_fn) else []
         return {
             "facts": {
                 "total": stats.active + stats.quarantined + stats.retracted,
@@ -1011,6 +1076,13 @@ class MemoryService:
                 "retracted": stats.retracted,
                 "indexed": stats.indexed,
             },
+            "aliases": {
+                "profiles": alias_stats.profiles if alias_stats is not None else 0,
+                "active": alias_stats.active if alias_stats is not None else 0,
+                "candidate": alias_stats.candidate if alias_stats is not None else 0,
+                "rejected": alias_stats.rejected if alias_stats is not None else 0,
+            },
+            "scopes": scopes,
             "jobs": {
                 "pending": jobs.get(JobStatus.PENDING.value, 0),
                 "running": jobs.get(JobStatus.RUNNING.value, 0),
@@ -1190,6 +1262,282 @@ class MemoryService:
 
     def _delete_sync(self, fact_id: str) -> bool:
         return self._store.delete_fact(fact_id)
+
+    async def list_facts(
+        self,
+        *,
+        scope: str | None = None,
+        status: str | None = None,
+        query: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        if self._store is None:
+            return {"items": [], "total": 0, "scopes": []}
+        return await asyncio.to_thread(
+            self._list_facts_sync,
+            scope=scope,
+            status=status,
+            query=query,
+            limit=limit,
+            offset=offset,
+        )
+
+    def _list_facts_sync(
+        self,
+        *,
+        scope: str | None,
+        status: str | None,
+        query: str | None,
+        limit: int,
+        offset: int,
+    ) -> dict[str, Any]:
+        facts, total = self._store.list_facts_page(
+            scope=scope, status=status, query=query, limit=limit, offset=offset
+        )
+        scopes = self._store.list_scopes()
+        return {
+            "items": [
+                {
+                    "fact_id": f.fact_id,
+                    "scope": f.scope,
+                    "subject_id": f.subject_id,
+                    "kind": f.kind.value,
+                    "text": f.text,
+                    "confidence": f.confidence,
+                    "status": f.status.value,
+                    "status_reason": f.status_reason,
+                    "visibility": f.visibility,
+                    "revision": f.revision,
+                    "indexed_at": f.indexed_at,
+                    "created_at": f.created_at,
+                    "updated_at": f.updated_at,
+                    "recall_count": f.recall_count,
+                }
+                for f in facts
+            ],
+            "total": total,
+            "scopes": scopes,
+        }
+
+    async def create_fact(
+        self,
+        *,
+        scope: str,
+        kind: str,
+        text: str,
+        subject_id: str | None = None,
+        visibility: str = "private",
+        sources: Sequence[Mapping[str, Any]] | Sequence[FactSource] = (),
+        confidence: float = 0.95,
+    ) -> dict[str, Any]:
+        """管理面手工新增一条原子事实并立刻入队嵌入。"""
+        result = await self._submit(
+            self._create_fact_sync,
+            scope=str(scope).strip(),
+            kind=str(kind).strip(),
+            text=str(text).strip(),
+            subject_id=subject_id,
+            visibility=str(visibility or "private").strip(),
+            sources=tuple(sources or ()),
+            confidence=float(confidence),
+        )
+        await self.drain_jobs(limit=8)
+        fact = result.fact
+        if fact is None:
+            raise MemoryStoreError("capacity_limit_reached")
+        return {
+            "created": result.created,
+            "fact_id": fact.fact_id,
+            "scope": fact.scope,
+            "status": fact.status.value,
+            "revision": fact.revision,
+        }
+
+    def _create_fact_sync(
+        self,
+        *,
+        scope: str,
+        kind: str,
+        text: str,
+        subject_id: str | None,
+        visibility: str,
+        sources: Sequence[Any],
+        confidence: float,
+    ) -> Any:
+        parsed = [_as_fact_source(item, default_scope=scope) for item in sources]
+        if not parsed:
+            parsed = [
+                FactSource(
+                    message_id=f"manual:{int(self._clock() * 1000)}",
+                    scope=scope,
+                    source_kind="manual",
+                )
+            ]
+        sub = str(subject_id).strip() if subject_id is not None and str(subject_id).strip() else None
+        if sub is not None and sub.isdigit():
+            sub = f"u:{sub}"
+        draft = FactDraft(
+            scope=scope,
+            kind=kind,
+            text=text,
+            subject_id=sub,
+            confidence=confidence,
+            sources=tuple(parsed),
+            visibility=visibility,
+        )
+        return self._store.add_fact(draft, max_active=self._config.hard_capacity_limit)
+
+    async def list_aliases(
+        self,
+        *,
+        user_id: str | None = None,
+        status: str | None = None,
+        query: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        if self._store is None:
+            return {
+                "profiles": [],
+                "aliases": [],
+                "stats": {"profiles": 0, "active": 0, "candidate": 0, "rejected": 0},
+            }
+        return await asyncio.to_thread(
+            self._list_aliases_sync,
+            user_id=user_id,
+            status=status,
+            query=query,
+            limit=limit,
+            offset=offset,
+        )
+
+    def _list_aliases_sync(
+        self,
+        *,
+        user_id: str | None,
+        status: str | None,
+        query: str | None,
+        limit: int,
+        offset: int,
+    ) -> dict[str, Any]:
+        profiles = (
+            [p]
+            if user_id and (p := self._store.get_user_profile(user_id)) is not None
+            else (
+                []
+                if user_id
+                else self._store.list_user_profiles(query=query, limit=limit, offset=offset)
+            )
+        )
+        aliases = self._store.list_aliases(
+            user_id=user_id, status=status, query=query, limit=limit, offset=offset
+        )
+        stats = self._store.alias_stats()
+        return {
+            "profiles": [
+                {
+                    "user_id": p.user_id,
+                    "primary_name": p.primary_name,
+                    "locked": p.locked,
+                    "note": p.note,
+                    "updated_at": p.updated_at,
+                }
+                for p in profiles
+            ],
+            "aliases": [
+                {
+                    "user_id": a.user_id,
+                    "alias": a.alias,
+                    "alias_norm": a.alias_norm,
+                    "status": a.status.value,
+                    "source": a.source,
+                    "locked": a.locked,
+                    "confidence": a.confidence,
+                    "hit_count": a.hit_count,
+                    "window_keys": list(a.window_keys),
+                    "source_groups": list(a.source_groups),
+                    "evidence_refs": list(a.evidence_refs),
+                    "reject_reason": a.reject_reason,
+                    "created_at": a.created_at,
+                    "updated_at": a.updated_at,
+                }
+                for a in aliases
+            ],
+            "stats": {
+                "profiles": stats.profiles,
+                "active": stats.active,
+                "candidate": stats.candidate,
+                "rejected": stats.rejected,
+            },
+        }
+
+    async def upsert_user_profile(
+        self,
+        user_id: str,
+        *,
+        primary_name: str | None = None,
+        locked: bool | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        profile = await self._submit(
+            self._store.upsert_user_profile,
+            user_id,
+            primary_name=primary_name,
+            locked=locked,
+            note=note,
+            force=True,
+            now=self._clock(),
+        )
+        return {
+            "user_id": profile.user_id,
+            "primary_name": profile.primary_name,
+            "locked": profile.locked,
+            "note": profile.note,
+            "updated_at": profile.updated_at,
+        }
+
+    async def delete_user_profile(self, user_id: str) -> dict[str, Any]:
+        deleted = await self._submit(self._store.delete_user_profile, user_id)
+        return {"user_id": normalize_user_id(user_id), "deleted": bool(deleted)}
+
+    async def set_alias(
+        self,
+        user_id: str,
+        alias: str,
+        *,
+        status: str = "active",
+        locked: bool = True,
+        confidence: str | None = None,
+        source_groups: Sequence[str] | None = None,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        rec = await self._submit(
+            self._store.set_alias_manual,
+            user_id,
+            alias,
+            status=status,
+            locked=locked,
+            confidence=confidence,
+            source_groups=source_groups,
+            reason=reason,
+            now=self._clock(),
+        )
+        return {
+            "user_id": rec.user_id,
+            "alias": rec.alias,
+            "status": rec.status.value,
+            "source": rec.source,
+            "locked": rec.locked,
+            "confidence": rec.confidence,
+            "source_groups": list(rec.source_groups),
+            "reject_reason": rec.reject_reason,
+            "updated_at": rec.updated_at,
+        }
+
+    async def delete_alias(self, user_id: str, alias: str) -> dict[str, Any]:
+        deleted = await self._submit(self._store.delete_alias, user_id, alias)
+        return {"user_id": normalize_user_id(user_id), "alias": str(alias).strip(), "deleted": bool(deleted)}
 
     # ------------------------------------------------------------- capacity
     def schedule_capacity_cleanup(self, *, exempt_scopes: Sequence[str] = ()) -> bool:

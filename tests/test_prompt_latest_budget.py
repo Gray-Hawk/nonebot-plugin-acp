@@ -20,13 +20,12 @@ from nonebot_plugin_acp.core.message_buffer import BufferedMessage
 from nonebot_plugin_acp.core.message_origin import MessageOrigin
 from scripts._prompt_probe import anchor_prompt_residue
 
-SAMPLE_MEMORY_ROOT = "/test/memory/onebotv11"
-SAMPLE_PROFILE = (
-    "<group_profile>\n"
+SAMPLE_CUSTOM_PROMPT = (
+    "<custom_prompt>\n"
     "群名：测试技术交流群\n"
     "定位：日常技术讨论与闲聊群，气氛轻松。\n"
     "群规：尊重他人，不刷屏。\n"
-    "</group_profile>"
+    "</custom_prompt>"
 )
 FAKE_STICKER_ENTRIES = [
     type("Entry", (), {"id": "s_happy", "kind": "开心", "note": "开心大笑"})(),
@@ -67,9 +66,7 @@ def _render_blocks(
             patch.object(pb, "default_sticker_library", return_value=FAKE_STICKER_LIB):
         if scope == "group":
             return prompt_blocks.reactive(
-                profile_block=SAMPLE_PROFILE if profile else None,
-                group_profile_enabled=profile,
-                memory_root=SAMPLE_MEMORY_ROOT if profile else None,
+                custom_prompt_block=SAMPLE_CUSTOM_PROMPT if profile else None,
                 adapter="onebotv11",
                 group_id="90002",
                 self_id="90001",
@@ -81,9 +78,7 @@ def _render_blocks(
             user_id="10001",
             group_id=None,
             private_decision=True,
-            profile_block=None,
-            group_profile_enabled=private_routing,
-            memory_root=SAMPLE_MEMORY_ROOT if private_routing else None,
+            custom_prompt_block=SAMPLE_CUSTOM_PROMPT if private_routing else None,
         )
 
 
@@ -241,14 +236,9 @@ class PromptLatestSemanticFidelityTests(unittest.TestCase):
             "图非工单",
             "退出门槛",
             "主人/管理指令优先",
-            # 记忆路由
-            "【群记忆写入路由】",
-            f"{SAMPLE_MEMORY_ROOT}/people/<QQ号>.md",
-            "groups/<群号>.md",
-            "identities.csv",
-            "people/<主档QQ>.md",
-            "write_file",
-            "memory 工具",
+            # 全局附加兜底提示词
+            "<custom_prompt>",
+            "</custom_prompt>",
         ]
         for token in required_tokens:
             with self.subTest(token=token):

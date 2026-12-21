@@ -289,7 +289,7 @@ FIELD_LABELS: dict[tuple[str, str], str] = {
     ("media_config.yaml", "image_fetch_max_attempts"): "图片下载重试次数",
     # misc_config.yaml
     ("misc_config.yaml", "history_text_max_chars"): "单条历史文本截断字数",
-    ("misc_config.yaml", "group_profile_enabled"): "启用群友画像注入",
+    ("misc_config.yaml", "custom_prompt_file"): "自定义附加提示词文件",
     ("misc_config.yaml", "sticker_enabled"): "启用本地表情库",
     ("misc_config.yaml", "max_length"): "单条消息最大字数",
     ("misc_config.yaml", "transport_error_fallback_text"): "传输失败兜底提示语",
@@ -764,12 +764,12 @@ YAML_SPECS: dict[str, list[Any]] = {
             type_="int",
         ),
         _Key(
-            "group_profile_enabled",
-            True,
+            "custom_prompt_file",
+            "",
             [
-                "是否启用群档案注入与用户画像读写路由，默认 true；关闭不影响反馈规则等其他功能。",
+                "群聊与私聊共用的自定义附加提示词文件路径；留空使用 <AGENT_PLUGIN_CUSTOM_DIR>/custom_prompt.md，文件内容为空或仅注释时不注入。",
             ],
-            type_="bool",
+            type_="str",
         ),
         _Key(
             "sticker_enabled",

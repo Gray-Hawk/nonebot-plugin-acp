@@ -410,7 +410,7 @@ class HostHandlerTests(unittest.IsolatedAsyncioTestCase):
             }})
             self.assertEqual((await ws.receive(timeout=2)).type.name, 'CLOSE')
 
-        cfg = SimpleNamespace(group_profile_enabled=False, transport_error_fallback_text='Try again later')
+        cfg = SimpleNamespace(custom_prompt_file='', transport_error_fallback_text='Try again later')
         with patch.object(turns, 'load_misc_config', return_value=cfg):
             async with peer(script) as url:
                 self._configure(url)

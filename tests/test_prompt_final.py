@@ -39,12 +39,12 @@ class FinalPromptTests(unittest.TestCase):
             return {
                 'private': "\n\n".join(block["text"] for block in prompt_blocks.passive(
                     adapter='onebotv11', is_private=True, user_id='u1', group_id=None,
-                    private_decision=True, group_profile_enabled=True,
-                    memory_root='/test/memory/onebotv11',
+                    private_decision=True,
+                    custom_prompt_block='<custom_prompt>\n私聊兜底规则\n</custom_prompt>',
                 )),
                 'group': "\n\n".join(block["text"] for block in prompt_blocks.reactive(
-                    profile_block='<group_profile>测试群。</group_profile>',
-                    memory_root='/test/memory/onebotv11', adapter='onebotv11',
+                    custom_prompt_block='<custom_prompt>\n测试群规则\n</custom_prompt>',
+                    adapter='onebotv11',
                     group_id='g1', self_id='999',
                 )),
             }
@@ -76,10 +76,10 @@ class FinalPromptTests(unittest.TestCase):
                     self.assertIn('  happy_1（开心）：开心笑', prompt)
                     self.assertIn('  confuse_1（疑惑）：歪头疑惑', prompt)
                     self.assertNotIn('preview_sticker', prompt)
-                    self.assertIn('普通用户个人画像', prompt)
-                    self.assertIn('主人/管理员的通用偏好', prompt)
+                    self.assertIn('<custom_prompt>', prompt)
+                    self.assertIn('</custom_prompt>', prompt)
+                    self.assertNotIn('普通用户个人画像', prompt)
                     self.assertIn('refs=[{"message_id": X, "idx": N}]', prompt)
-                    self.assertIn('/test/memory/onebotv11/people/<QQ号>.md', prompt)
                     self.assertNotIn('get_message_files ，', prompt)
                     self.assertNotIn('CQ 标记 不要修改', prompt)
                     # 正文协议：不再有可解析的 {"body": ...} 决策行（反例以 错误： 前缀出现）

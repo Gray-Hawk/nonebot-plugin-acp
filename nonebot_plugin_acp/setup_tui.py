@@ -72,6 +72,7 @@ _MAIN_TABS: list[tuple[str, str]] = [
     ("main", "概览"),
     ("quick", "初始化配置"),
     ("detail", "详细配置"),
+    ("memory", "记忆管理"),
     ("check", "体检"),
 ]
 
@@ -1130,6 +1131,9 @@ class SetupTuiApp(App[int]):
         self._modified_files: set[str] = set()
         self._pending_agy_agent: str = ""
         self.exit_restart_notice: str = ""
+        from .memory.tui import MemoryTuiController
+
+        self._memory_ctl = MemoryTuiController(self)
         self._load_all_from_disk()
         if self._explicit_project_dir and not self.dry_run and _is_nb_project_dir(self.project_dir):
             _record_recent_instance(self.project_dir, self._recent_file)
@@ -1261,6 +1265,7 @@ class SetupTuiApp(App[int]):
         self.env_path = self.project_dir / ".env"
         self._stack.clear()
         self._pending_agy_agent = ""
+        self._memory_ctl.reset_for_instance_switch()
         self._load_all_from_disk()
         if not self.dry_run:
             _record_recent_instance(self.project_dir, self._recent_file)
@@ -1377,6 +1382,8 @@ class SetupTuiApp(App[int]):
                 return heading, self._build_rules_entries()
             if route == "exempt:":
                 return heading, self._build_exempt_entries()
+            if route.startswith("mem:"):
+                return self._memory_ctl.build_route_entries(route, heading)
 
         tid = _MAIN_TABS[self._tab_idx][0]
         if tid == "main":
@@ -1397,6 +1404,8 @@ class SetupTuiApp(App[int]):
                     (f"file:{fn}", f"详细配置 / {cname}"),
                 ))
             return "详细配置", rows
+        if tid == "memory":
+            return self._memory_ctl.build_tab_entries()
         return "只读配置体检", []
 
     def _pyproject_status_text(self) -> str:
@@ -1699,6 +1708,7 @@ class SetupTuiApp(App[int]):
         for i, e in enumerate(entries):
             l_cls = {
                 "sub": "row-l-sub",
+                "mem_fact": "row-l-sub",
                 "action": "row-l-act",
                 "sep": "row-l-sep",
                 "info": "row-l-info",
@@ -1790,6 +1800,8 @@ class SetupTuiApp(App[int]):
         if idx is None or not (0 <= idx < len(self._entries)):
             return
         e = self._entries[idx]
+        if self._memory_ctl.handle_select(e, idx):
+            return
         if e.kind == "sub":
             route, heading = e.payload
             self._stack.append((route, heading, idx))
@@ -2292,7 +2304,7 @@ class SetupTuiApp(App[int]):
 
     def action_goto_check(self) -> None:
         self._stack.clear()
-        self._tab_idx = 3
+        self._tab_idx = next(i for i, (tid, _) in enumerate(_MAIN_TABS) if tid == "check")
         self._render_current()
 
     def action_cycle_val(self, step: int) -> None:
@@ -2324,6 +2336,8 @@ class SetupTuiApp(App[int]):
             return
         idx = lv.index
         e = self._entries[idx]
+        if self._memory_ctl.handle_delete(e, idx):
+            return
         if e.kind == "list_item":
             fn, path, ii = e.payload
             lst = list(self._get(fn, path) or [])

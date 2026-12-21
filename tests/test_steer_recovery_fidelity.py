@@ -68,56 +68,39 @@ class RecoveryFactsTests(unittest.TestCase):
 class IdentityTableBoundaryTests(unittest.TestCase):
     """N4:身份事实只有当前配置那一份表;当前表有条目时缺人就是不借。"""
 
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.custom = Path(self._tmp.name)
-        from nonebot_plugin_acp.core import identity
-
-        self.identity = identity
-        identity._cache.clear()
-        self.addCleanup(identity._cache.clear)
-
-    def _write(self, root: Path, text: str) -> Path:
-        path = root / "memory" / ADAPTER / "identities.csv"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("user_id,nickname,aliases,merged_into,note\n" + text)
-        return root
-
-    def test_missing_user_in_existing_table_does_not_borrow_other_dir(self) -> None:
+    def test_missing_user_returns_none_when_memory_service_has_no_profile(self) -> None:
         from nonebot_plugin_acp.handlers import message_turns as mt
 
-        previous = self._write(self.custom / "previous", "10001,旧目录名字,,,\n")
-        configured = self._write(self.custom / "configured", "20002,当前目录别的用户,,,\n")
-        # 先把“旧目录”那份表加载进进程缓存,模拟定制目录搬迁前的状态。
-        self.assertEqual(self.identity.resolve_display_name(previous, ADAPTER, UID), "旧目录名字")
-        with patch.object(mt, "resolve_custom_dir", lambda: configured):
-            self.assertIsNone(
-                mt._speaker_name_resolver(ADAPTER)(UID),
-                "当前权威表已有条目:缺这个用户就是没有事实,不得跨目录借",
-            )
+        fake_svc = type("Svc", (), {"started": True, "resolve_primary_name": lambda self, uid: None})()
+        with (
+            patch.object(mt.plugin_config, "agent_memory_enabled", True),
+            patch.object(mt, "_memory_service", return_value=fake_svc),
+        ):
+            self.assertIsNone(mt._speaker_name_resolver(ADAPTER)(UID))
 
-    def test_current_table_wins_when_it_has_the_user(self) -> None:
+    def test_memory_service_primary_name_is_returned(self) -> None:
         from nonebot_plugin_acp.handlers import message_turns as mt
 
-        previous = self._write(self.custom / "previous", "10001,旧目录名字,,,\n")
-        configured = self._write(self.custom / "configured", "10001,当前正主名,,,\n")
-        self.identity.resolve_display_name(previous, ADAPTER, UID)
-        with patch.object(mt, "resolve_custom_dir", lambda: configured):
+        fake_svc = type(
+            "Svc",
+            (),
+            {"started": True, "resolve_primary_name": lambda self, uid: "当前正主名" if uid == UID else None},
+        )()
+        with (
+            patch.object(mt.plugin_config, "agent_memory_enabled", True),
+            patch.object(mt, "_memory_service", return_value=fake_svc),
+        ):
             self.assertEqual(mt._speaker_name_resolver(ADAPTER)(UID), "当前正主名")
 
-    def test_absent_table_still_uses_loaded_same_table(self) -> None:
+    def test_stopped_memory_service_returns_none(self) -> None:
         from nonebot_plugin_acp.handlers import message_turns as mt
 
-        previous = self._write(self.custom / "previous", "10001,旧目录名字,,,\n")
-        empty_configured = self.custom / "configured"
-        empty_configured.mkdir()
-        self.identity.resolve_display_name(previous, ADAPTER, UID)
-        with patch.object(mt, "resolve_custom_dir", lambda: empty_configured):
-            self.assertEqual(
-                mt._speaker_name_resolver(ADAPTER)(UID), "旧目录名字",
-                "配置目录里整张表还不存在时,沿用同一份已加载身份表(搬迁/预览场景)",
-            )
+        fake_svc = type("Svc", (), {"started": False, "resolve_primary_name": lambda self, uid: "不会返回"})()
+        with (
+            patch.object(mt.plugin_config, "agent_memory_enabled", True),
+            patch.object(mt, "_memory_service", return_value=fake_svc),
+        ):
+            self.assertIsNone(mt._speaker_name_resolver(ADAPTER)(UID))
 
 
 if __name__ == "__main__":

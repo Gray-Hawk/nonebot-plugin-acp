@@ -109,7 +109,6 @@ class InputAuthorityTests(unittest.TestCase):
             patch.object(perception, "_event_db_id_cache", {}),
             patch.object(perception, "_now_ms", return_value=20),
             patch.object(perception, "get_adapter_name", return_value="onebotv11"),
-            patch.object(perception, "sync_buddy_to_group"),
             patch.object(alconna, "get_target", return_value=target),
             patch.object(alconna.UniMessage, "generate_without_reply", return_value=alconna.UniMessage("same")),
         ):

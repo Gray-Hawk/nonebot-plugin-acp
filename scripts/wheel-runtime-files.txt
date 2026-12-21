@@ -38,14 +38,13 @@ nonebot_plugin_acp/core/config_reload.py
 nonebot_plugin_acp/core/config_store.py
 nonebot_plugin_acp/core/config_templates.py
 nonebot_plugin_acp/core/control_intent.py
+nonebot_plugin_acp/core/custom_prompt.py
 nonebot_plugin_acp/core/decision_contract.py
 nonebot_plugin_acp/core/delivery_ledger.py
 nonebot_plugin_acp/core/delivery_plan.py
 nonebot_plugin_acp/core/fault_breaker.py
 nonebot_plugin_acp/core/feedback_rules.py
 nonebot_plugin_acp/core/file_config.py
-nonebot_plugin_acp/core/group_profile.py
-nonebot_plugin_acp/core/identity.py
 nonebot_plugin_acp/core/image_inline.py
 nonebot_plugin_acp/core/inflight.py
 nonebot_plugin_acp/core/log_throttle.py
@@ -117,6 +116,7 @@ nonebot_plugin_acp/mcp/tools/web_read.py
 nonebot_plugin_acp/memory/__init__.py
 nonebot_plugin_acp/memory/acp_sources.py
 nonebot_plugin_acp/memory/admin.py
+nonebot_plugin_acp/memory/aliases.py
 nonebot_plugin_acp/memory/cli.py
 nonebot_plugin_acp/memory/embedding.py
 nonebot_plugin_acp/memory/extract.py
@@ -129,6 +129,7 @@ nonebot_plugin_acp/memory/query.py
 nonebot_plugin_acp/memory/recall.py
 nonebot_plugin_acp/memory/service.py
 nonebot_plugin_acp/memory/store.py
+nonebot_plugin_acp/memory/tui.py
 nonebot_plugin_acp/setup_cli.py
 nonebot_plugin_acp/setup_tui.py
 nonebot_plugin_acp/skill/SKILL.md

@@ -90,7 +90,7 @@ def src_has(relpath: str, token: str) -> bool:
 misc_names = {f.name for f in _fields(MiscConfig)}
 check("MiscConfig 共 12 键", len(misc_names) == 12, f"实际 {len(misc_names)} 键")
 for k in (
-    "history_text_max_chars", "group_profile_enabled", "max_length",
+    "history_text_max_chars", "custom_prompt_file", "max_length",
     "transport_error_fallback_text", "help_menu_file",
     "approval_expiry_sec", "prompt_timezone", "bot_name", "storage_db_path",
     "storage_message_retention_days", "storage_message_max_rows", "sticker_enabled",
@@ -99,7 +99,7 @@ for k in (
 
 mc = MiscConfig()
 check("默认 history_text_max_chars=800", mc.history_text_max_chars == 800)
-check("默认 group_profile_enabled=True", mc.group_profile_enabled is True)
+check("默认 custom_prompt_file 空串", mc.custom_prompt_file == "")
 check("默认 max_length=4000", mc.max_length == 4000)
 check("默认 transport_error_fallback_text 空串", mc.transport_error_fallback_text == "")
 
@@ -262,10 +262,10 @@ check("storage_message_max_rows 被 storage_vacuum 消费", src_has("tasks/stora
 check("旧键零读点: storage_vacuum 无 agent_storage_message_*", src_has_no("tasks/storage_vacuum.py", "plugin_config.agent_storage_message_"))
 check("storage_db_path 被 mcp 装配消费", src_has("mcp/__init__.py", "misc_cfg.storage_db_path"))
 check("旧键零读点: mcp 无 agent_storage_db_path", src_has_no("mcp/__init__.py", "plugin_config.agent_storage_db_path"))
-check("group_profile_enabled 被 group_profile 消费", src_has("core/group_profile.py", "load_misc_config().group_profile_enabled"))
-check("group_profile_enabled 被 identity 消费", src_has("core/identity.py", "load_misc_config().group_profile_enabled"))
-check("旧键零读点: group_profile 无 agent_group_profile_enabled", src_has_no("core/group_profile.py", "plugin_config.agent_group_profile_enabled"))
-check("旧键零读点: identity 无 agent_group_profile_enabled", src_has_no("core/identity.py", "plugin_config.agent_group_profile_enabled"))
+_PKG_ROOT = Path(__file__).resolve().parents[1] / "nonebot_plugin_acp"
+check("custom_prompt_file 被 custom_prompt 消费", src_has("core/custom_prompt.py", "custom_prompt_file"))
+check("旧文本群档案已彻底退役: 无旧模块", not (_PKG_ROOT / "core" / "group_profile.py").exists())
+check("旧身份 CSV 模块已彻底退役: 无旧模块", not (_PKG_ROOT / "core" / "identity.py").exists())
 
 print()
 if FAILS:

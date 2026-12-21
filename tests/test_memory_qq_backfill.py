@@ -500,6 +500,7 @@ class ApplyTests(unittest.TestCase):
                     "write_jobs", "ingestion_cursors", "facts_fts", "facts_fts_data",
                     "facts_fts_idx", "facts_fts_docsize", "facts_fts_config",
                     "facts_fts_content", "sqlite_sequence",
+                    "user_profiles", "user_aliases",
                 },
             )
             store = MemoryStore(target / "facts.db")

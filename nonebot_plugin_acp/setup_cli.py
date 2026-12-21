@@ -1497,9 +1497,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "action",
         nargs="?",
-        choices=("setup", "init", "check"),
+        choices=("setup", "init", "memory", "check"),
         default=None,
-        help="子命令：setup（默认，打开全屏配置工具）、init（直达初始化配置）或 check（只读体检）。",
+        help="子命令：setup（默认，打开全屏配置工具）、init（直达初始化配置）、memory（直达记忆管理）或 check（只读体检）。",
     )
     parser.add_argument(
         "--check",
@@ -1550,7 +1550,7 @@ def main(argv: list[str] | None = None) -> int:
     if _should_use_fullscreen_tui(plain=bool(args.plain)):
         from .setup_tui import run_tui
 
-        initial_tab = "quick" if args.action == "init" else "main"
+        initial_tab = "quick" if args.action == "init" else ("memory" if args.action == "memory" else "main")
         return run_tui(
             project_dir,
             args.custom_dir,

@@ -10,7 +10,7 @@ media_config.yaml
 user_lists.yaml
 wake_limits.yaml
 feedback_rules.yaml
-identities.csv
+custom_prompt.md
 sticker_library.yaml
 secrets/
 config.local.*

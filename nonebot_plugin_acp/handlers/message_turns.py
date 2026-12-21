@@ -22,8 +22,7 @@ from ..core.active_session import (
 )
 from ..core.approvals import admin_user_ids
 from ..core.bg_tasks import spawn_bg_task
-from ..core.group_profile import build_group_profile_block
-from ..core import identity
+from ..core.custom_prompt import build_custom_prompt_block
 from ..core import platform_compat
 
 from ..core.acp_client import (
@@ -385,6 +384,44 @@ async def _recall_memory(
         return ''
 
 
+async def _build_alias_hint(text, *, rows=None, recent=None) -> str:
+    """按本轮聊天正文按需匹配全局活跃别名；无命中、未启用或异常时静默返回空串。"""
+    if not getattr(plugin_config, 'agent_memory_enabled', False):
+        return ''
+    service = _memory_service()
+    if not getattr(service, 'started', False):
+        return ''
+    builder = getattr(service, 'build_alias_hint_block', None)
+    if not callable(builder):
+        return ''
+    parts: list[str] = []
+    for row in (recent or ()):
+        body = _sanitize_recall_query(getattr(row, 'content', '') or '')
+        if body:
+            parts.append(body)
+    for row in (rows or ()):
+        body = _sanitize_recall_query(getattr(row, 'content', '') or '')
+        if body:
+            parts.append(body)
+    if not parts:
+        fallback = _sanitize_recall_query(str(text or ''))
+        if fallback:
+            parts.append(fallback)
+    if not parts:
+        return ''
+    try:
+        block = await builder("\n".join(parts))
+        return block if isinstance(block, str) else ''
+    except Exception as exc:
+        logger.debug(f'[ACP] Alias hint unavailable ({type(exc).__name__})')
+        return ''
+
+
+def _join_memory_blocks(memory_block: str, alias_block: str) -> str:
+    parts = [part for part in (memory_block, alias_block) if part]
+    return "\n\n".join(parts)
+
+
 async def _pull_memory_sources(service, scope, sources, current):
     from ..memory.acp_sources import CurrentSource
 
@@ -610,34 +647,27 @@ def _turn_context_kwargs(rendered):
 
 
 def _speaker_name_resolver(adapter_name: str):
-    """当前与历史行共用的发言者正主名 resolver。
+    """当前与历史行共用的发言者主名称 resolver（读长期记忆权威库 user_profiles）。
 
-    身份事实只有一份:custom_dir 下的 memory/<adapter>/identities.csv。配置目录
-    优先,而且只要配置目录里的这张表**已经有条目**,它就是唯一权威源——表里缺某个
-    用户就是“没有这条事实”,返回 None,绝不拿别的目录里同名账号的旧名字补上
-    (那会把上一个目录/上一个配置的身份带进当前呈递)。
-
-    只有整张表都还不存在/没有条目时(定制目录搬迁、预览环境未重新初始化配置),
-    才沿用本进程刚加载过的同一适配器身份表:身份事实仍是同一份表,不新建档案、
-    不猜身份。当前与历史行共用这一份接线,避免同一个用户
-    在不同呈递通道里一段有正主名、一段没有。
+    行头仅展示这一个主名称；未启用记忆服务、未设置主名称或查询失败时静默返回 None，
+    由呈现层回退为平台当前昵称。多别名对照走本轮正文按需命中段，不塞入行头。
     """
-    custom_dir = resolve_custom_dir()
+    del adapter_name  # 全局单表按裸 user_id 查询
 
     def resolve(user_id: str) -> str | None:
-        name = identity.resolve_display_name(custom_dir, adapter_name, user_id)
-        if name:
-            return name
-        if identity.has_identity_entries(custom_dir, adapter_name):
-            # 当前权威表已经有条目:缺这一行就是没有事实,不跨目录借。
+        if not getattr(plugin_config, 'agent_memory_enabled', False):
             return None
-        for alt in identity.loaded_identity_dirs(adapter_name):
-            if custom_dir is not None and str(alt) == str(custom_dir):
-                continue
-            name = identity.resolve_display_name(alt, adapter_name, user_id)
-            if name:
-                return name
-        return None
+        service = _memory_service()
+        if not getattr(service, 'started', False):
+            return None
+        resolver = getattr(service, 'resolve_primary_name', None)
+        if not callable(resolver):
+            return None
+        try:
+            name = resolver(str(user_id))
+            return name if isinstance(name, str) and name.strip() else None
+        except Exception:
+            return None
 
     return resolve
 
@@ -1223,12 +1253,7 @@ async def _run_passive_turn(
     recent = _filter_current_rows(recent, current_rows)
     recent = _steer_seen_filter(make_inflight_key(adapter_name, is_private, user_id, group_id), recent)
 
-    # 本部署补丁:计算记忆根路径,用于路由提示动态跟随配置
-    _custom_dir = resolve_custom_dir()
-    _memory_root = (
-        str(_custom_dir / "memory" / session_domain(adapter_name)) if _custom_dir else None
-    )
-    # 身份表：发言者标签正主名注释，custom_dir 不可用/查不到都静默 None
+    # 行头主名称 resolver：仅查全局 user_profiles.primary_name，查不到静默 None
     _name_resolver = _speaker_name_resolver(adapter_name)
     system_kwargs = _turn_system_kwargs(
         "passive",
@@ -1237,11 +1262,8 @@ async def _run_passive_turn(
         user_id=user_id,
         group_id=group_id,
         private_decision=True,
-        # 群记忆外挂:群档案注入块(私聊 group_id=None 内部静默跳过)
-        profile_block=build_group_profile_block(adapter_name, group_id),
-        # 本部署补丁:传入功能开关,私聊时启用则注入简化版路由提示
-        group_profile_enabled=misc_cfg.group_profile_enabled,
-        memory_root=_memory_root,
+        # 群聊与私聊共用的单一兜底附加提示词（custom_prompt.md）
+        custom_prompt_block=build_custom_prompt_block(misc_cfg),
     )
     # 图片内联成 data: URL 再出站:上游对 http(s) URL 是纯透传,交出去就把可达性
     # 赌在 provider 出网与 URL 时效上,且部分 provider 形态会静默丢图。
@@ -1344,6 +1366,8 @@ async def _run_passive_turn(
     memory_block = await _recall_memory(text, adapter_name=adapter_name, is_private=is_private,
                                         user_id=user_id, group_id=group_id, natural=natural,
                                         rows=recall_rows, buffered=current_buffered)
+    alias_block = await _build_alias_hint(text, rows=recall_rows, recent=recent)
+    memory_block = _join_memory_blocks(memory_block, alias_block)
     result = await _chat_with_activity(
         bot_self_id=str(bot.self_id),
         text="",
@@ -1683,20 +1707,12 @@ async def _run_reactive_turn(
     # 裸 `@<id>` 和 [bot] 历史行绑回自己。取值走进程内缓存,首轮一次 RPC。
     self_nickname = await get_bot_nickname(bot)
 
-    # 本部署补丁:计算记忆根路径,用于路由提示动态跟随配置
-    _custom_dir = resolve_custom_dir()
-    _memory_root = (
-        str(_custom_dir / "memory" / session_domain(adapter_name)) if _custom_dir else None
-    )
-    # 身份表：发言者标签正主名注释，custom_dir 不可用/查不到都静默 None
+    # 行头主名称 resolver：仅查全局 user_profiles.primary_name，查不到静默 None
     _name_resolver = _speaker_name_resolver(adapter_name)
     system_kwargs = _turn_system_kwargs(
         "reactive",
-        # 群记忆外挂:群档案注入块(私聊/无档案返回 None,函数内静默跳过)
-        profile_block=build_group_profile_block(adapter_name, group_id),
-        # 本部署补丁:传入功能开关,私聊时启用则注入简化版路由提示
-        group_profile_enabled=misc_cfg.group_profile_enabled,
-        memory_root=_memory_root,
+        # 群聊与私聊共用的单一兜底附加提示词（custom_prompt.md）
+        custom_prompt_block=build_custom_prompt_block(misc_cfg),
         # 本部署补丁:会话上下文挪入系统提示,吃缓存
         adapter=adapter_name,
         group_id=group_id,
@@ -1861,6 +1877,8 @@ async def _run_reactive_turn(
     memory_block = await _recall_memory(text, adapter_name=adapter_name, is_private=False,
                                         user_id=user_id, group_id=group_id, natural=natural,
                                         rows=recall_rows, buffered=current_buffered)
+    alias_block = await _build_alias_hint(text, rows=recall_rows, recent=recent)
+    memory_block = _join_memory_blocks(memory_block, alias_block)
     result = await _chat_with_activity(
         bot_self_id=str(bot.self_id),
         text="",

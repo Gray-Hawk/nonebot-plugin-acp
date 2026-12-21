@@ -16,7 +16,6 @@ from nonebot.adapters import Bot, Event
 
 from .. import mcp as _mcp
 from ..core import platform_compat, qqtpc_api
-from ..core.group_profile import sync_buddy_to_group
 from ..core.message_buffer import BufferedMessage
 from ..core.message_origin import MessageOrigin
 from ..core.misc_config import load_misc_config
@@ -368,10 +367,6 @@ async def handle_perception(bot: Bot, event: Event):
             unregistered_video_labels=tuple(video_placeholders),
             forward=displays[0] if displays else None,
         ))
-
-    # 本部署补丁:发言者已有画像但不在群友行时，自动补进群友行
-    if group_id:
-        sync_buddy_to_group(adapter_name, group_id, user_id)
 
     # 写 BotRegistry
     scope = "private" if target.private else "group"

@@ -415,14 +415,182 @@ def build_app(service: Any, *, socket_path: Path | None = None) -> Starlette:
             _confirmed(payload, f"maintenance {op}")
         return _ok(await _call(service, "maintain", op, dry_run=dry_run, label=label))
 
+    @_guarded
+    async def list_facts(request: Request) -> JSONResponse:
+        scope = _scope(request)
+        status_raw = (request.query_params.get("status") or "").strip() or None
+        if status_raw is not None and status_raw not in {"active", "quarantined", "retracted"}:
+            raise _invalid("status 必须是 active／quarantined／retracted")
+        q = (request.query_params.get("q") or "").strip() or None
+        if q is not None and len(q) > MAX_QUERY_CHARS:
+            raise _invalid(f"q 超长（上限 {MAX_QUERY_CHARS} 字符）")
+        raw_limit = request.query_params.get("limit")
+        if raw_limit is None or raw_limit == "":
+            limit = 50
+        else:
+            try:
+                limit = int(raw_limit)
+            except ValueError as exc:
+                raise _invalid("limit 必须是 1..200 的整数") from exc
+            if limit < 1 or limit > 200:
+                raise _invalid("limit 必须是 1..200 的整数")
+        raw_offset = request.query_params.get("offset")
+        if raw_offset is None or raw_offset == "":
+            offset = 0
+        else:
+            try:
+                offset = int(raw_offset)
+            except ValueError as exc:
+                raise _invalid("offset 必须是非负整数") from exc
+            if offset < 0:
+                raise _invalid("offset 必须是非负整数")
+        return _ok(
+            await _call(
+                service,
+                "list_facts",
+                scope=scope,
+                status=status_raw,
+                query=q,
+                limit=limit,
+                offset=offset,
+            )
+        )
+
+    @_guarded
+    async def create_fact(request: Request) -> JSONResponse:
+        payload = await _payload(request)
+        scope = _required_text(payload, "scope", max_chars=MAX_SCOPE_CHARS)
+        kind = _required_text(payload, "kind", max_chars=50)
+        text = _required_text(payload, "text", max_chars=MAX_TEXT_CHARS)
+        subject_id = _optional_text(payload, "subject_id", max_chars=100)
+        visibility = _optional_text(payload, "visibility", max_chars=30) or "private"
+        raw_sources = payload.get("sources")
+        sources = _sources(raw_sources) if raw_sources is not None else []
+        raw_conf = payload.get("confidence", 0.95)
+        try:
+            confidence = float(raw_conf)
+        except (TypeError, ValueError) as exc:
+            raise _invalid("confidence 必须是 0..1 的数字") from exc
+        return _ok(
+            await _call(
+                service,
+                "create_fact",
+                scope=scope,
+                kind=kind,
+                text=text,
+                subject_id=subject_id,
+                visibility=visibility,
+                sources=sources,
+                confidence=confidence,
+            )
+        )
+
+    @_guarded
+    async def list_aliases(request: Request) -> JSONResponse:
+        uid = (request.query_params.get("user_id") or "").strip() or None
+        status_raw = (request.query_params.get("status") or "").strip() or None
+        if status_raw is not None and status_raw not in {"active", "candidate", "rejected"}:
+            raise _invalid("status 必须是 active／candidate／rejected")
+        q = (request.query_params.get("q") or "").strip() or None
+        if q is not None and len(q) > MAX_QUERY_CHARS:
+            raise _invalid(f"q 超长（上限 {MAX_QUERY_CHARS} 字符）")
+        return _ok(
+            await _call(
+                service,
+                "list_aliases",
+                user_id=uid,
+                status=status_raw,
+                query=q,
+            )
+        )
+
+    @_guarded
+    async def upsert_user_profile(request: Request) -> JSONResponse:
+        payload = await _payload(request)
+        uid = _required_text(payload, "user_id", max_chars=100)
+        primary_name = payload.get("primary_name")
+        if primary_name is not None and not isinstance(primary_name, str):
+            raise _invalid("primary_name 必须是字符串")
+        locked = payload.get("locked")
+        if locked is not None and not isinstance(locked, bool):
+            raise _invalid("locked 必须是布尔值")
+        note = payload.get("note")
+        if note is not None and not isinstance(note, str):
+            raise _invalid("note 必须是字符串")
+        return _ok(
+            await _call(
+                service,
+                "upsert_user_profile",
+                uid,
+                primary_name=primary_name,
+                locked=locked,
+                note=note,
+            )
+        )
+
+    @_guarded
+    async def delete_user_profile(request: Request) -> JSONResponse:
+        payload = await _payload(request)
+        _confirmed(payload, "delete_user_profile")
+        uid = _required_text(payload, "user_id", max_chars=100)
+        return _ok(await _call(service, "delete_user_profile", uid))
+
+    @_guarded
+    async def set_alias(request: Request) -> JSONResponse:
+        payload = await _payload(request)
+        uid = _required_text(payload, "user_id", max_chars=100)
+        alias = _required_text(payload, "alias", max_chars=50)
+        status_raw = _optional_text(payload, "status", max_chars=30) or "active"
+        if status_raw not in {"active", "candidate", "rejected"}:
+            raise _invalid("status 必须是 active／candidate／rejected")
+        locked = payload.get("locked", True)
+        if not isinstance(locked, bool):
+            raise _invalid("locked 必须是布尔值")
+        confidence = _optional_text(payload, "confidence", max_chars=20)
+        reason = _optional_text(payload, "reason", max_chars=MAX_NOTE_CHARS) or ""
+        source_groups = payload.get("source_groups")
+        if source_groups is not None and (
+            not isinstance(source_groups, list)
+            or not all(isinstance(x, str) for x in source_groups)
+        ):
+            raise _invalid("source_groups 必须是字符串数组")
+        return _ok(
+            await _call(
+                service,
+                "set_alias",
+                uid,
+                alias,
+                status=status_raw,
+                locked=locked,
+                confidence=confidence,
+                source_groups=source_groups,
+                reason=reason,
+            )
+        )
+
+    @_guarded
+    async def delete_alias(request: Request) -> JSONResponse:
+        payload = await _payload(request)
+        _confirmed(payload, "delete_alias")
+        uid = _required_text(payload, "user_id", max_chars=100)
+        alias = _required_text(payload, "alias", max_chars=50)
+        return _ok(await _call(service, "delete_alias", uid, alias))
+
     routes = [
         Route("/v1/health", health, methods=["GET"]),
         Route("/v1/status", status, methods=["GET"]),
         Route("/v1/search", search, methods=["GET"]),
+        Route("/v1/facts", list_facts, methods=["GET"]),
+        Route("/v1/facts", create_fact, methods=["POST"]),
         Route("/v1/facts/{fact_id}", show, methods=["GET"]),
         Route("/v1/facts/{fact_id}/correct", correct, methods=["POST"]),
         Route("/v1/facts/{fact_id}/retract", retract, methods=["POST"]),
         Route("/v1/facts/{fact_id}/delete", delete, methods=["POST"]),
+        Route("/v1/aliases", list_aliases, methods=["GET"]),
+        Route("/v1/aliases", set_alias, methods=["POST"]),
+        Route("/v1/aliases/delete", delete_alias, methods=["POST"]),
+        Route("/v1/aliases/profile", upsert_user_profile, methods=["POST"]),
+        Route("/v1/aliases/profile/delete", delete_user_profile, methods=["POST"]),
         Route("/v1/reindex", reindex, methods=["POST"]),
         Route("/v1/backfill", backfill, methods=["POST"]),
         Route("/v1/maintenance", maintenance, methods=["POST"]),

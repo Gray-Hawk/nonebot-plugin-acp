@@ -244,7 +244,7 @@ class ClearTests(unittest.IsolatedAsyncioTestCase):
             await fail(ws, prompt, -32603, 'late fixture RPC error')
             await fixtures.closed(ws)
 
-        cfg = SimpleNamespace(group_profile_enabled=False, transport_error_fallback_text='fixture friendly error')
+        cfg = SimpleNamespace(custom_prompt_file='', transport_error_fallback_text='fixture friendly error')
         with patch.object(turns, 'load_misc_config', return_value=cfg):
             async with standard.peer(script) as url:
                 self._configure(url)

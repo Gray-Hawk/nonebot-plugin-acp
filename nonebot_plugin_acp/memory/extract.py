@@ -20,6 +20,12 @@ import time
 from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, Mapping, Protocol
 
+from .aliases import (
+    MAX_ALIAS_CHARS,
+    is_forbidden_auto_alias,
+    normalize_alias,
+    normalize_user_id,
+)
 from .ingest import structural_filter
 from .models import (
     FactDraft,
@@ -32,6 +38,7 @@ from .models import (
 )
 
 __all__ = [
+    "AliasPlan",
     "DEFAULT_EXTRACT_TIMEOUT",
     "DEFAULT_MIN_CONFIDENCE",
     "ExtractInvalidReply",
@@ -127,13 +134,15 @@ class ExtractionContext:
     """一次抽取的验证上下文。
 
     ``sources`` 是权威来源目录（m:id → 真实来源，带真实 scope）；``subjects`` 提供
-    可归属人物集合，``None`` 表示调用方无法归属、不做人物存在性校验。
+    可归属人物集合，``None`` 表示调用方无法归属、不做人物存在性校验；
+    ``admin_ids`` 为裸平台 ID 集合，用于校验 ``aliases`` 的纠偏权限。
     """
 
     scope: str
     summary_text: str = ""
     sources: Mapping[str, FactSource] | None = None
     subjects: frozenset[str] | None = None
+    admin_ids: frozenset[str] = frozenset()
 
     def source_for(self, message_id: str) -> FactSource | None:
         if not self.sources:
@@ -170,12 +179,27 @@ class FactPlan:
 
 
 @dataclass(frozen=True)
+class AliasPlan:
+    """一条经来源与权限校验的别名观测或纠偏动作。"""
+
+    index: int
+    action: str  # observe | reject
+    user_id: str
+    alias: str
+    self_claimed: bool = False
+    reason: str = ""
+    replacement: str = ""
+    evidence_ref: str = ""
+
+
+@dataclass(frozen=True)
 class ExtractionPlan:
     facts: tuple[FactPlan, ...] = ()
     rejected: tuple[RejectedFact, ...] = ()
+    aliases: tuple[AliasPlan, ...] = ()
 
 
-def _extract_payload(payload: Any) -> list[Any]:
+def _extract_payload(payload: Any) -> tuple[list[Any], list[Any]]:
     if isinstance(payload, str):
         try:
             payload = json.loads(payload)
@@ -188,7 +212,12 @@ def _extract_payload(payload: Any) -> list[Any]:
         facts = []
     if not isinstance(facts, (list, tuple)):
         raise ExtractionError("invalid_payload")
-    return list(facts)
+    aliases = payload.get("aliases")
+    if aliases is None:
+        aliases = []
+    if not isinstance(aliases, (list, tuple)):
+        raise ExtractionError("invalid_payload")
+    return list(facts), list(aliases)
 
 
 def _relation(raw: Any) -> tuple[str, str | None]:
@@ -353,6 +382,80 @@ def _plan_one(index: int, raw: Any, context: ExtractionContext) -> FactPlan | Re
     )
 
 
+def _plan_one_alias(index: int, raw: Any, context: ExtractionContext) -> AliasPlan | None:
+    """校验单条别名观测／纠偏草案；权限不足、来源缺失或命中黑名单时直接忽略。"""
+    if not isinstance(raw, Mapping):
+        return None
+    action = str(raw.get("action") or "observe").strip().lower()
+    if action not in {"observe", "reject"}:
+        return None
+    raw_uid = raw.get("user_id") if "user_id" in raw else raw.get("subject_id")
+    uid = normalize_user_id(raw_uid)
+    if not uid or not uid.isdigit():
+        return None
+    if context.subjects is not None and f"u:{uid}" not in context.subjects:
+        return None
+
+    alias = normalize_alias(raw.get("alias"))
+    if not alias or len(alias) > MAX_ALIAS_CHARS:
+        return None
+    if action == "observe" and is_forbidden_auto_alias(alias):
+        return None
+
+    raw_sources = raw.get("sources")
+    if not isinstance(raw_sources, (list, tuple)) or not raw_sources:
+        return None
+    refs: list[str] = []
+    speakers: set[str] = set()
+    for item in raw_sources:
+        ref = normalize_message_ref(item)
+        if not ref:
+            return None
+        source = context.source_for(ref)
+        if source is None or str(source.scope or "") != context.scope:
+            return None
+        if ref not in refs:
+            refs.append(ref)
+        sp = normalize_user_id(source.speaker_id)
+        if sp:
+            speakers.add(sp)
+    if not refs:
+        return None
+
+    is_self_speaker = uid in speakers
+    is_admin_speaker = bool(speakers & context.admin_ids)
+
+    if action == "observe":
+        # 本人自称仅在真实发言者确为当事用户时成立，防止他人起哄跳过跨窗口门槛。
+        self_claimed = bool(raw.get("self_claimed")) and is_self_speaker
+        return AliasPlan(
+            index=index,
+            action="observe",
+            user_id=uid,
+            alias=alias,
+            self_claimed=self_claimed,
+            evidence_ref=refs[0],
+        )
+
+    # reject 动作必须由当事本人或配置中的主人／管理员发言触发，防止群友恶搞改名。
+    if not (is_self_speaker or is_admin_speaker):
+        return None
+    reason = normalize_text(raw.get("reason"))[:200]
+    replacement = ""
+    raw_rep = normalize_alias(raw.get("replacement"))
+    if raw_rep and is_self_speaker and not is_forbidden_auto_alias(raw_rep):
+        replacement = raw_rep
+    return AliasPlan(
+        index=index,
+        action="reject",
+        user_id=uid,
+        alias=alias,
+        reason=reason,
+        replacement=replacement,
+        evidence_ref=refs[0],
+    )
+
+
 def parse_extraction(
     payload: Any,
     *,
@@ -360,7 +463,7 @@ def parse_extraction(
     min_confidence: float = DEFAULT_MIN_CONFIDENCE,
 ) -> ExtractionPlan:
     """把抽取器 JSON 变成带校验的草案计划；字段非法的整条拒绝。"""
-    raw_facts = _extract_payload(payload)
+    raw_facts, raw_aliases = _extract_payload(payload)
     facts: list[FactPlan] = []
     rejected: list[RejectedFact] = []
     for index, raw in enumerate(raw_facts):
@@ -372,7 +475,12 @@ def parse_extraction(
             rejected.append(RejectedFact(index=index, code="low_confidence"))
             continue
         facts.append(plan)
-    return ExtractionPlan(facts=tuple(facts), rejected=tuple(rejected))
+    aliases: list[AliasPlan] = []
+    for index, raw in enumerate(raw_aliases):
+        alias_plan = _plan_one_alias(index, raw, context)
+        if alias_plan is not None:
+            aliases.append(alias_plan)
+    return ExtractionPlan(facts=tuple(facts), rejected=tuple(rejected), aliases=tuple(aliases))
 
 
 class Extractor(Protocol):
@@ -390,7 +498,7 @@ EXTRACTION_SYSTEM_PROMPT = (
 
 
 def parse_model_reply(raw: Any) -> dict[str, Any]:
-    """严格 JSON 契约：模型回复必须就是 ``{"facts": [...]}``。
+    """严格 JSON 契约：模型回复必须为 ``{"facts": [...]}``（可选附带 ``"aliases": [...]``）。
 
     不做模糊捞取（不剥代码围栏、不在散文里找第一个花括号）——抽取结果的形状
     直接决定入库内容，宁可把这一轮判成 ``invalid_json`` 交给任务重试。
@@ -407,12 +515,19 @@ def parse_model_reply(raw: Any) -> dict[str, Any]:
             raise ExtractInvalidReply("invalid_json") from exc
     if not isinstance(payload, Mapping):
         raise ExtractInvalidReply("invalid_payload")
-    if set(payload) != {"facts"}:
+    keys = set(payload)
+    if not keys or "facts" not in keys or not keys.issubset({"facts", "aliases"}):
         raise ExtractInvalidReply("invalid_payload")
     facts = payload.get("facts")
     if not isinstance(facts, (list, tuple)):
         raise ExtractInvalidReply("invalid_payload")
-    return {"facts": list(facts)}
+    result: dict[str, Any] = {"facts": list(facts)}
+    if "aliases" in payload:
+        aliases = payload.get("aliases")
+        if not isinstance(aliases, (list, tuple)):
+            raise ExtractInvalidReply("invalid_payload")
+        result["aliases"] = list(aliases)
+    return result
 
 
 def build_extract_runner(
@@ -458,7 +573,14 @@ _EXTRACTION_PROMPT = """你是记忆抽取器。只输出 JSON，不要解释。
   私密关系、个人隐私、只在本群成立的梗与事件一律标 private，拿不准就 private；
 - "relation"：新增写 {"type": "add"}；只有摘要明确说明“新事实替代旧事实”时才写
   {"type": "supersede", "target_fact_id": "<旧事实 ID>"}，否则一律 add。
-输出形状：{"facts": [...]}。
+
+同时可附带可选字段 "aliases"（无称呼变动时写 [] 或省略），用于维护用户外号／别名表：
+- 仅记录明确指向某个 QQ 号的稳定称呼或外号，严格排除泛称（如大佬、老哥、兄弟、群友、机器人等）、权限身份词（主人、管理员、群主）以及一次性玩笑梗词；
+- 观测到稳定称呼：{"action": "observe", "user_id": "u:<QQ号>", "alias": "<外号>", "self_claimed": true/false, "sources": ["m:..."]}（仅当事本人明确自称时 self_claimed 写 true）；
+- 发现当事人本人或管理员明确质疑、反感或纠正某个称呼（例如“别这么叫我”“我不是某某”）：
+  {"action": "reject", "user_id": "u:<QQ号>", "alias": "<错称呼>", "reason": "<简短原因>", "replacement": "<可选：本人要求改叫的新称呼>", "sources": ["m:..."]}。
+
+输出形状：{"facts": [...], "aliases": [...]}。
 """
 
 
@@ -509,11 +631,20 @@ class ExtractionReport:
     quarantined: tuple[QuarantinedFact, ...] = ()
     rejected: tuple[RejectedFact, ...] = ()
     conflict_candidates: tuple[str, ...] = ()
+    aliases_updated: int = 0
     error_code: str | None = None
 
 
+def _group_id_from_scope(scope: str) -> str:
+    """从逻辑域（如 ``qqtpc:group:253384307``）提取群号；非群域返回空串。"""
+    parts = str(scope or "").split(":", 2)
+    if len(parts) == 3 and parts[1] == "group":
+        return parts[2].strip()
+    return ""
+
+
 class ExtractionPipeline:
-    """摘要 → 结构过滤 → 抽取 → 校验 → 权威写入（含明确替代）。"""
+    """摘要 → 结构过滤 → 抽取 → 校验 → 权威写入（含明确替代与别名更新）。"""
 
     def __init__(
         self,
@@ -522,6 +653,7 @@ class ExtractionPipeline:
         *,
         filter_fn: Callable[[str], Any] = structural_filter,
         source_resolver: Callable | None = None,
+        admin_ids_resolver: Callable[[], frozenset[str]] | None = None,
         min_confidence: float = DEFAULT_MIN_CONFIDENCE,
         clock: Callable[[], float] = time.time,
         max_active: int | None = None,
@@ -530,6 +662,7 @@ class ExtractionPipeline:
         self._extractor = extractor
         self._filter = filter_fn
         self._source_resolver = source_resolver
+        self._admin_ids_resolver = admin_ids_resolver
         self._min_confidence = float(min_confidence)
         self._clock = clock
         # 容量硬上限：None = 不限制（默认），由服务层按配置注入。
@@ -538,9 +671,21 @@ class ExtractionPipeline:
     @staticmethod
     def _catalog(text: str, scope: str) -> dict[str, FactSource]:
         catalog: dict[str, FactSource] = {}
+        line_speaker: dict[str, str] = {}
+        for line in str(text or "").splitlines():
+            m = re.match(r"^\s*m:([0-9]+)\s+(?:human|bot)\s+u:([0-9]+):", line)
+            if m:
+                line_speaker[f"m:{m.group(1)}"] = m.group(2)
         for match in _MESSAGE_REF_RE.finditer(text):
             message_id = f"m:{match.group(1)}"
-            catalog.setdefault(message_id, FactSource(message_id=message_id, scope=scope))
+            catalog.setdefault(
+                message_id,
+                FactSource(
+                    message_id=message_id,
+                    scope=scope,
+                    speaker_id=line_speaker.get(message_id),
+                ),
+            )
         return catalog
 
     def _write(self, plan: FactPlan) -> tuple[str, str | None]:
@@ -622,11 +767,13 @@ class ExtractionPipeline:
             if self._source_resolver is not None:
                 sources = self._source_resolver(sources, summary.logical_scope)
         catalog = dict(sources)
+        admin_ids = self._resolve_admin_ids()
         context = ExtractionContext(
             scope=summary.logical_scope,
             summary_text=text,
             sources=catalog,
             subjects=subjects,
+            admin_ids=admin_ids,
         )
         try:
             plan = parse_extraction(
@@ -666,6 +813,8 @@ class ExtractionPipeline:
             ):
                 conflict_candidates.append(fact_plan.target_fact_id)
 
+        aliases_updated = self._apply_aliases(summary, plan.aliases)
+
         self._store.mark_summary(
             summary.session_id,
             summary.summary_row_id,
@@ -685,7 +834,66 @@ class ExtractionPipeline:
             quarantined=tuple(quarantined),
             rejected=plan.rejected,
             conflict_candidates=tuple(conflict_candidates),
+            aliases_updated=aliases_updated,
         )
+
+    def _resolve_admin_ids(self) -> frozenset[str]:
+        if self._admin_ids_resolver is None:
+            return frozenset()
+        try:
+            raw = self._admin_ids_resolver()
+        except Exception:  # noqa: BLE001 - 权限表读取异常不影响事实抽取
+            return frozenset()
+        return frozenset(normalize_user_id(item) for item in (raw or ()) if normalize_user_id(item))
+
+    def _apply_aliases(self, summary: SummaryRecord, plans: tuple[AliasPlan, ...]) -> int:
+        if not plans:
+            return 0
+        observe_fn = getattr(self._store, "observe_alias", None)
+        reject_fn = getattr(self._store, "reject_alias", None)
+        if not callable(observe_fn) or not callable(reject_fn):
+            return 0
+        window_key = f"{summary.session_id}:{summary.summary_row_id}"
+        source_group = _group_id_from_scope(summary.logical_scope)
+        stamp = self._clock()
+        updated = 0
+        for item in plans:
+            if item.action == "observe":
+                res = observe_fn(
+                    item.user_id,
+                    item.alias,
+                    window_key=window_key,
+                    source_group=source_group,
+                    evidence_ref=item.evidence_ref,
+                    self_claimed=item.self_claimed,
+                    now=stamp,
+                )
+                if res is not None:
+                    updated += 1
+            elif item.action == "reject":
+                res = reject_fn(
+                    item.user_id,
+                    item.alias,
+                    reason=item.reason,
+                    evidence_ref=item.evidence_ref,
+                    force=False,
+                    now=stamp,
+                )
+                if res is not None:
+                    updated += 1
+                if item.replacement:
+                    rep = observe_fn(
+                        item.user_id,
+                        item.replacement,
+                        window_key=window_key,
+                        source_group=source_group,
+                        evidence_ref=item.evidence_ref,
+                        self_claimed=True,
+                        now=stamp,
+                    )
+                    if rep is not None:
+                        updated += 1
+        return updated
 
     def _fail(self, summary: SummaryRecord, code: str) -> None:
         self._store.mark_summary(

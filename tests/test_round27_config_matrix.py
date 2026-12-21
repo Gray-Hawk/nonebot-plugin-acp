@@ -255,7 +255,7 @@ class MiscConfigMatrix(unittest.TestCase):
         self.assertEqual(cfg, MiscConfig())
         self.assertEqual(cfg.history_text_max_chars, 800)
         self.assertEqual((cfg.max_length, cfg.approval_expiry_sec), (4000, 300))
-        self.assertIs(cfg.group_profile_enabled, True)
+        self.assertEqual(cfg.custom_prompt_file, '')
         self.assertIs(cfg.sticker_enabled, False)
         self.assertEqual((cfg.help_menu_file, cfg.prompt_timezone, cfg.transport_error_fallback_text),
                          ('', '', ''))
@@ -263,13 +263,13 @@ class MiscConfigMatrix(unittest.TestCase):
 
     def test_custom_and_invalid_fields(self):
         cfg = parse_misc_config({'history_text_max_chars': 120, 'max_length': 24,
-                                 'group_profile_enabled': False, 'sticker_enabled': True,
+                                 'custom_prompt_file': '/tmp/custom_prompt.md', 'sticker_enabled': True,
                                  'transport_error_fallback_text': '稍后再试', 'help_menu_file': '/tmp/help.md',
                                  'prompt_timezone': 'Asia/Shanghai', 'approval_expiry_sec': 30,
                                  'storage_db_path': '/tmp/db.sqlite', 'storage_message_retention_days': 1,
                                  'storage_message_max_rows': 10})
         self.assertEqual((cfg.history_text_max_chars, cfg.max_length), (120, 24))
-        self.assertIs(cfg.group_profile_enabled, False)
+        self.assertEqual(cfg.custom_prompt_file, '/tmp/custom_prompt.md')
         self.assertIs(cfg.sticker_enabled, True)
         self.assertEqual(cfg.transport_error_fallback_text, '稍后再试')
         self.assertEqual(cfg.help_menu_file, '/tmp/help.md')

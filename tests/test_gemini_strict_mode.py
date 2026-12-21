@@ -42,8 +42,8 @@ from nonebot_plugin_acp.tasks import idle_actions, proactive_activation
 ROOT = Path(__file__).resolve().parents[1]
 
 # 放宽长任务受理回执措辞后的 passive／reactive 投影摘要（固定输入见 _blocks）。
-PASSIVE_BASELINE_SHA256 = 'ec0428cc053a2e5f4557bef741aa6704f0a7b12ac700a8a3b31e924d22fe4f7e'
-REACTIVE_BASELINE_SHA256 = 'bd49237accd6298806e93f5aa1107ad9504ee1c7f9f8941b07cdffbbd74a8532'
+PASSIVE_BASELINE_SHA256 = '02ca4ed7340eec084747da4f9d92160afa8efd8dcfc79da7c83d545766f4a502'
+REACTIVE_BASELINE_SHA256 = '8eb477bda86c802ddd684852987aa1df1b7469a9ae9c6543034b62c93b1d3542'
 
 STRICT_FORBIDDEN = (
     '群聊', '私聊', 'session_context', 'Message Context', 'Platform:', 'Chat Type:',
@@ -227,11 +227,11 @@ class StrictPromptTests(SnapshotTestCase):
                 patch.object(pb, 'task_anchor_enabled', return_value=True):
             passive = prompt_blocks.passive(
                 adapter='onebotv11', is_private=True, user_id='u1', group_id=None,
-                private_decision=True, group_profile_enabled=True,
-                memory_root='/test/memory/onebotv11')
+                private_decision=True,
+                custom_prompt_block='<custom_prompt>\n兜底规则\n</custom_prompt>')
             reactive = prompt_blocks.reactive(
-                profile_block='<group_profile>测试群。</group_profile>',
-                memory_root='/test/memory/onebotv11', adapter='onebotv11',
+                custom_prompt_block='<custom_prompt>\n测试群。\n</custom_prompt>',
+                adapter='onebotv11',
                 group_id='g1', self_id='999', self_nickname='bot')
         return passive, reactive
 
@@ -242,8 +242,7 @@ class StrictPromptTests(SnapshotTestCase):
             with self.subTest(token=token):
                 self.assertNotIn(token, text)
         self.assertNotIn('<session_context>', text)
-        self.assertNotIn('<group_profile>', text)
-        self.assertNotIn('/test/memory', text)
+        self.assertNotIn('<custom_prompt>', text)
         self.assertNotIn('browse_group_files', text)
 
     def test_strict_blocks_keep_section_protocol_media_and_honesty(self):

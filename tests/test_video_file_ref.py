@@ -419,7 +419,6 @@ class IngressBudgetTests(_CacheClearingTest):
                     lambda **kwargs: kwargs["event"].message,
                 ),
                 (perception, "get_adapter_name", lambda _adapter: "onebotv11"),
-                (perception, "sync_buddy_to_group", lambda *args: None),
                 (
                     media,
                     "load_file_config",

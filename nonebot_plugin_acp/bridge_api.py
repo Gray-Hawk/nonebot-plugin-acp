@@ -519,8 +519,8 @@ async def run_outbound_review(
             )
             continue
         if decision.close_window:
-            if close_group_window(ctx.adapter, ctx.group_id, reason=decision.reason or name):
-                closed = True
+            close_group_window(ctx.adapter, ctx.group_id, reason=decision.reason or name)
+            closed = True
         if not decision.allow:
             return OutboundReviewDecision(
                 allow=False, close_window=closed, reason=decision.reason or name

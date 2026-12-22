@@ -305,7 +305,8 @@ class _ReactiveHarness(unittest.IsolatedAsyncioTestCase):
     async def _run(self, result, *, tracker, chat=None,
                    sessions=None, current_buffered=None,
                    replied_msg_id=None, now_ms: int = 1, resolve_reply=None,
-                   trigger_msg_id=None, task_anchor_enabled: bool = True, send=None):
+                   trigger_msg_id=None, task_anchor_enabled: bool = True, send=None,
+                   files=None, ephemeral: bool = True):
         from nonebot_plugin_acp.handlers import message_turns as mt
         from nonebot_plugin_acp.core import prompt_builder
 
@@ -371,7 +372,7 @@ class _ReactiveHarness(unittest.IsolatedAsyncioTestCase):
                 side_effect=lambda *a, **kw: calls["history"].append(kw.get("component_id"))
             ),
             "send_text_with_media": fake_send if send is None else send,
-            "send_local_files": fake_files,
+            "send_local_files": fake_files if files is None else files,
             "task_notes": MagicMock(push_plugin_note=MagicMock()),
             "_mcp": MagicMock(
                 active_sessions=(
@@ -397,7 +398,7 @@ class _ReactiveHarness(unittest.IsolatedAsyncioTestCase):
                 bot=bot, target=target, adapter_name="onebotv11",
                 user_id="u1", group_id="g1", text="hi", image_urls=[],
                 is_direct=True, addressed_to_bot=True, now_ms=now_ms,
-                recent_override=[], ephemeral=True,
+                recent_override=[], ephemeral=ephemeral,
                 current_buffered=current_buffered,
                 replied_msg_id=replied_msg_id,
                 trigger_msg_id=trigger_msg_id,
@@ -710,6 +711,106 @@ class BatchAccountingTests(_ReactiveHarness):
         calls = await self._run(result, tracker=tracker)
         self.assertEqual([entry['text'] for entry in calls['send']], ['independent reply'])
         self.assertNotIn(('suppressed', 'external_delivery'), calls['settle'])
+
+    async def test_ephemeral_review_allow_exit_does_not_reopen_window_or_warn(self):
+        from nonebot_plugin_acp import bridge_api, mcp as mcp_module
+        from nonebot_plugin_acp.core import outbound
+        from nonebot_plugin_acp.core.active_session import ActiveSessionManager
+        from nonebot_plugin_acp.core.chat_result import ChatResult
+
+        sessions = ActiveSessionManager(default_ttl_sec=300)
+        saved_sessions = mcp_module.active_sessions
+        mcp_module.active_sessions = sessions
+        bridge_api._reviewers.clear()
+
+        async def _allow_exit(_ctx):
+            return bridge_api.OutboundReviewDecision(allow=True, close_window=True, reason="话题收尾")
+
+        async def _fake_send_unimsg(_uni, *, bot, target, delivery=None):
+            return ["999"]
+
+        bridge_api.register_outbound_reviewer("unit-exit", _allow_exit)
+        try:
+            # 1) ephemeral=True（冷窗）：外审 ALLOW_EXIT 放行发送，但绝不触发“发言即开窗”也不报告警
+            result1 = ChatResult(
+                raw_text="",
+                terminal_decisions=[{"should_reply": True, "body": "好了先这样"}],
+                run_id="run-e2-h",
+            )
+            tracker1 = self._tracker()
+            with patch.object(outbound, "_send_unimsg", new=_fake_send_unimsg), \
+                 patch.object(outbound.platform_compat, "native_route_matches", return_value=True), \
+                 _CapturedWarnings() as logs1:
+                await self._run(
+                    result1, tracker=tracker1, sessions=sessions,
+                    send=outbound.send_text_with_media, ephemeral=True,
+                )
+            self.assertFalse(sessions.is_alive_for_trigger("onebotv11", "g1", 100))
+            self.assertNotIn("mark_bot_replied landed nowhere", "\n".join(logs1.messages))
+
+            # 2) 非 ephemeral（原有活跃窗）：外审 ALLOW_EXIT 关窗后同样不误报 mark_bot_replied landed nowhere
+            import time
+
+            now_ms = int(time.time() * 1000)
+            sessions.trigger("onebotv11", "g1", "u1", now_ms=now_ms)
+            self.assertTrue(sessions.is_alive_for_trigger("onebotv11", "g1", now_ms))
+            result2 = ChatResult(
+                raw_text="",
+                terminal_decisions=[{"should_reply": True, "body": "拜拜"}],
+                run_id="run-e2-h",
+            )
+            tracker2 = self._tracker()
+            with patch.object(outbound, "_send_unimsg", new=_fake_send_unimsg), \
+                 patch.object(outbound.platform_compat, "native_route_matches", return_value=True), \
+                 _CapturedWarnings() as logs2:
+                await self._run(
+                    result2, tracker=tracker2, sessions=sessions,
+                    send=outbound.send_text_with_media, ephemeral=False, now_ms=now_ms,
+                )
+            self.assertFalse(sessions.is_alive_for_trigger("onebotv11", "g1", now_ms + 100))
+            self.assertNotIn("mark_bot_replied landed nowhere", "\n".join(logs2.messages))
+        finally:
+            bridge_api._reviewers.clear()
+            mcp_module.active_sessions = saved_sessions
+
+    async def test_all_blocked_or_failed_settles_silent_while_sent_text_or_file_does_not(self):
+        from nonebot_plugin_acp.core.chat_result import ChatResult
+        from nonebot_plugin_acp.core.outbound import SendResult
+
+        # 1) 全部被拦截/发送失败（sent=False 且 files=0）-> 进入 silent / empty_content 销账
+        async def _blocked_send(**_kw):
+            return SendResult(ok=False, msg_ids=[])
+
+        result_blocked = ChatResult(
+            raw_text="",
+            terminal_decisions=[{"should_reply": True, "body": "被拦住的消息"}],
+            run_id="run-e2-h",
+        )
+        calls_blocked = await self._run(result_blocked, tracker=self._tracker(), send=_blocked_send)
+        self.assertIn(("silent", "empty_content"), calls_blocked["settle"])
+
+        # 2) 文本发送成功 -> 不触发 silent 销账
+        result_ok = ChatResult(
+            raw_text="",
+            terminal_decisions=[{"should_reply": True, "body": "正常发送"}],
+            run_id="run-e2-h",
+        )
+        calls_ok = await self._run(result_ok, tracker=self._tracker())
+        self.assertNotIn(("silent", "empty_content"), calls_ok["settle"])
+
+        # 3) 仅本地文件上传成功（sent=False, files=1）-> 不触发 silent 销账
+        async def _one_file(**_kw):
+            return 1
+
+        result_file = ChatResult(
+            raw_text="",
+            terminal_decisions=[{"should_reply": True, "body": "附文件"}],
+            run_id="run-e2-h",
+        )
+        calls_file = await self._run(
+            result_file, tracker=self._tracker(), send=_blocked_send, files=_one_file
+        )
+        self.assertNotIn(("silent", "empty_content"), calls_file["settle"])
 
 
 class GroupPassiveFileTests(_PassiveHarness):

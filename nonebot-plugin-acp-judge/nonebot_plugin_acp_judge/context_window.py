@@ -57,13 +57,20 @@ def format_decision_text(action: str, reason: str) -> str:
     return f"{verb}\n{note}" if note else verb
 
 
-def format_mode_turn(mode_label: str, body: str) -> str:
-    """给单轮用户输入加上模式头，便于三类决策共享同一条滑窗与系统提示词。"""
+def format_mode_turn(
+    mode_label: str, body: str, *, now: float | None = None
+) -> str:
+    """给单轮用户输入加上模式头（可选附当前 HH:MM 时钟），便于三类决策共享同一条滑窗与系统提示词。"""
     label = str(mode_label or "").strip()
     content = str(body or "").strip()
     if not label:
         return content
-    return f"[模式:{label}]\n{content}" if content else f"[模式:{label}]"
+    if now is not None:
+        clock = _time.localtime(float(now))
+        header = f"[模式:{label} | {clock.tm_hour:02d}:{clock.tm_min:02d}]"
+    else:
+        header = f"[模式:{label}]"
+    return f"{header}\n{content}" if content else header
 
 
 def clean_content(text: str) -> str:
@@ -111,11 +118,20 @@ def format_outbound_review_body(
     return "\n".join(parts)
 
 
+def is_non_human_or_ignored(msg: object) -> bool:
+    """是否为机器人自身、已知其他 bot 或黑名单账号的消息（不计有效触发字数）。"""
+    return bool(
+        getattr(msg, "is_bot", False)
+        or getattr(msg, "is_known_bot", False)
+        or getattr(msg, "is_blacklisted", False)
+    )
+
+
 def meaningful_char_count(messages: Iterable[object]) -> int:
-    """非 bot 消息去掉媒体占位与空白后的有效字数合计。"""
+    """有效人类消息（排除机器人自身、已知 bot 与黑名单）去掉媒体占位与空白后的字数合计。"""
     total = 0
     for msg in messages:
-        if getattr(msg, "is_bot", False):
+        if is_non_human_or_ignored(msg):
             continue
         text = _MEDIA_PLACEHOLDER_RE.sub("", str(getattr(msg, "content", "") or ""))
         total += len("".join(text.split()))

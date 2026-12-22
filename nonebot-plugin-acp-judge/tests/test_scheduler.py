@@ -562,5 +562,166 @@ class Phase2OutboundReviewTests(SchedulerCase):
             self.assertFalse(bridge_api.has_outbound_reviewers())
 
 
+class MainRendererAndIgnoredSenderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_observe_skips_ignored_senders_without_scheduling(self) -> None:
+        bridge = FakeBridge()
+        bridge.is_ignored_group_sender = lambda _a, _g, uid: uid in {"200", "300"}
+        sched = scheduler_mod.JudgeScheduler(
+            config_loader=lambda: make_config(batch_message_threshold=2),
+            bridge=bridge,
+            judge=FakeJudge(),
+            clock=lambda: 1000.0,
+        )
+        try:
+            self.assertEqual(
+                await sched.observe(adapter="milky", group_id=GROUP, is_bot=False, user_id="200"),
+                "skipped_ignored_sender",
+            )
+            self.assertEqual(
+                await sched.observe(adapter="milky", group_id=GROUP, is_bot=False, user_id="300"),
+                "skipped_ignored_sender",
+            )
+            self.assertEqual(sched._runtime("milky", GROUP).pending, 0)
+            self.assertEqual(
+                await sched.observe(adapter="milky", group_id=GROUP, is_bot=False, user_id="100"),
+                "debounce",
+            )
+            self.assertEqual(sched._runtime("milky", GROUP).pending, 1)
+        finally:
+            await sched.aclose()
+
+    async def test_judge_group_uses_main_renderer_and_skips_all_ignored_batches(self) -> None:
+        from types import SimpleNamespace
+        from nonebot_plugin_acp_judge import judge_client
+
+        bridge = FakeBridge()
+        judge = FakeJudge(action="SILENT", reason="仅参考")
+        rendered_batches = [
+            (
+                "[m:1] [黑名单] [id=200 user=黑名单]:\n很长很长的一段黑名单消息\n\n"
+                "[m:2] [其他BOT] [id=300 user=别家bot]:\n很长很长的一段别家bot消息",
+                [
+                    SimpleNamespace(id=1, ts=1000, user_id="200", content="很长很长的一段黑名单消息", is_bot=False, is_blacklisted=True, is_known_bot=False),
+                    SimpleNamespace(id=2, ts=2000, user_id="300", content="很长很长的一段别家bot消息", is_bot=False, is_blacklisted=False, is_known_bot=True),
+                ],
+            ),
+            (
+                "[m:3] [黑名单] [id=200 user=黑名单]:\n插嘴\n\n"
+                "[有人@我] [m:4] [主人] [id=100 user=主人]:\n帮我看看这个问题",
+                [
+                    SimpleNamespace(id=3, ts=3000, user_id="200", content="插嘴", is_bot=False, is_blacklisted=True, is_known_bot=False),
+                    SimpleNamespace(id=4, ts=4000, user_id="100", content="帮我看看这个问题", is_bot=False, is_blacklisted=False, is_known_bot=False),
+                ],
+            ),
+        ]
+        render_calls: list[dict] = []
+
+        def _render(adapter, group_id, **kwargs):
+            render_calls.append({"adapter": adapter, "group_id": group_id, **kwargs})
+            return rendered_batches.pop(0)
+
+        bridge.render_group_messages = _render
+        sched = scheduler_mod.JudgeScheduler(
+            config_loader=lambda: make_config(min_meaningful_chars=4),
+            bridge=bridge,
+            judge=judge,
+            clock=lambda: 1700000000.0,
+        )
+        try:
+            # 第一批全员黑名单/其他BOT -> 跳过不调模型，但推进水位到 m:2
+            res1 = await sched.judge_group("milky", GROUP)
+            self.assertEqual(res1, "no_messages")
+            self.assertEqual(judge.calls, [])
+            self.assertEqual(sched._runtime("milky", GROUP).window.last_seen_msg_id, 2)
+
+            # 第二批包含真人消息 -> 调用模型，且正文直接复用主会话拼装并带时钟头
+            res2 = await sched.judge_group("milky", GROUP)
+            self.assertEqual(res2, "silent")
+            self.assertEqual(len(judge.calls), 1)
+            self.assertEqual(render_calls[1]["after_id"], 2)
+            self.assertFalse(render_calls[1]["expand_forward"])
+            payload = judge.calls[0]["messages"]
+            system_text = payload[0]["content"]
+            user_text = payload[-1]["content"]
+            self.assertIn("[黑名单]", system_text)
+            self.assertIn("[其他BOT]", system_text)
+            self.assertIn("[有人@我]", system_text)
+            self.assertRegex(user_text, r"^\[模式:插话判定 \| \d{2}:\d{2}\]\n")
+            self.assertIn("[m:3] [黑名单] [id=200 user=黑名单]:\n插嘴", user_text)
+            self.assertIn("[有人@我] [m:4] [主人] [id=100 user=主人]:\n帮我看看这个问题", user_text)
+
+            # 直接验证系统提示词构造函数
+            prompt = judge_client.build_system_prompt(make_config())
+            self.assertIn("[黑名单] 与 [其他BOT] 的发言仅作语境参考", prompt)
+        finally:
+            await sched.aclose()
+
+    async def test_cooldown_respects_last_window_ended_ts_and_zero_disables(self) -> None:
+        now = 2000.0
+        bridge = FakeBridge(
+            states=[make_state(active_window_alive=False, last_window_ended_ts=1950.0)],
+            messages=[SimpleNamespace(id=1, ts=1000, user_id="100", nickname="阿明", content="有人问了一个具体的技术问题", is_bot=False)],
+        )
+        judge = FakeJudge(action="INTERJECT", reason="可回答")
+        sched = scheduler_mod.JudgeScheduler(
+            config_loader=lambda: make_config(interject_cooldown_sec=120.0),
+            bridge=bridge,
+            judge=judge,
+            clock=lambda: now,
+        )
+        try:
+            # 退窗才过去 50s (< 120s) -> 即使从未交棒也命中冷却
+            self.assertEqual(await sched.judge_group("milky", GROUP), "cooldown")
+            self.assertEqual(judge.calls, [])
+            # 超过退窗 + 120s -> 放行判定
+            now = 2071.0
+            self.assertEqual(await sched.judge_group("milky", GROUP), "interjected")
+            self.assertEqual(len(judge.calls), 1)
+        finally:
+            await sched.aclose()
+
+        # interject_cooldown_sec=0 彻底关闭冷却（退窗后 1 秒即可判）
+        bridge2 = FakeBridge(
+            states=[make_state(active_window_alive=False, last_window_ended_ts=1999.0)],
+            messages=[SimpleNamespace(id=2, ts=2000, user_id="100", nickname="阿明", content="退窗后紧接着追问具体问题", is_bot=False)],
+        )
+        judge2 = FakeJudge(action="INTERJECT", reason="追问")
+        sched2 = scheduler_mod.JudgeScheduler(
+            config_loader=lambda: make_config(interject_cooldown_sec=0.0),
+            bridge=bridge2,
+            judge=judge2,
+            clock=lambda: 2000.0,
+        )
+        try:
+            self.assertEqual(await sched2.judge_group("milky", GROUP), "interjected")
+            self.assertEqual(len(judge2.calls), 1)
+        finally:
+            await sched2.aclose()
+
+    async def test_reload_config_cancels_inflight_debounce_timers(self) -> None:
+        bridge = FakeBridge()
+        judge = FakeJudge()
+        cfg = make_config(batch_message_threshold=5, batch_debounce_sec=0.06)
+        sched = scheduler_mod.JudgeScheduler(
+            config_loader=lambda: cfg,
+            bridge=bridge,
+            judge=judge,
+            clock=lambda: 1000.0,
+        )
+        try:
+            self.assertEqual(await sched.observe(adapter="onebotv11", group_id=GROUP), "debounce")
+            timer = sched._groups[("onebotv11", GROUP)].timer
+            self.assertIsNotNone(timer)
+            self.assertFalse(timer.done())
+
+            sched.reload_config()
+            await asyncio.sleep(0.12)
+
+            self.assertTrue(timer.cancelled())
+            self.assertEqual(judge.calls, [])
+        finally:
+            await sched.aclose()
+
+
 if __name__ == "__main__":
     unittest.main()

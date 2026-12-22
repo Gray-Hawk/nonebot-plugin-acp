@@ -1,4 +1,5 @@
 """Exercise the real hourly job and reopen its SQLite ledger."""
+import os
 import tempfile
 import time
 import unittest
@@ -59,3 +60,46 @@ class VacuumLedgerTests(unittest.IsolatedAsyncioTestCase):
                 register(reopened, 'old-generation', generation=1)
         finally:
             reopened.close()
+
+    def test_vacuum_scratch_dirs_evicts_by_ttl_and_quota_preserving_subdirs(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        web_dir = root / 'web_images'
+        booru_dir = root / 'booru'
+        web_dir.mkdir()
+        booru_dir.mkdir()
+        nested = web_dir / 'keep_subdir'
+        nested.mkdir()
+
+        now = 1_700_000_000.0
+        expired = web_dir / 'old.png'
+        oldest = booru_dir / 'a.jpg'
+        middle = web_dir / 'b.png'
+        newest = booru_dir / 'c.jpg'
+
+        expired.write_bytes(b'x' * 50)
+        oldest.write_bytes(b'x' * 60)
+        middle.write_bytes(b'x' * 60)
+        newest.write_bytes(b'x' * 60)
+
+        os.utime(expired, (now - 25 * 3600, now - 25 * 3600))
+        os.utime(oldest, (now - 300, now - 300))
+        os.utime(middle, (now - 200, now - 200))
+        os.utime(newest, (now - 100, now - 100))
+
+        # TTL=24h 淘汰 expired(50B)，剩余 180B 超过 max_bytes=120B 再按最旧 mtime 淘汰 oldest(60B)
+        deleted, evicted = storage_vacuum.vacuum_scratch_dirs(
+            root, now=now, ttl_sec=24 * 3600, max_bytes=120
+        )
+        self.assertEqual(deleted, 2)
+        self.assertEqual(evicted, 110)
+        self.assertFalse(expired.exists())
+        self.assertFalse(oldest.exists())
+        self.assertTrue(middle.exists())
+        self.assertTrue(newest.exists())
+        self.assertTrue(web_dir.is_dir())
+        self.assertTrue(booru_dir.is_dir())
+        self.assertTrue(nested.is_dir())
+
+        # 目录不存在时安全跳过
+        missing = root / 'nonexistent_scratch'
+        self.assertEqual(storage_vacuum.vacuum_scratch_dirs(missing, now=now), (0, 0))

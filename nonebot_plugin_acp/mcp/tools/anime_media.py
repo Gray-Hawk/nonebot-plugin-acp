@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import random
 import re
+import tempfile
 from typing import Any, Callable, Literal
 from urllib.parse import quote_plus, urlencode
 
@@ -180,7 +181,17 @@ def _save_and_preview_image_sync(
         clamp = lambda v: max(0, min(255, v))
         rgb.putpixel((px, py), (clamp(r + delta()), clamp(g + delta()), clamp(b + delta())))
 
-    rgb.save(out_path, format="JPEG", quality=90, optimize=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{out_path.stem}.", suffix=".tmp", dir=out_path.parent)
+    try:
+        with os.fdopen(fd, "wb") as fp:
+            rgb.save(fp, format="JPEG", quality=90, optimize=True)
+        os.replace(tmp_name, out_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     saved_size = out_path.stat().st_size
 
     preview = rgb.copy()
@@ -312,13 +323,18 @@ async def booru_search_impl(
         chosen["file_url"],
         headers=dl_headers,
         allowed_hosts=_BOORU_ALLOWED_HOSTS,
-        max_bytes=_BOORU_MAX_IMAGE_BYTES,
+        max_bytes=_BOORU_MAX_IMAGE_BYTES + 1,
         timeout_s=_SEARCH_TIMEOUT_S,
         resolver=resolver,
         http_client=http_client,
     )
     if img_err is not None or img_resp is None or int(img_resp["status_code"]) >= 400:
         header["download"] = {"ok": False, "error": img_err or f"http_status_{img_resp['status_code'] if img_resp else 0}"}
+        return [TextContent(type="text", text=json.dumps(header, ensure_ascii=False))]
+
+    img_body = img_resp["body"]
+    if img_resp.get("truncated_bytes") or len(img_body) > _BOORU_MAX_IMAGE_BYTES:
+        header["download"] = {"ok": False, "error": "image_too_large"}
         return [TextContent(type="text", text=json.dumps(header, ensure_ascii=False))]
 
     base_dir = scratch_root
@@ -329,12 +345,12 @@ async def booru_search_impl(
             return [TextContent(type="text", text=json.dumps(header, ensure_ascii=False))]
         base_dir = custom / "scratch"
 
-    digest = hashlib.sha256(img_resp["body"]).hexdigest()[:12]
+    digest = hashlib.sha256(img_body).hexdigest()[:12]
     out_path = base_dir / "booru" / f"{chosen_source}_{chosen.get('id') or 'img'}_{digest}.jpg"
     try:
         preview_bytes, w, h, saved_size = await asyncio.to_thread(
             _save_and_preview_image_sync,
-            img_resp["body"],
+            img_body,
             out_path=out_path,
             perturb=inp.perturb,
         )

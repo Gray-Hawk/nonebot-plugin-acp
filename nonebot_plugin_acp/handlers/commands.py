@@ -723,7 +723,8 @@ async def _handle_short_approval(bot: Bot, event: Event, matcher: Matcher, *, ve
         return
 
     if mode == "all":
-        done_ids: list[int] = []
+        session_done_ids: list[int] = []
+        once_done_ids: list[int] = []
         skipped_forms: list[int] = []
         failed_msgs: list[str] = []
         multi_scope_entries: list = []
@@ -752,7 +753,10 @@ async def _handle_short_approval(bot: Bot, event: Event, matcher: Matcher, *, ve
                     )
                     if ok:
                         approvals_acknowledge(entry.approval_id)
-                        done_ids.append(entry.approval_id)
+                        if choice in ("session", "always", "deny_all"):
+                            session_done_ids.append(entry.approval_id)
+                        else:
+                            once_done_ids.append(entry.approval_id)
                     else:
                         failed_msgs.append(f"#{entry.approval_id}:{msg}")
         if multi_scope_entries:
@@ -763,13 +767,21 @@ async def _handle_short_approval(bot: Bot, event: Event, matcher: Matcher, *, ve
                 detail_lines.append(f"- #{entry.approval_id}（{entry.scope_desc or entry.adapter}）")
             await alconna.UniMessage("\n".join(detail_lines)).send(target=target, bot=bot)
             return
-        if not done_ids and not failed_msgs and not skipped_forms:
+        if not session_done_ids and not once_done_ids and not failed_msgs and not skipped_forms:
             await alconna.UniMessage("当前没有挂起的审批。").send(target=target, bot=bot)
             return
         lines: list[str] = []
-        if done_ids:
-            ids_text = "、".join(f"#{i}" for i in done_ids)
+        if session_done_ids:
+            ids_text = "、".join(f"#{i}" for i in session_done_ids)
             action_text = "已放行并启用会话 24h 自动放行" if is_allow else "已拒绝并启用会话 24h 全部拒绝"
+            lines.append(f"{action_text}：{ids_text}（未确认 ACP 处理结果）")
+        if once_done_ids:
+            ids_text = "、".join(f"#{i}" for i in once_done_ids)
+            action_text = (
+                "已单次放行（该审批不支持会话级放行）"
+                if is_allow
+                else "已单次拒绝（该审批不支持会话级全部拒绝）"
+            )
             lines.append(f"{action_text}：{ids_text}（未确认 ACP 处理结果）")
         if skipped_forms:
             form_ids = "、".join(f"#{i}" for i in skipped_forms)

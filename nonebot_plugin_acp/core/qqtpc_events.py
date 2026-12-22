@@ -128,7 +128,14 @@ def decode_notice(bot, event) -> PokeNotice | MemberJoinNotice | AttachmentNotic
             if str(data.receiver_id) == self_id:
                 return PokeNotice(str(data.sender_id), str(data.group_id))
         else:
-            # Do not make nudge decoding depend on the optional file notice type.
+            # Do not make nudge decoding depend on optional notice types.
+            try:
+                from nonebot.adapters.milky.event import GroupMemberIncreaseEvent
+            except ImportError:
+                GroupMemberIncreaseEvent = None
+            if GroupMemberIncreaseEvent is not None and isinstance(event, GroupMemberIncreaseEvent):
+                data = event.data
+                return MemberJoinNotice(str(data.user_id), str(data.group_id))
             try:
                 from nonebot.adapters.milky.event import FriendFileUploadEvent
             except ImportError:

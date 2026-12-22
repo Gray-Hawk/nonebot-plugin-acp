@@ -156,14 +156,19 @@ def _delivery_mark_unknown(
         logger.warning(f"run={delivery.run_id} 组件异常回执写入失败: {exc}")
 
 
-def _reject_local_primary(delivery: DeliveryContext | None, reason: str) -> SendResult:
+def _reject_local_primary(
+    delivery: DeliveryContext | None,
+    reason: str,
+    *,
+    review_closed_window: bool = False,
+) -> SendResult:
     if delivery is not None:
         # No platform attempt or claim token exists; do not overwrite another
         # sender's claim, a settled receipt, or an already fenced component.
         delivery.tracker.mark_component_failed(
             run_id=delivery.run_id, component_id=delivery.component_id, error=reason,
         )
-    return SendResult(ok=False, msg_ids=[])
+    return SendResult(ok=False, msg_ids=[], review_closed_window=review_closed_window)
 
 # 上游或本地白名单内联产生的 data:image/…;base64 URL 没有可抓取的
 # http 地址,必须解码成字节直接附加。仅支持 base64 形态;RFC 2397 的
@@ -234,6 +239,8 @@ class SendResult:
     ok: bool
     msg_ids: list[str]
     sticker_id: str | None = None
+    review_closed_window: bool = False
+    attempted: bool = False
 
     def __bool__(self) -> bool:
         return self.ok
@@ -752,6 +759,7 @@ async def send_text_with_media(
     # 群聊出站外审预留接线点:位于本地校验之后、真实平台发送与台账认领之前。
     # 未注册任何外审回调时 has_outbound_reviewers() 为 False，不产生额外 await、
     # 不改变任何既有发送语义。第一版主插件不注册实现，只留标准空钩子。
+    review_closed_window = False
     if not target.private:
         from .. import bridge_api
 
@@ -765,13 +773,16 @@ async def send_text_with_media(
                 source="outbound",
             )
             decision = await bridge_api.run_outbound_review(review_ctx)
+            review_closed_window = bool(decision.close_window)
             if not decision.allow:
                 logger.info(
                     f"[OUTBOUND] 群聊出站被外审拦截 adapter={adapter_name} "
                     f"group={review_ctx.group_id} reason={decision.reason or '-'}"
                 )
                 return _reject_local_primary(
-                    delivery, f"outbound review blocked: {decision.reason}"
+                    delivery,
+                    f"outbound review blocked: {decision.reason}",
+                    review_closed_window=review_closed_window,
                 )
 
     if sticker_id is not None:
@@ -780,11 +791,21 @@ async def send_text_with_media(
             raw, _ = library.read(sticker_id)
         except (StickerLibraryError, OSError) as exc:
             logger.warning(f"[OUTBOUND] 本地表情发送失败 id={sticker_id}: {exc}")
-            return _reject_local_primary(delivery, f"sticker unavailable: {exc}")
+            return _reject_local_primary(
+                delivery,
+                f"sticker unavailable: {exc}",
+                review_closed_window=review_closed_window,
+            )
         try:
             outcome, existing, token = _delivery_begin(delivery)
             if outcome == "sent":
-                return SendResult(ok=True, msg_ids=existing, sticker_id=sticker_id)
+                return SendResult(
+                    ok=True,
+                    msg_ids=existing,
+                    sticker_id=sticker_id,
+                    review_closed_window=review_closed_window,
+                    attempted=True,
+                )
             if delivery is not None:
                 _delivery_raise_if_busy(outcome, delivery)
         except DeliveryClaimBusy as exc:
@@ -793,7 +814,12 @@ async def send_text_with_media(
                 f"[OUTBOUND] 表情组件按台账取消出站 run={delivery.run_id} "
                 f"component={delivery.component_id}: {exc}"
             )
-            return SendResult(ok=False, msg_ids=[])
+            return SendResult(
+                ok=False,
+                msg_ids=[],
+                review_closed_window=review_closed_window,
+                attempted=True,
+            )
         try:
             msg_id = await qqtpc_api.send_sticker(bot, adapter_name=adapter_name, target=target, raw=raw)
         except qqtpc_api.REJECTION_ERRORS as exc:
@@ -803,21 +829,42 @@ async def send_text_with_media(
                     error="platform rejected sticker", token=token,
                 )
             logger.warning(f"[OUTBOUND] 平台拒绝本地表情 id={sticker_id}: {type(exc).__name__}")
-            return SendResult(ok=False, msg_ids=[])
+            return SendResult(
+                ok=False,
+                msg_ids=[],
+                review_closed_window=review_closed_window,
+                attempted=True,
+            )
         except Exception as exc:
             _delivery_mark_unknown(delivery, exc, token)
             logger.warning(f"[OUTBOUND] 本地表情发送未确认 id={sticker_id}: {type(exc).__name__}")
-            return SendResult(ok=False, msg_ids=[])
+            return SendResult(
+                ok=False,
+                msg_ids=[],
+                review_closed_window=review_closed_window,
+                attempted=True,
+            )
         msg_ids = [msg_id] if msg_id else []
         try:
             _delivery_commit_ack(delivery, msg_ids, token)
         except DeliveryClaimBusy as exc:
             logger.info(f"[OUTBOUND] 表情回执未采纳: {exc}")
-            return SendResult(ok=False, msg_ids=[])
+            return SendResult(
+                ok=False,
+                msg_ids=[],
+                review_closed_window=review_closed_window,
+                attempted=True,
+            )
         if not msg_ids:
             logger.warning(f"[OUTBOUND] 本地表情发送成功但无回执 id={sticker_id}")
         logger.info(f"[OUTBOUND] 本地表情已发送 id={sticker_id} msg_ids={len(msg_ids)}")
-        return SendResult(ok=True, msg_ids=msg_ids, sticker_id=sticker_id)
+        return SendResult(
+            ok=True,
+            msg_ids=msg_ids,
+            sticker_id=sticker_id,
+            review_closed_window=review_closed_window,
+            attempted=True,
+        )
 
     original_len = len(text)
     max_len = load_misc_config().max_length
@@ -897,18 +944,33 @@ async def send_text_with_media(
                 f"nodes={len(nodes)} media={forward_media_count} ats="
                 f"{sum(1 for t in tokens if isinstance(t, _InlineAt))} msg_ids={len(msg_ids)}"
             )
-            return SendResult(ok=True, msg_ids=msg_ids)
+            return SendResult(
+                ok=True,
+                msg_ids=msg_ids,
+                review_closed_window=review_closed_window,
+                attempted=True,
+            )
         except DeliveryClaimBusy as exc:
             assert delivery is not None  # 长文分支只在携带交付上下文时产生此异常。
             logger.info(
                 f"[OUTBOUND] 长文组件按台账取消出站 run={delivery.run_id} "
                 f"component={delivery.component_id}: {exc}"
             )
-            return SendResult(ok=False, msg_ids=[])
+            return SendResult(
+                ok=False,
+                msg_ids=[],
+                review_closed_window=review_closed_window,
+                attempted=True,
+            )
         except Exception as exc:
             if attempted:
                 logger.warning(f"[OUTBOUND] long-reply forward unconfirmed: {type(exc).__name__}")
-                return SendResult(ok=False, msg_ids=[])
+                return SendResult(
+                    ok=False,
+                    msg_ids=[],
+                    review_closed_window=review_closed_window,
+                    attempted=True,
+                )
             logger.warning(f"[OUTBOUND] long-reply forward could not be built: {type(exc).__name__}")
 
     msg = alconna.UniMessage()
@@ -953,7 +1015,11 @@ async def send_text_with_media(
             f"(text_len={original_len} input_media={len(media_urls)} "
             f"valid_media={sent_media_count})"
         )
-        return _reject_local_primary(delivery, "no sendable content")
+        return _reject_local_primary(
+            delivery,
+            "no sendable content",
+            review_closed_window=review_closed_window,
+        )
 
     try:
         msg_ids = await _send_unimsg(
@@ -966,7 +1032,12 @@ async def send_text_with_media(
             f"ats={sum(1 for t in tokens if isinstance(t, _InlineAt))} "
             f"reply={reply_id or '-'} msg_ids={len(msg_ids)}"
         )
-        return SendResult(ok=True, msg_ids=msg_ids)
+        return SendResult(
+            ok=True,
+            msg_ids=msg_ids,
+            review_closed_window=review_closed_window,
+            attempted=True,
+        )
     except DeliveryClaimBusy as exc:
         # 旧代、他人持有租约或 unknown 都是预期的“不得出站”，不是平台故障。
         run_id = delivery.run_id if delivery is not None else "-"
@@ -975,11 +1046,21 @@ async def send_text_with_media(
             f"[OUTBOUND] 交付组件按台账取消出站 run={run_id} "
             f"component={component_id}: {exc}"
         )
-        return SendResult(ok=False, msg_ids=[])
+        return SendResult(
+            ok=False,
+            msg_ids=[],
+            review_closed_window=review_closed_window,
+            attempted=True,
+        )
     except Exception as exc:
         # Target 的字符串化自身可能依赖平台字段；错误路径不能再被二次异常吞掉。
         logger.error(
             f"[OUTBOUND] 发送失败 target_type={type(target).__name__}: {exc}",
             exc_info=True,
         )
-        return SendResult(ok=False, msg_ids=[])
+        return SendResult(
+            ok=False,
+            msg_ids=[],
+            review_closed_window=review_closed_window,
+            attempted=True,
+        )

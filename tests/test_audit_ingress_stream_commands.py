@@ -988,6 +988,68 @@ class FaultBreakerAndMiscHardeningTests(e2._ReactiveHarness):
             self.assertEqual(len(pq2), 0)
             self.assertNotIn(("qqtpc", "g9"), last_check2)
 
+    async def test_proactive_activation_filters_blacklisted_and_known_bots(self) -> None:
+        from nonebot_plugin_acp.core import user_lists
+
+        lists = user_lists.parse_user_lists({
+            "blacklist": ["20001"],
+            "known_bots": ["30001"],
+        })
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MessageStore(Path(tmp) / "m.db")
+            self.addCleanup(store.close)
+            buf = MessageBuffer(store=store, fetcher=None)
+            now_ms = int(time.time() * 1000)
+            buf.append(_msg("黑名单发言", group_id="g10", user_id="20001", ts=now_ms))
+            buf.append(_msg("其他bot发言", group_id="g10", user_id="30001", ts=now_ms + 1))
+
+            reg = BotRegistry()
+            reg.upsert("milky", "group", "g10", "bot-online", Target("g10", private=False), now_ms)
+            online_bot = SimpleNamespace(self_id="bot-online")
+            cfg = ChatConfig(proactive_interval_sec=1, proactive_jitter_sec=0)
+
+            async def run_tick():
+                pq: deque = deque()
+                ps: set = set()
+                with (
+                    patch.multiple(
+                        _mcp,
+                        bot_registry=reg,
+                        message_buffer=buf,
+                        active_sessions=ActiveSessionManager(),
+                        inflight=InflightRegistry(),
+                    ),
+                    patch.multiple(
+                        patrol,
+                        load_chat_config=lambda: cfg,
+                        _next_check_at={},
+                        _last_check_at={},
+                        _patrol_queue=pq,
+                        _patrol_queued=ps,
+                        _patrol_running=False,
+                        spawn_bg_task=lambda coro: coro.close(),
+                    ),
+                    patch.object(user_lists, "load_user_lists", return_value=lists),
+                    patch("nonebot.get_bot", return_value=online_bot),
+                ):
+                    patrol.register_proactive_activation()
+                    try:
+                        await patrol.scheduler.get_job("acp_proactive_activation").func()
+                    finally:
+                        patrol.scheduler.remove_job("acp_proactive_activation")
+                return pq
+
+            # 1) 仅有黑名单与已知 bot 发言时不入队
+            pq_ignored = await run_tick()
+            self.assertEqual(len(pq_ignored), 0)
+
+            # 2) 追加真实非屏蔽人类发言后正常入队，且 recent_override 仅保留该人类消息
+            buf.append(_msg("真实群友提问", group_id="g10", user_id="10001", ts=now_ms + 2))
+            pq_human = await run_tick()
+            self.assertEqual(len(pq_human), 1)
+            recent_override = pq_human[0][2]["recent_override"]
+            self.assertEqual([m.user_id for m in recent_override], ["10001"])
+
 
 if __name__ == "__main__":
     unittest.main()

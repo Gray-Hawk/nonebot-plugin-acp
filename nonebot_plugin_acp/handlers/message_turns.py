@@ -435,6 +435,7 @@ async def _pull_memory_sources(service, scope, sources, current):
 
 
 _MEMORY_BATCH_THRESHOLD = 300
+_MEMORY_FLUSH_BATCH_LIMIT = 1000
 _MEMORY_FLUSH_TIMEOUT_SEC = 60.0
 _memory_flushing: set[str] = set()
 
@@ -477,36 +478,43 @@ async def flush_scope_memory(
     scope = make_scope_key(adapter_name, is_private, user_id, group_id)
     store = _mcp.message_store
     key = f'nb-transcript:{session_key}' if session_key else ''
+    flush_lock_key = key or f'scope:{scope}'
 
     if extra_sources:
-        guard = current_guard if current_guard is not None else (lambda: True)
-        work = _pull_memory_sources(service, scope, extra_sources, guard)
+        if flush_lock_key in _memory_flushing:
+            return False
+        _memory_flushing.add(flush_lock_key)
         try:
-            if timeout_sec is not None:
-                await asyncio.wait_for(work, timeout=timeout_sec)
-            else:
-                await work
-        except asyncio.TimeoutError:
-            logger.warning(f'[ACP] Memory flush timed out after {timeout_sec}s (scope={scope})')
-            return False
-        except Exception as exc:
-            logger.warning(f'[ACP] Memory flush unavailable ({type(exc).__name__})')
-            return False
-        if store is not None and key and hasattr(service, 'advance_cursor_only'):
-            after_id = _resolve_memory_after_id(service, key, scope)
-            max_id = store.max_message_id(
-                adapter_name,
-                None if is_private else group_id,
-                owner_user_id=user_id if is_private else None,
-            )
-            if max_id is not None and max_id > after_id:
-                try:
-                    await service.advance_cursor_only(key, logical_scope=scope, last_row_id=max_id)
-                except Exception as exc:
-                    logger.warning(f'[ACP] Memory cursor sync unavailable ({type(exc).__name__})')
-        return True
+            guard = current_guard if current_guard is not None else (lambda: True)
+            work = _pull_memory_sources(service, scope, extra_sources, guard)
+            try:
+                if timeout_sec is not None:
+                    await asyncio.wait_for(work, timeout=timeout_sec)
+                else:
+                    await work
+            except asyncio.TimeoutError:
+                logger.warning(f'[ACP] Memory flush timed out after {timeout_sec}s (scope={scope})')
+                return False
+            except Exception as exc:
+                logger.warning(f'[ACP] Memory flush unavailable ({type(exc).__name__})')
+                return False
+            if store is not None and key and hasattr(service, 'advance_cursor_only'):
+                after_id = _resolve_memory_after_id(service, key, scope)
+                max_id = store.max_message_id(
+                    adapter_name,
+                    None if is_private else group_id,
+                    owner_user_id=user_id if is_private else None,
+                )
+                if max_id is not None and max_id > after_id:
+                    try:
+                        await service.advance_cursor_only(key, logical_scope=scope, last_row_id=max_id)
+                    except Exception as exc:
+                        logger.warning(f'[ACP] Memory cursor sync unavailable ({type(exc).__name__})')
+            return True
+        finally:
+            _memory_flushing.discard(flush_lock_key)
 
-    if store is None or not key or key in _memory_flushing:
+    if store is None or not key or flush_lock_key in _memory_flushing:
         return False
     after_id = _resolve_memory_after_id(service, key, scope)
     if upto_id is not None and upto_id <= after_id:
@@ -523,6 +531,17 @@ async def flush_scope_memory(
 
     from ..memory.acp_sources import CurrentSource, scope_batch_rows
 
+    batch_limit = max(1, int(_MEMORY_FLUSH_BATCH_LIMIT))
+    effective_upto = upto_id
+    if effective_upto is None and callable(getattr(store, 'max_message_id', None)):
+        snap_max = store.max_message_id(
+            adapter_name,
+            None if is_private else group_id,
+            owner_user_id=user_id if is_private else None,
+        )
+        if isinstance(snap_max, int) and snap_max > after_id:
+            effective_upto = snap_max
+
     source, max_row_id, _raw_count = scope_batch_rows(
         store,
         key=key,
@@ -531,28 +550,71 @@ async def flush_scope_memory(
         user_id=user_id,
         group_id=group_id,
         after_id=after_id,
-        upto_id=upto_id,
+        upto_id=effective_upto,
+        limit=batch_limit,
     )
     if max_row_id is None:
         return False
 
-    _memory_flushing.add(key)
+    has_cursor_tracking = (
+        callable(getattr(service, 'get_cursor_row_id', None))
+        or callable(getattr(service, 'get_scope_cursor_row_id', None))
+    )
+    deadline = (monotonic() + timeout_sec) if timeout_sec is not None else None
+    cursor_after = after_id
+
+    _memory_flushing.add(flush_lock_key)
     try:
-        if source is None:
-            advance = getattr(service, 'advance_cursor_only', None)
-            if callable(advance):
-                coro = advance(key, logical_scope=scope, last_row_id=max_row_id)
-                if timeout_sec is not None:
-                    await asyncio.wait_for(coro, timeout=timeout_sec)
+        while max_row_id is not None:
+            remaining: float | None = None
+            if deadline is not None:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    logger.warning(f'[ACP] Memory flush timed out after {timeout_sec}s (scope={scope} key={key})')
+                    return False
+
+            if source is None:
+                advance = getattr(service, 'advance_cursor_only', None)
+                if callable(advance):
+                    coro = advance(key, logical_scope=scope, last_row_id=max_row_id)
+                    if remaining is not None:
+                        await asyncio.wait_for(coro, timeout=remaining)
+                    else:
+                        await coro
+            else:
+                wrapped = CurrentSource(source, current_guard) if current_guard is not None else source
+                coro = service.ingest_session(key, logical_scope=scope, source=wrapped)
+                if remaining is not None:
+                    await asyncio.wait_for(coro, timeout=remaining)
                 else:
                     await coro
-            return True
-        wrapped = CurrentSource(source, current_guard) if current_guard is not None else source
-        coro = service.ingest_session(key, logical_scope=scope, source=wrapped)
-        if timeout_sec is not None:
-            await asyncio.wait_for(coro, timeout=timeout_sec)
-        else:
-            await coro
+
+            next_after = (
+                _resolve_memory_after_id(service, key, scope)
+                if has_cursor_tracking
+                else max_row_id
+            )
+            if next_after <= cursor_after:
+                break
+            cursor_after = next_after
+            if effective_upto is not None and cursor_after >= effective_upto:
+                break
+            if current_guard is not None and not current_guard():
+                break
+
+            source, max_row_id, _raw_count = scope_batch_rows(
+                store,
+                key=key,
+                adapter=adapter_name,
+                is_private=is_private,
+                user_id=user_id,
+                group_id=group_id,
+                after_id=cursor_after,
+                upto_id=effective_upto,
+                limit=batch_limit,
+            )
+            if max_row_id is not None and max_row_id <= cursor_after:
+                break
         return True
     except asyncio.TimeoutError:
         logger.warning(f'[ACP] Memory flush timed out after {timeout_sec}s (scope={scope} key={key})')
@@ -561,7 +623,7 @@ async def flush_scope_memory(
         logger.warning(f'[ACP] Memory flush unavailable ({type(exc).__name__})')
         return False
     finally:
-        _memory_flushing.discard(key)
+        _memory_flushing.discard(flush_lock_key)
 
 
 def _schedule_memory_ingest(
@@ -2055,9 +2117,15 @@ async def _run_reactive_turn(
         # 发言即开窗(窗口生命周期定案):隐式激活的临时 turn 真说了话 → 开启活跃
         # 窗口,群内跟帖可被听见。should_exit_active 优先——LLM 明说了“这轮谈完了”,
         # 不得借发言把窗又顶开。开窗后 touch / mark_bot_replied 都有了落点。
-        # 本组带退窗时同样不开:否则后续份的 trigger() 会把世代号 +1,轮末按入口
-        # 世代收窗就落空,整组退窗被自己的连发重新顶开。
-        if ephemeral and not ctl["should_exit_active"] and not group_exit_requested:
+        # 本组带退窗或出站外审已裁决退窗时同样不开:否则后续份的 trigger() 会把
+        # 世代号 +1,轮末按入口世代收窗就落空,或把外审退窗覆写复活。
+        review_closed_window = bool(getattr(sent, "review_closed_window", False))
+        if (
+            ephemeral
+            and not ctl["should_exit_active"]
+            and not group_exit_requested
+            and not review_closed_window
+        ):
             _mcp.active_sessions.trigger(adapter_name, group_id, user_id, now_ms=reply_now_ms)
             logger.info(f"[ACP reactive] ephemeral turn spoke; active window opened (group={group_id})")
         if write_history:
@@ -2093,8 +2161,13 @@ async def _run_reactive_turn(
             media_count=len(media_urls) + send_result_sticker_count(sent),
             text=cleaned_reply_text,
         )
-        if not marked and not ctl["should_exit_active"] and not group_exit_requested:
-            # 排除已请求退窗的场景：退窗统一在整组发完后收口，此处不重复告警。
+        if (
+            not marked
+            and not ctl["should_exit_active"]
+            and not group_exit_requested
+            and not review_closed_window
+        ):
+            # 排除已请求退窗与出站外审主动退窗的场景：退窗已按意图收口，此处不重复告警。
             # 剩下的只能是别人的 turn 在本 turn 期间 end() 掉了这个 key(跨用户场景),
             # 保留诊断：窗口可能在发送等待期间被其他路径关闭。
             logger.warning(
@@ -2293,7 +2366,6 @@ async def _run_reactive_turn(
             log_tag="ACP reactive",
         )
         reply_qq_message_id = resolved_reply.qq_message_id if resolved_reply else None
-        sent_any = True
         sent = await _send_terminal_primary(
             result, unit_index, unit,
             bot=bot,
@@ -2317,6 +2389,8 @@ async def _run_reactive_turn(
             return result
         if files:
             pacer.sent()
+        if sent or files or getattr(sent, "attempted", False):
+            sent_any = True
         logger.debug(
             f"[ACP reactive] sent adapter={adapter_name} group={group_id} "
             f"ok={bool(sent)} text_len={len(cleaned_reply_text)} media={len(media_urls)} "

@@ -66,7 +66,7 @@ class JudgeConfig:
     reasoning_effort: str = "low"
     request_timeout_sec: float = 12.0
     outbound_review_timeout_sec: float = 3.5
-    max_output_tokens: int = 256
+    max_output_tokens: int = 512
     temperature: float = 0.2
     context_max_tokens: int = 6000
     context_keep_tokens: int = 2000
@@ -109,15 +109,36 @@ class JudgeConfig:
         return any(_entry_matches(entry, adapter_tag, gid) for entry in self.enabled_groups)
 
 
+_FALLBACK_QQTPC_TRANSPORTS = frozenset({"onebotv11", "onebotv12", "milky", "icqq", "qqtpc"})
+
+
+def _normalize_adapter_domain(name: str) -> str:
+    tag = (name or "").lower().replace(" ", "").replace(".", "")
+    if tag in _FALLBACK_QQTPC_TRANSPORTS:
+        return "qqtpc"
+    return tag
+
+
 def _entry_matches(entry: object, adapter: str, group_id: str) -> bool:
-    """单条群范围条目匹配：裸群号只比群号，``adapter:群号`` 再比 adapter 段。"""
+    """单条群范围条目匹配：裸群号只比群号，``adapter:群号`` 按会话域归一匹配。"""
     text = str(entry or "").strip()
     if not text:
         return False
-    head, sep, tail = text.partition(":")
-    if not sep:
+    if ":" not in text:
         return text == group_id
-    return tail == group_id and head.strip().lower() == adapter.lower()
+    if not adapter.strip():
+        return False
+    try:
+        from nonebot_plugin_acp.core.session import composite_matches
+
+        return composite_matches(text, adapter, group_id)
+    except ImportError:
+        head, _, tail = text.partition(":")
+        if not tail or tail != group_id:
+            return False
+        left = _normalize_adapter_domain(head.strip())
+        right = _normalize_adapter_domain(adapter)
+        return bool(left and right and left == right)
 
 
 def resolve_config_path(path: str | os.PathLike[str] | None = None) -> Path:
@@ -163,7 +184,7 @@ def render_config_yaml() -> str:
         'reasoning_effort: "low"          # 推理等级；不需要时设 "" 可跳过上送\n'
         "request_timeout_sec: 12.0\n"
         "outbound_review_timeout_sec: 3.5 # 外审单次请求上限，建议低于主插件 4.0s 超时\n"
-        "max_output_tokens: 256\n"
+        "max_output_tokens: 512\n"
         "temperature: 0.2\n"
         "\n"
         "# 追加滑窗上下文（前缀缓存友好：未触发截断时历史前缀逐字节不变）\n"
@@ -295,7 +316,7 @@ def parse_config(doc: dict, *, api_key_override: str | None = None) -> JudgeConf
         outbound_review_timeout_sec=_as_float(
             doc.get("outbound_review_timeout_sec"), 3.5, minimum=0.2
         ),
-        max_output_tokens=_as_int(doc.get("max_output_tokens"), 256, minimum=1),
+        max_output_tokens=_as_int(doc.get("max_output_tokens"), 512, minimum=1),
         temperature=_as_float(doc.get("temperature"), 0.2),
         context_max_tokens=max_tokens,
         context_keep_tokens=keep_tokens,

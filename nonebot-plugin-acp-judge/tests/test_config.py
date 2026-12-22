@@ -52,7 +52,7 @@ class ConfigTemplateTests(unittest.TestCase):
         self.assertNotIn("exit_window_rubric", doc)
         self.assertEqual(doc["api_key"], "")
         self.assertEqual(doc["reasoning_effort"], "low")
-        self.assertEqual(doc["max_output_tokens"], 256)
+        self.assertEqual(doc["max_output_tokens"], 512)
 
     def test_template_comments_contain_all_default_rubrics(self) -> None:
         text = render_config_yaml()
@@ -94,7 +94,7 @@ class ConfigLoadTests(unittest.TestCase):
         self.assertEqual(config.api_key, "")
         self.assertEqual(config.model, "")
         self.assertEqual(config.reasoning_effort, "low")
-        self.assertEqual(config.max_output_tokens, 256)
+        self.assertEqual(config.max_output_tokens, 512)
         self.assertEqual(config.outbound_review_timeout_sec, 3.5)
         self.assertEqual(config.context_max_tokens, 6000)
         self.assertEqual(config.context_keep_tokens, 2000)
@@ -237,12 +237,37 @@ class GroupScopeTests(unittest.TestCase):
         self.assertTrue(config.group_enabled("milky", "900009"))
 
     def test_enabled_groups_accept_bare_and_composite(self) -> None:
-        config = parse_config({"enabled_groups": ["900001", "milky:900002"]})
+        config = parse_config({"enabled_groups": ["900001", "milky:900002", "qqtpc:900004"]})
 
         self.assertTrue(config.group_enabled("onebotv11", "900001"))
         self.assertTrue(config.group_enabled("Milky", "900002"))
-        self.assertFalse(config.group_enabled("onebotv11", "900002"))
+        # milky 与 onebotv11 同属 qqtpc 会话域，协议切换仍匹配
+        self.assertTrue(config.group_enabled("onebotv11", "900002"))
+        self.assertFalse(config.group_enabled("qq", "900002"))
         self.assertFalse(config.group_enabled("onebotv11", "900003"))
+        # qqtpc:<群号> 同时匹配 milky 和 onebotv11，不匹配官方 qq
+        self.assertTrue(config.group_enabled("milky", "900004"))
+        self.assertTrue(config.group_enabled("onebotv11", "900004"))
+        self.assertFalse(config.group_enabled("qq", "900004"))
+
+    def test_qqtpc_domain_fallback_without_main_plugin(self) -> None:
+        import builtins
+
+        real_import = builtins.__import__
+
+        def _block_main(name, *args, **kwargs):
+            if name.startswith("nonebot_plugin_acp"):
+                raise ImportError("mock main plugin missing")
+            return real_import(name, *args, **kwargs)
+
+        config = parse_config(
+            {"enabled_groups": ["qqtpc:900005"], "disabled_groups": ["onebotv11:900006"]}
+        )
+        with patch("builtins.__import__", side_effect=_block_main):
+            self.assertTrue(config.group_enabled("milky", "900005"))
+            self.assertTrue(config.group_enabled("onebotv11", "900005"))
+            self.assertFalse(config.group_enabled("qq", "900005"))
+            self.assertFalse(config.group_enabled("milky", "900006"))
 
     def test_disabled_groups_win_over_enabled(self) -> None:
         config = parse_config(

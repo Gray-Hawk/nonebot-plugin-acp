@@ -613,3 +613,74 @@ class MemoryBatchAndGateTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(source2)
             self.assertEqual(max_row_id2, m5)
             self.assertEqual(kept_raw2, 0)
+
+    async def test_flush_scope_memory_loops_all_batches_and_guards_extra_sources_concurrency(self) -> None:
+        from nonebot_plugin_acp.memory.acp_sources import compaction_rows
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            messages = MessageStore(root / "messages.sqlite")
+            self.addCleanup(messages.close)
+            mem_store = MemoryStore(root / "facts.sqlite")
+            self.addCleanup(mem_store.close)
+            service = _StubMemoryService(mem_store)
+
+            # 1) 写入 12 条消息，批次上限 patch 为 5 -> 循环拉满 3 批直到刷到最后一条
+            last_mid = 0
+            for i in range(12):
+                last_mid = messages.append(_make_msg(f"批量消息 {i}", ts=1000 + i))
+
+            mcp_stub = SimpleNamespace(message_store=messages, delivery_ledger=None)
+            with patch.object(turns, "plugin_config", SimpleNamespace(agent_memory_enabled=True)), \
+                 patch.object(turns, "_memory_service", return_value=service), \
+                 patch.object(turns, "_mcp", mcp_stub), \
+                 patch.object(turns, "_MEMORY_FLUSH_BATCH_LIMIT", 5):
+                ok = await turns.flush_scope_memory(
+                    session_key="nb-multi",
+                    adapter_name="milky",
+                    is_private=True,
+                    user_id="10001",
+                    group_id=None,
+                    min_messages=1,
+                    timeout_sec=10.0,
+                )
+            self.assertTrue(ok)
+            self.assertEqual(len(service.ingest_calls), 3)
+            self.assertEqual(mem_store.get_cursor("nb-transcript:nb-multi").last_row_id, last_mid)
+
+            # 2) extra_sources 分支同样受 _memory_flushing 并发去重保护
+            service2 = _StubMemoryService(mem_store)
+            service2.gate_started = asyncio.Event()
+            service2.gate_release = asyncio.Event()
+            extra = (compaction_rows("sid-1", "cid-1", "压缩摘要内容"),)
+
+            with patch.object(turns, "plugin_config", SimpleNamespace(agent_memory_enabled=True)), \
+                 patch.object(turns, "_memory_service", return_value=service2), \
+                 patch.object(turns, "_mcp", mcp_stub):
+                task1 = asyncio.create_task(
+                    turns.flush_scope_memory(
+                        session_key="nb-extra",
+                        adapter_name="milky",
+                        is_private=True,
+                        user_id="10001",
+                        group_id=None,
+                        extra_sources=extra,
+                    )
+                )
+                await asyncio.wait_for(service2.gate_started.wait(), 2.0)
+
+                # 在途期间并发重入（无论 extra_sources 还是普通路径）均返回 False 且不死锁
+                dup_extra = await turns.flush_scope_memory(
+                    session_key="nb-extra",
+                    adapter_name="milky",
+                    is_private=True,
+                    user_id="10001",
+                    group_id=None,
+                    extra_sources=extra,
+                )
+                self.assertFalse(dup_extra)
+
+                service2.gate_release.set()
+                self.assertTrue(await asyncio.wait_for(task1, 2.0))
+                self.assertEqual(len(service2.ingest_calls), 1)
+                self.assertNotIn("nb-transcript:nb-extra", turns._memory_flushing)

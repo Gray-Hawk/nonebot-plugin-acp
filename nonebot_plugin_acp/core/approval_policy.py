@@ -160,8 +160,11 @@ _GROUP_HARD_ESCALATE_CMD_PATTERNS = (
     re.compile(r"(?i)(?:^|[;&|]\s*)(?:sudo|su|doas)\b"),
     re.compile(r"(?i)\b(?:systemctl|service|shutdown|reboot|poweroff|crontab|iptables|ufw|nft)\b"),
     # 执行本地脚本文件或常见混淆／子 shell 逃逸（堵死“L1 写沙箱 + L2 跑脚本”组合逃逸）
-    re.compile(r"(?i)\b(?:python3?|bash|sh|zsh|dash|node|perl|ruby|php)\s+[^\s;&|]*\.(?:py|sh|js|mjs|cjs|pl|rb|php)\b"),
-    re.compile(r"(?i)\b(?:python3?|bash|sh|node)\s+-(?:c|e)\b"),
+    re.compile(
+        r"(?i)\b(?:python3?|bash|sh|zsh|dash|node|perl|ruby|php)"
+        r"(?:\s+--?[A-Za-z0-9_=-]+)*\s+[^\s;&|]*\.(?:py|sh|js|mjs|cjs|pl|rb|php)\b"
+    ),
+    re.compile(r"(?i)\b(?:python3?|bash|sh|node)(?:\s+--?[A-Za-z0-9_=-]+)*\s+-(?:c|e)\b"),
     re.compile(r"(?i)\bbase64\b.*(?:-d|--decode)|\|\s*(?:ba)?sh\b|\beval\s+"),
     re.compile(r"`[^`]+`|\$\([^)]+\)"),
     # 外传数据（curl POST/upload、scp 推送）

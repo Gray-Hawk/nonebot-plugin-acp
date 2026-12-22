@@ -14,9 +14,11 @@ from html.parser import HTMLParser
 import io
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
 import socket
+import tempfile
 from typing import Any, Callable, Iterable
 from urllib.parse import urljoin, urlsplit
 
@@ -531,7 +533,17 @@ def _save_and_preview_web_image_sync(
     out_dir.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(raw_bytes).hexdigest()[:16]
     out_path = out_dir / f"web_{digest}{ext}"
-    out_path.write_bytes(raw_bytes)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{out_path.stem}.", suffix=".tmp", dir=out_dir)
+    try:
+        with os.fdopen(fd, "wb") as fp:
+            fp.write(raw_bytes)
+        os.replace(tmp_name, out_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     saved_size = out_path.stat().st_size
 
     preview = rgb.copy()

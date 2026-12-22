@@ -20,7 +20,7 @@ model: ""
 reasoning_effort: "low"          # 推理等级；不需要时设 "" 可跳过上送
 request_timeout_sec: 12.0
 outbound_review_timeout_sec: 3.5 # 外审单次请求上限，建议低于主插件 4.0s 超时
-max_output_tokens: 256
+max_output_tokens: 512
 temperature: 0.2
 
 # 追加滑窗上下文（前缀缓存友好：未触发截断时历史前缀逐字节不变）

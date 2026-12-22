@@ -93,7 +93,7 @@ async def _record_group_message(bot: Bot, event: Event) -> None:
         is_bot = user_id == str(getattr(bot, "self_id", ""))
         adapter = resolve_adapter_name(bot)
         await judge_scheduler.observe(
-            adapter=adapter, group_id=group_id, is_bot=is_bot
+            adapter=adapter, group_id=group_id, is_bot=is_bot, user_id=user_id
         )
     except Exception as exc:  # noqa: BLE001 - 附属插件不得干扰主插件聊天
         from nonebot import logger

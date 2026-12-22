@@ -186,7 +186,7 @@ class NoticeTests(unittest.IsolatedAsyncioTestCase):
                     name.assert_not_awaited()
                     route.assert_not_awaited()
 
-    async def test_only_onebot_join_has_greet_semantics(self):
+    async def test_onebot_and_milky_join_both_decode_and_greet(self):
         group = PEER + 1
         onebot = GroupIncreaseNoticeEvent.model_validate({
             'time': 1700000000, 'self_id': SELF, 'post_type': 'notice', 'notice_type': 'group_increase',
@@ -196,18 +196,20 @@ class NoticeTests(unittest.IsolatedAsyncioTestCase):
             'time': 1700000000, 'self_id': SELF,
             'data': {'group_id': group, 'user_id': PEER, 'operator_id': SELF, 'invitor_id': None},
         })
-        for transport, event, should_greet in (('onebotv11', onebot, True), ('milky', milky, False)):
-            with self.subTest(transport=transport), \
-                 patch.object(notices, 'load_chat_config', return_value=SimpleNamespace(greet_on_join=True)), \
-                 patch.object(notices, 'check_isolation', return_value=True), \
-                 patch.object(notices, '_resolve_nickname', AsyncMock(return_value='Peer')), \
-                 patch.object(notices, 'route_synthesized_input', AsyncMock()) as route:
-                await notices.dispatch(SimpleNamespace(adapter=transport, self_id=str(SELF)), event)
-                if should_greet:
+        for transport, event in (('onebotv11', onebot), ('milky', milky)):
+            with self.subTest(transport=transport):
+                bot = SimpleNamespace(adapter=transport, self_id=str(SELF))
+                self.assertEqual(
+                    qqtpc_api.decode_notice(bot, event),
+                    qqtpc_api.MemberJoinNotice(str(PEER), str(group)),
+                )
+                with patch.object(notices, 'load_chat_config', return_value=SimpleNamespace(greet_on_join=True)), \
+                     patch.object(notices, 'check_isolation', return_value=True), \
+                     patch.object(notices, '_resolve_nickname', AsyncMock(return_value='Peer')), \
+                     patch.object(notices, 'route_synthesized_input', AsyncMock()) as route:
+                    await notices.dispatch(bot, event)
                     route.assert_awaited_once()
                     self.assertFalse(route.await_args.kwargs['allow_passive'])
-                else:
-                    route.assert_not_awaited()
 
 
 class DeliveryIdentityTests(unittest.TestCase):

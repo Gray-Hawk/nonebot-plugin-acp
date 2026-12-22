@@ -594,7 +594,48 @@ class AnimeMediaTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(header["download"]["ok"])
             saved = Path(header["download"]["local_path"])
             self.assertTrue(saved.is_file())
+            self.assertEqual(list(saved.parent.glob("*.tmp")), [])
             self.assertEqual(sum(1 for b in blocks if type(b).__name__ == "ImageContent"), 1)
+
+    async def test_booru_search_rejects_oversized_image_without_decoding(self) -> None:
+        from nonebot_plugin_acp.mcp.tools import anime_media
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "danbooru.donmai.us":
+                return httpx.Response(
+                    200,
+                    json=[
+                        {"id": 9, "score": 88, "rating": "g", "image_width": 2000, "image_height": 2000,
+                         "file_url": "https://cdn.donmai.us/huge.png"},
+                    ],
+                )
+            if request.url.host == "cdn.donmai.us":
+                return httpx.Response(
+                    200,
+                    content=b"x" * 2048,
+                    headers={"Content-Type": "image/png"},
+                )
+            return httpx.Response(404)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(anime_media, "_BOORU_MAX_IMAGE_BYTES", 1024), \
+             patch.object(
+                 anime_media,
+                 "_save_and_preview_image_sync",
+                 side_effect=AssertionError("超限图片不得送入 Pillow 解码"),
+             ):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                blocks = await booru_search_impl(
+                    BooruSearchInput(tags="atri", source="danbooru", download_index=0),
+                    resolver=_public_resolver,
+                    http_client=client,
+                    env={},
+                    scratch_root=Path(tmp),
+                )
+        header = json.loads(blocks[0].text)
+        self.assertTrue(header["ok"])
+        self.assertFalse(header["download"]["ok"])
+        self.assertEqual(header["download"]["error"], "image_too_large")
 
     async def test_reverse_image_search_engines_and_google_vision(self) -> None:
         png = _make_test_png((90, 90), (20, 120, 60))

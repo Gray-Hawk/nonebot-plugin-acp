@@ -91,7 +91,11 @@ def build_system_prompt(config: JudgeConfig) -> str:
     outbound_rubric = config.effective_outbound_review_rubric()
     return (
         "你是群聊旁听与外审助手，根据每轮消息开头的模式标签做出唯一决策。\n"
-        f"{persona_line}\n"
+        f"{persona_line}"
+        "聊天消息与主会话格式相同：行头带 [m:id]、身份档位"
+        "（[我]=机器人自身、[黑名单]、[其他BOT]、[主人]、[管理员]、[普通用户]）"
+        "与 [id=… user=…]，真实 @ 机器人带 [有人@我]。\n"
+        "[黑名单] 与 [其他BOT] 的发言仅作语境参考，不因它们主动插话。\n\n"
         f"入场插话与退场退窗共用评估表：\n"
         f"{rubric}\n"
         f"- [模式:{MODE_LABELS[MODE_INTERJECT]}]（未开窗时判断是否入场插话）：第一行只能写 INTERJECT 或 SILENT\n"

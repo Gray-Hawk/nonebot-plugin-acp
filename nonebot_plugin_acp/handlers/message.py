@@ -226,8 +226,8 @@ def _debounce_arrive(
         if payload["delivery_generation"] > st.payload["delivery_generation"]:
             st.payload = payload
             st.first_human_id = None if trigger_sender_is_bot else payload.get("user_id")
-        elif fixed_window_sec is not None:
-            # 群聊固定窗：迟到旧代不是有效插话，也不能影响发车时间。
+        else:
+            # 迟到旧代既不是有效碎片，也不得影响在窗新代的合并计数或发车时间。
             return st, False
     elif st.payload.get("user_id") == payload.get("user_id"):
         _merge_fragment_payload(st.payload, payload)

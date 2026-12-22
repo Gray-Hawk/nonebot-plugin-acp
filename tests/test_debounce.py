@@ -118,6 +118,32 @@ class GroupDebounceTests(unittest.TestCase):
         )
         self.assertEqual(third.deadline_mono, 108.0)
 
+    def test_private_stale_generation_does_not_merge_or_extend_deadline(self) -> None:
+        key = ("qq", "private:u2")
+        first, is_new = _debounce_arrive(
+            key,
+            {"user_id": "A", "delivery_generation": 2, "fragments": ["new"]},
+            debounce_sec=5.0,
+            max_wait_sec=20.0,
+            now_mono=100.0,
+        )
+        self.assertTrue(is_new)
+        self.assertEqual(first.deadline_mono, 105.0)
+        self.assertEqual(first.merged, 0)
+
+        after, is_new_late = _debounce_arrive(
+            key,
+            {"user_id": "A", "delivery_generation": 1, "fragments": ["stale"]},
+            debounce_sec=5.0,
+            max_wait_sec=20.0,
+            now_mono=104.0,
+        )
+        self.assertFalse(is_new_late)
+        self.assertEqual(after.payload["delivery_generation"], 2)
+        self.assertEqual(after.payload["fragments"], ["new"])
+        self.assertEqual(after.merged, 0)
+        self.assertEqual(after.deadline_mono, 105.0)
+
 
 if __name__ == "__main__":
     unittest.main()

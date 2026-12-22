@@ -25,6 +25,7 @@ require("nonebot_plugin_apscheduler")
 from nonebot_plugin_apscheduler import scheduler
 
 from .. import mcp as _mcp  # lazy access to runtime singletons
+from ..bridge_api import is_ignored_group_sender
 from ..core.chat_config import gemini_strict_mode, load_chat_config
 from ..core.fault_breaker import group_fault_breaker
 from ..core.bg_tasks import spawn_bg_task
@@ -175,7 +176,9 @@ def register_proactive_activation() -> None:
             msgs = [
                 m
                 for m in _mcp.message_buffer.get_recent(adapter, scope_id, cfg.history_message_limit)
-                if m.ts >= since_ms and not m.is_bot
+                if m.ts >= since_ms
+                and not m.is_bot
+                and not is_ignored_group_sender(adapter, scope_id, m.user_id)
             ]
             if not msgs:
                 continue

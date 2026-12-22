@@ -347,17 +347,6 @@ def extract_readable_content(
     return "", decoded.strip(), []
 
 
-def extract_readable_text(body: bytes, *, content_type: str, encoding: str | None = None) -> tuple[str, str]:
-    """把响应字节转为 (title, readable_text)。"""
-    title, text, _ = extract_readable_content(
-        body,
-        content_type=content_type,
-        encoding=encoding,
-        extract_images=False,
-    )
-    return title, text
-
-
 def _is_supported_text_mime(content_type: str) -> bool:
     mime = content_type.split(";", 1)[0].strip().lower()
     if not mime:

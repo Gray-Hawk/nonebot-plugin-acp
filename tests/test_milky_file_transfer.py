@@ -770,7 +770,7 @@ class MilkyFileTransferTests(unittest.IsolatedAsyncioTestCase):
         await self.assert_group_command_file_replay(command_segment('allow', f'#{entry.approval_id}'), respond, send)
         expected = call(run_id=token, choice='once', request_id=token)
         self.assertEqual(respond.await_args_list, [expected, expected])
-        self.assertIsNone(approvals.peek_acp_permission(token))
+        self.assertIsNone(approvals.peek_by_approval_id(entry.approval_id))
 
     async def test_real_stop_still_requires_admin_and_allowed_group(self):
         for admin, allowed in [(False, True), (True, False)]:
@@ -958,7 +958,7 @@ class CommandReplayMatrixTests(unittest.IsolatedAsyncioTestCase):
 
             def verify(n):
                 self.assertEqual(mock.await_args_list, [call(run_id=token, choice=expected_choice, request_id=token)] * n)
-                self.assertEqual(approvals.peek_acp_permission(token) is not None, n < 2)
+                self.assertEqual(approvals.peek_by_approval_id(entry.approval_id) is not None, n < 2)
         return commands._display_cmd(command) + args, mock, verify
 
     async def assert_replay(self, adapter, private, command, *, wire=False):

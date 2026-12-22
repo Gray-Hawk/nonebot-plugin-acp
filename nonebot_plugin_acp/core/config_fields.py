@@ -21,13 +21,6 @@ def int_field(doc: dict, key: str, default: int, *, min_v: int = 0) -> int:
     return value
 
 
-def float_field(doc: dict, key: str, default: float, *, min_v: float = 0.0) -> float:
-    value = doc.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < min_v:
-        return default
-    return float(value)
-
-
 def str_field(doc: dict, key: str, default: str = "") -> str:
     value = doc.get(key, default)
     return value if isinstance(value, str) else default

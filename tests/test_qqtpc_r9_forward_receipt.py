@@ -79,7 +79,7 @@ class ForwardReceipt(IsolatedAsyncioTestCase):
         self.assertEqual(fragment.file_entries[0]['qq_message_id'], stored_files[0]['qq_message_id'])
         self.assertIn('(引用图#2) (引用表情#3)', payload['msg_text'])
         self.assertIn('forwarded[转发图#4][视频]', payload['msg_text'])
-        self.assertNotIn('#f2', prompt_builder.render_current_rows([fragment], is_private=False))
+        self.assertNotIn('#f2', prompt_builder._render_chat_region(current_rows=[fragment], is_private=False))
         self.api.assert_awaited_once()
 
     async def test_hidden_node_media_does_not_reach_sqlite_or_prompt(self):
@@ -133,7 +133,7 @@ class ForwardReceipt(IsolatedAsyncioTestCase):
         self.assertEqual(fragment.file_entries, [])
         self.assertEqual(iter_message_media(fragment), [])
         self.assertEqual(payload['image_urls'], [DIRECT_IMAGE, QUOTE_IMAGE])
-        self.assertNotIn('#', prompt_probe.render_current_rows([fragment], is_private=False))
+        self.assertNotIn('#', prompt_probe._render_chat_region(current_rows=[fragment], is_private=False))
         self.assertEqual(self.store.get_recent('milky', str(GROUP), 10), [])
 
     async def test_wrong_native_route_has_no_forward_media_even_without_receipt(self):

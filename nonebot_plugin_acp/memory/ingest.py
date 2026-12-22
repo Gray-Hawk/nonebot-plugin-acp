@@ -31,7 +31,6 @@ __all__ = [
     "SummaryPage",
     "SummaryPageItem",
     "SummarySource",
-    "filter_dry_run",
     "structural_filter",
 ]
 
@@ -202,21 +201,6 @@ def structural_filter(content: str) -> FilterResult:
         removed_chars=removed_chars,
         reasons=dict(reasons),
     )
-
-
-def filter_dry_run(content: str) -> dict[str, Any]:
-    """过滤预演：只出计数报告，不回正文，不写任何状态。"""
-    body = "" if content is None else str(content)
-    result = structural_filter(body)
-    return {
-        "original_chars": len(body),
-        "kept_chars": len(result.text),
-        "removed_chars": result.removed_chars,
-        "kept_lines": result.kept_lines,
-        "removed_lines": result.removed_lines,
-        "by_reason": dict(result.reasons),
-        "changed": result.removed_lines > 0,
-    }
 
 
 @dataclass(frozen=True)

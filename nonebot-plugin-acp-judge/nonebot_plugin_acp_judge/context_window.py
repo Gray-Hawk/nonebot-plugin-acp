@@ -181,11 +181,6 @@ class GroupContextWindow:
     def chat_tokens(self) -> int:
         return sum(turn.tokens for turn in self.turns)
 
-    @property
-    def total_tokens(self) -> int:
-        """整份请求的规模（system + 全部轮次）。"""
-        return self.system_tokens + self.chat_tokens
-
     def snapshot_messages(self) -> list[dict]:
         """当前历史（不含待判定批次）的 messages 导出。"""
         messages: list[dict] = [{"role": "system", "content": self.system_text}]

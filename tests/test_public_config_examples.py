@@ -12,7 +12,7 @@ import yaml
 
 from tests import _bootstrap  # noqa: F401
 from nonebot_plugin_acp.config import Config
-from nonebot_plugin_acp.core import config_templates, feedback_rules, rate_bucket, user_lists
+from nonebot_plugin_acp.core import config_templates, feedback_rules, file_config, rate_bucket, user_lists
 from nonebot_plugin_acp.core.config_templates import render_env_output
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,3 +95,18 @@ class PublicConfigTests(unittest.TestCase):
         expected['note'] = expected['note'].replace('「」', '')
         expected['cooldown_sec'] = 0
         self.assertEqual(expected, asdict(builtin))
+
+    def test_file_config_example_matches_effective_defaults(self):
+        example_bytes = (ROOT / 'file_config.example.yaml').read_bytes()
+        doc = yaml.safe_load(example_bytes)
+        self.assertIsInstance(doc, dict)
+        defaults = file_config.FileConfig()
+        self.assertEqual(doc, asdict(defaults))
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'file_config.yaml').write_bytes(example_bytes)
+            with patch.object(file_config, 'resolve_custom_dir', return_value=root):
+                loaded = file_config.load_file_config()
+                self.assertEqual(loaded, defaults)
+                (root / 'file_config.yaml').unlink()
+                self.assertEqual(loaded, file_config.load_file_config())

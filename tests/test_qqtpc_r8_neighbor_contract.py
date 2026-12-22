@@ -196,7 +196,7 @@ class IngressNeighbors(unittest.IsolatedAsyncioTestCase):
         stored, = self.store.get_recent('milky',GROUP,10)
         entries = self.store.get_message_files([stored.id])[stored.id]
         local = payload['fragments'][0].file_entries
-        current_file_context = prompt_builder.render_current_rows(payload['fragments'], is_private=False)
+        current_file_context = prompt_builder._render_chat_region(current_rows=payload['fragments'], is_private=False)
         print('hot reload stored=',[(i['idx'],i['file_id'],i['url']) for i in entries], 'fragment=',
               [(j,i['file_id'],i['url']) for j,i in enumerate(local)],'current=',repr(payload['msg_text']),
               'final file context=',current_file_context,flush=True)

@@ -204,17 +204,3 @@ class FileCache:
             if total <= self._quota:
                 break
         return deleted
-
-    def total_size_bytes(self) -> int:
-        """当前缓存总大小(诊断用),跳过临时文件。"""
-        total = 0
-        try:
-            for p in self._dir.iterdir():
-                if p.is_file() and not p.name.startswith(_TMP_PREFIX):
-                    try:
-                        total += p.stat().st_size
-                    except OSError:
-                        continue
-        except OSError:
-            return 0
-        return total

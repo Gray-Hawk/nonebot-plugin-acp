@@ -645,16 +645,6 @@ async def send_local_files(
     return sent
 
 
-def _extract_msg_id(item: object) -> str | None:
-    """从回执条目里抠出真正的消息 id（协议差异见 ``core/qqtpc_api``）。
-
-    OneBot 的 ``{"message_id": …}`` 与 Milky 的 ``MessageResponse.message_seq``
-    归一成十进制字符串，QQ 官方的非数值 ``id`` 原样保留；这里只做转发。
-    """
-
-    return qqtpc_api.extract_message_id(item)
-
-
 def _receipt_msg_ids(receipt: object) -> list[str]:
     """把 alconna Receipt.msg_ids 归一化成 list[str](真 id、剔除空值)。"""
 
@@ -697,29 +687,6 @@ async def _send_unimsg(
     if not msg_ids:
         logger.warning(f"[OUTBOUND] 发送成功但回执无 msg_ids(消息 id 无法留痕) target={target}")
     return msg_ids
-
-
-def _media_unimsg(media_urls: Sequence[str]) -> tuple[alconna.UniMessage, int]:
-    """媒体 URL → UniMessage 段（与主路径同一套 scheme 判定），返回 (msg, 有效数)。"""
-    msg = alconna.UniMessage()
-    sent = 0
-    for u in media_urls:
-        if u.startswith(("http://", "https://")):
-            msg += alconna.UniMessage(alconna.Image(url=u))
-            sent += 1
-        elif u.startswith("data:"):
-            parsed = _parse_image_data_url(u)
-            if parsed is None:
-                logger.warning(f"[OUTBOUND] unsupported data: URL skipped (len={len(u)})")
-                continue
-            raw, mimetype, _ = parsed
-            msg += alconna.UniMessage(alconna.Image(raw=raw, mimetype=mimetype))
-            sent += 1
-        else:
-            logger.warning(
-                f"[OUTBOUND] 无法投递的媒体引用,已跳过(需要 http(s) 或 data:): {u[:120]}"
-            )
-    return msg, sent
 
 
 async def send_text_with_media(

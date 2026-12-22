@@ -1,11 +1,9 @@
-"""Post-delivery task notes, ACP relay, approval notices and IM reactions."""
+"""Post-delivery task notes, ACP relay and approval notices."""
 
 from nonebot import logger
 from nonebot.adapters import Bot
 
 from .. import mcp as _mcp
-from ..core import platform_compat
-from ..core import qqtpc_api
 from ..core import task_notes
 from ..core.approvals import add_pending as approvals_add_pending
 from ..core.approvals import notify_admins as approvals_notify_admins
@@ -163,27 +161,6 @@ def _make_approval_notify(
         _notify.set_busy = _set_busy  # type: ignore[attr-defined]
 
     return _notify
-
-
-async def _emoji_like_quiet(
-    bot: Bot, msg_id, emoji_id: int, *, group_id: str | None = None
-) -> bool:
-    """Return True only after the platform confirms the group reaction."""
-    adapter_name = platform_compat.adapter_name_of(bot)
-    if not group_id or not platform_compat.capabilities(adapter_name).emoji_reaction:
-        return False
-    try:
-        accepted = await qqtpc_api.react_to_group_message(
-            bot, adapter_name=adapter_name, group_id=group_id, message_id=msg_id, emoji_id=emoji_id,
-        )
-    except qqtpc_api.REJECTION_ERRORS:
-        accepted = False
-    except Exception as exc:
-        logger.debug(f"[ACP] emoji 回执未确认: {type(exc).__name__}")
-        return False
-    if not accepted:
-        logger.warning("[ACP] emoji 回执被平台拒绝")
-    return accepted
 
 
 # relay 域顶部 import 本域(_sweep_ts_marks),本域对 relay 的调用置底,

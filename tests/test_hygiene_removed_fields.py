@@ -59,12 +59,12 @@ class RemovedFieldHygieneTests(unittest.TestCase):
 
     def test_legacy_control_line_is_not_a_body(self) -> None:
         # 旧信封控制行不再有语义，也不再算正文：没有分节符就一条都不发。
-        from nonebot_plugin_acp.core.reply_sections import units_from_text
+        from nonebot_plugin_acp.core.reply_sections import decisions_from_text
 
         legacy = '{"legacy_unknown":"收尾"}\n{"body":"正文"}'
-        self.assertEqual(units_from_text(legacy), [])
+        self.assertEqual(decisions_from_text(legacy), [])
         # 被分节符包住时才是正文，按原文发送、不拆壳。
-        self.assertEqual([u["body"] for u in units_from_text(f"§\n{legacy}\n§")], [legacy])
+        self.assertEqual([d["body"] for d in decisions_from_text(f"§\n{legacy}\n§")], [legacy])
 
     def test_retired_background_task_field_is_gone_from_control(self) -> None:
         from nonebot_plugin_acp.core import control_intent

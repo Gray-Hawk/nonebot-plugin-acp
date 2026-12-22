@@ -163,14 +163,3 @@ class ImageCache:
             if total <= self._quota:
                 break
         return deleted
-
-    def total_size_bytes(self) -> int:
-        """当前缓存总大小(诊断用)。"""
-        total = 0
-        for p in self._dir.iterdir():
-            if p.is_file() and ".tmp." not in p.name:
-                try:
-                    total += p.stat().st_size
-                except OSError:
-                    continue
-        return total

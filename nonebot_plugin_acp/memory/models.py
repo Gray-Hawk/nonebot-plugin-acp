@@ -140,15 +140,6 @@ def _coerce_kind(kind: Any) -> FactKind:
         raise ValueError(f"unknown fact kind: {kind!r}") from exc
 
 
-def _coerce_status(status: Any) -> FactStatus:
-    if isinstance(status, FactStatus):
-        return status
-    try:
-        return FactStatus(str(status))
-    except ValueError as exc:
-        raise ValueError(f"unknown fact status: {status!r}") from exc
-
-
 def _coerce_timestamp(value: Any, name: str, *, end_of_day: bool = False) -> float | None:
     """把有效期统一成 UTC epoch 秒。
 

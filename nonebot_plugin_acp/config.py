@@ -156,11 +156,6 @@ def acp_backend(settings=None) -> str:
     return backend
 
 
-def section_reply_enabled(settings=None) -> bool:
-    return acp_backend(settings) in ("standard", "standard_stdio", "agy_stdio")
-
-
-
 # resolve_custom_dir 的兜底 WARN 按形态每进程去重：调用方高频读取，不能逐次刷屏。
 _resolve_warned: set[str] = set()
 

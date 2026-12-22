@@ -22,7 +22,7 @@ from unittest.mock import patch
 
 from tests import _bootstrap  # noqa: F401
 
-from nonebot_plugin_acp.config import Config, acp_backend, section_reply_enabled
+from nonebot_plugin_acp.config import Config, acp_backend
 from nonebot_plugin_acp.core import config_templates
 from nonebot_plugin_acp.core.acp import candidate as candidate_module
 from nonebot_plugin_acp.core.acp import host as host_module
@@ -713,7 +713,7 @@ class HostTests(AgyAdapterCase):
             self.assertIsNotNone(host.candidate._standard_connect)
             self.assertEqual(host.candidate.cwd, tmp)
         self.assertEqual(acp_backend(_Ns(agent_acp_backend='standard')), 'standard')
-        self.assertTrue(section_reply_enabled(_Ns(agent_acp_backend='agy_stdio')))
+        self.assertEqual(acp_backend(_Ns(agent_acp_backend='agy_stdio')), 'agy_stdio')
         with self.assertRaisesRegex(ValueError, 'must be standard'):
             acp_backend(_Ns(agent_acp_backend='off'))
 

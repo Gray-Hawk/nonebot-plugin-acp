@@ -23,7 +23,6 @@ from nonebot_plugin_acp.core.reply_sections import (  # noqa: E402
     TextUnitsError,
     decisions_from_text,
     split_text_units,
-    units_from_text,
 )
 from nonebot_plugin_acp.core.delivery_plan import (  # noqa: E402
     TerminalPlanError,
@@ -42,7 +41,7 @@ def units_from_output(text):
     if not text.strip():
         return None
     try:
-        return units_from_text(text)
+        return [u for _, u in units_from_decisions(decisions_from_text(text))]
     except TextUnitsError:
         return None
 
@@ -159,7 +158,7 @@ class TextUnitTests(unittest.TestCase):
         # 旧裸正文不保留兼容层：没有整行 § 就没有正文。
         for text in ("你好", "第一行\n第二段", '{"body":"旧信封"}', "第 3 节 §3"):
             self.assertEqual(split_text_units(text), [])
-            self.assertEqual(reply_sections.units_from_text(text), [])
+            self.assertEqual(reply_sections.decisions_from_text(text), [])
 
     def test_missing_open_or_close_is_not_a_body(self) -> None:
         # 缺开头：前导正文丢弃，闭合的 B 照发，并留一条可见 WARNING。
@@ -209,8 +208,8 @@ class TextUnitTests(unittest.TestCase):
             [u["body"] for u in units_from_output(unit({}, legacy))], [legacy]
         )
 
-    def test_units_from_text_extracts_media(self) -> None:
-        units = units_from_text(unit({}, "看这个 MEDIA:/tmp/a.png"))
+    def test_decisions_to_units_extracts_media(self) -> None:
+        units = [u for _, u in units_from_decisions(decisions_from_text(unit({}, "看这个 MEDIA:/tmp/a.png")))]
         self.assertTrue(units[0]["body"].startswith("看这个"))
         self.assertEqual(units[0]["file_paths"], ["/tmp/a.png"])
 

@@ -90,8 +90,8 @@ class ChatIdentityAtTests(unittest.TestCase):
         user_lists._store.commit(user_lists.UserLists(**kwargs))
 
     def _current(self, *rows, is_private: bool = False) -> str:
-        return prompt_probe.render_current_rows(
-            list(rows), is_private=is_private, self_id=SELF_ID, adapter=ADAPTER,
+        return prompt_probe._render_chat_region(
+            current_rows=list(rows), is_private=is_private, self_id=SELF_ID, adapter=ADAPTER,
         )
 
     # --- 五类身份 ---
@@ -308,15 +308,15 @@ class ChatIdentityAtTests(unittest.TestCase):
         self.assertIn("<系统通知区域起始>", built.context_notices)
         self.assertEqual(built.content, "【系统触发，非真人发言】")
         with self.assertRaises(ValueError):
-            prompt_probe.render_current_rows([row], is_private=False, self_id=SELF_ID, adapter=ADAPTER)
+            prompt_probe._render_chat_region(current_rows=[row], is_private=False, self_id=SELF_ID, adapter=ADAPTER)
 
     def test_without_context_keeps_legacy_bytes(self) -> None:
         self.assertEqual(
-            prompt_probe.render_current_rows([human("10001")], is_private=False),
+            prompt_probe._render_chat_region(current_rows=[human("10001")], is_private=False),
             "[m:7] [id=10001 user=小光]:\n你好",
         )
         self.assertEqual(
-            prompt_probe.render_current_rows([human("10001", group=None)], is_private=True),
+            prompt_probe._render_chat_region(current_rows=[human("10001", group=None)], is_private=True),
             "[m:7]:\n你好",
         )
 

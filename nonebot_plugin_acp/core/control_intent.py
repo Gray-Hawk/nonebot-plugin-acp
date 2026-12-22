@@ -26,7 +26,6 @@ CONTROL_FIELDS: tuple[str, ...] = (
     "anchor_merge",
 )
 CONTROL_BOOL_FIELDS: tuple[str, ...] = ("should_exit_active", "pin_anchor")
-CONTROL_STR_FIELDS: tuple[str, ...] = ("reply_to", "release_anchor", "answer_anchor", "anchor_merge")
 
 # 任务锚控制字段：任务锚总开关关闭时，工具与消费点都不接受/不执行这四项，
 # 其余控制（reply_to / should_exit_active）照常。
@@ -262,11 +261,6 @@ def is_control_tool_payload(payload: Any) -> bool:
     按本 NB server 名 + 工具白名单 + 本会话活凭据判定（``_auto_allowed_mcp``）。
     """
     return _matches_mcp_tool_payload(payload, (CONTROL_TOOL_NAME,))
-
-
-def is_reply_tool_payload(payload: Any) -> bool:
-    """工具事件是否属于工具输出模式的回复工具（send_reply）。"""
-    return _matches_mcp_tool_payload(payload, (REPLY_TOOL_NAME,))
 
 
 def is_output_or_control_tool_payload(payload: Any) -> bool:

@@ -21,7 +21,6 @@ from nonebot_plugin_acp.memory.ingest import (  # noqa: E402
     MemoryIngestor,
     SummaryPage,
     SummaryPageItem,
-    filter_dry_run,
     structural_filter,
 )
 from nonebot_plugin_acp.memory.models import JobKind, JobStatus  # noqa: E402
@@ -237,14 +236,6 @@ class FilterTests(unittest.TestCase):
         self.assertIn("好的，我明天把报价单发你。", result.text)
         self.assertIn("收到，那周四见。", result.text)
         self.assertEqual(result.removed_lines, 0)
-
-    def test_dry_run_reports_without_side_effects(self) -> None:
-        """dry-run 只出报告，不改动任何状态。"""
-        report = filter_dry_run("<系统通知区域起始>\nx\n<系统通知区域结束>\n结论：换到 3 号会议室。\n")
-        self.assertEqual(report["removed_lines"], 3)
-        self.assertEqual(report["original_chars"], len("<系统通知区域起始>\nx\n<系统通知区域结束>\n结论：换到 3 号会议室。\n"))
-        self.assertIn("kept_chars", report)
-        self.assertNotIn("x\n", report["text"] if "text" in report else "")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,6 @@ from nonebot_plugin_acp.core.prompt_builder import (  # noqa: F401
     _row_marks,
     quote_in_live_context,
     render_chat_region,
-    render_current_rows,
     rewrite_quote_prefix,
 )
 

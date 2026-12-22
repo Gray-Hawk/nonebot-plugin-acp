@@ -115,13 +115,13 @@ print(sys_line)
 check("系统行进通知区且不冒充人类身份", sys_line == "[戳一戳：戳了你一下]")
 
 print("\n== 5. 无 self_id 的旧调用（兼容降级） ==")
-legacy = prompt_probe.render_current_rows([human("10001", "主人")], is_private=False)
+legacy = prompt_probe._render_chat_region(current_rows=[human("10001", "主人")], is_private=False)
 print(legacy)
 check("未给身份上下文保持旧字节形态", legacy == "[m:101] [id=10001 user=主人]:\n你好")
 
 print("\n== 6. 私聊当轮消息 ==")
 fact_p = human("10001", "主人", mid=602, at=(SELF,), group=None, text="在吗")
-cur_priv = prompt_probe.render_current_rows([fact_p], is_private=True, self_id=SELF, adapter=ADAPTER)
+cur_priv = prompt_probe._render_chat_region(current_rows=[fact_p], is_private=True, self_id=SELF, adapter=ADAPTER)
 print("私 current:", cur_priv)
 check("私聊单人行省略 speaker", cur_priv == "[m:602]:\n在吗")
 

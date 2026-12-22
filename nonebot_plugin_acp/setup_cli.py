@@ -34,8 +34,6 @@ LEGACY_MODULE_NAME = "nonebot_plugin_harness_acp"
 
 _ENV_TYPE_MAP = {name: type_ for name, _default, type_, _comment in ENV_SPEC}
 _ENV_LINE_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
-_MCP_BUNDLE_OPTIONS = ("vision_utils", "web_read", "anime_media")
-_VALID_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 DEFAULT_SCOPE = "qqtpc"
 _SCOPE_CHOICES: list[tuple[str, str]] = [
     ("qqtpc", "qqtpc — QQ 第三方客户端（OneBot v11／v12、Milky、icqq）"),
@@ -503,27 +501,6 @@ def _ask_yes_no(
         output_fn("请输入 y 或 n。")
 
 
-def _ask_int(
-    prompt: str,
-    default: int,
-    input_fn: Callable[[str], str],
-    output_fn: Callable[[str], None],
-    *,
-    min_value: int = 0,
-) -> int:
-    while True:
-        raw = _ask(prompt, str(default), input_fn, output_fn)
-        try:
-            val = int(raw)
-        except ValueError:
-            output_fn("请输入有效整数。")
-            continue
-        if val < min_value:
-            output_fn(f"数值不能小于 {min_value}。")
-            continue
-        return val
-
-
 def _can_use_tui(
     input_fn: Callable[[str], str],
     output_fn: Callable[[str], None],
@@ -669,11 +646,6 @@ class _Prompter:
         return [b.strip() for b in re.split(r"[,，\s]+", raw) if b.strip()]
 
 
-def _split_ids(raw: str) -> list[str]:
-    parts = [p.strip() for p in re.split(r"[,，\s]+", raw) if p.strip()]
-    return [p for p in parts if _VALID_ID_RE.match(p)]
-
-
 def _normalize_bare_id_list(raw_ids: list[str]) -> list[str]:
     from .adapter_norm import valid_bare_id
 
@@ -740,24 +712,6 @@ def _parse_existing_argv(existing_env: Mapping[str, str]) -> list[str]:
     except json.JSONDecodeError:
         pass
     return []
-
-
-def _extract_domain_hint(existing_users: Mapping[str, Any]) -> str:
-    for key in ("master_users", "admin_users"):
-        vals = existing_users.get(key)
-        if isinstance(vals, list):
-            for item in vals:
-                text = str(item or "").strip()
-                if ":" in text:
-                    prefix = text.split(":", 1)[0].strip().lower()
-                    if prefix:
-                        return prefix
-    return "qqtpc"
-
-
-def _strip_domain_for_display(cid: str, adapter: str) -> str:
-    prefix = f"{adapter}:"
-    return cid[len(prefix):] if cid.startswith(prefix) else cid
 
 
 def _normalize_hf_endpoint_input(raw: str) -> str:

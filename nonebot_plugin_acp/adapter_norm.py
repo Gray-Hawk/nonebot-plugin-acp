@@ -34,20 +34,3 @@ def valid_scope(value: object) -> str | None:
     if not s or not all(c.isalnum() or c in "_-" for c in s):
         return None
     return s
-
-
-def valid_composite(value: object) -> str | None:
-    """复合 ID 校验：domain:id 两段、各段非空且只含数字/字母/下划线/横线。"""
-    if isinstance(value, bool) or not isinstance(value, str):
-        return None
-    s = value.strip()
-    if not s or s.count(":") != 1:
-        return None
-    adapter, uid = s.split(":")
-    if not adapter or not uid:
-        return None
-    if not all(c.isalnum() or c in "_-" for c in adapter):
-        return None
-    if not all(c.isalnum() or c in "_-" for c in uid):
-        return None
-    return s

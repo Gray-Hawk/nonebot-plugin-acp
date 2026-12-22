@@ -992,16 +992,6 @@ class SessionManager:
             internal_id, now if now is not None else time.time(), force=force
         )
 
-    def mark_activity_group(self, adapter_name: str, group_id: str) -> None:
-        """群级活动标记(push_message 用):群 session 固定共享,internal_id 即
-        会话域+group+group_id 唯一形态(QQTPC 协议体现为 qqtpc+group+…)。
-
-        真实 push 成功算一次允许计时的活动:刷新时间并打开资格。私聊 push 在
-        调用方就提前返回(不进这里),不建立活动基准。
-        """
-        internal_id = self._get_internal_id(adapter_name, False, "", group_id)
-        self._record_activity(internal_id, time.time(), force=True)
-
     def disarm_idle(
         self,
         adapter_name: str,

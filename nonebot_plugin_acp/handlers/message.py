@@ -50,7 +50,7 @@ from .message_ingress import (
     _warn_unassembled_throttled,
 )
 
-from .message_perception import _merge_fragment_payload, _peek_event_db_id, inbound_replay
+from .message_perception import _merge_fragment_payload, inbound_replay
 from ..core.message_buffer import BufferedMessage
 from ..core.message_origin import MessageOrigin
 from ..core.session import session_manager
@@ -133,7 +133,7 @@ def _build_current_fragment(
     nickname: str, msg_text: str,
     own_image_urls: list[str], sticker_urls: list[str],
     quote_image_urls: list[str], forward_image_urls: list[str],
-    delivery_generation: int | None, event_msg_id,
+    delivery_generation: int | None, db_id: int | None = None,
     at_user_ids: tuple[str, ...] = (),
     quote_sticker_urls: list[str] | None = None,
     own_file_entries: list[dict] | None = None,
@@ -148,9 +148,9 @@ def _build_current_fragment(
     的 idx 一致——此前 own＋引用图混塞进 image_urls、quote／forward 缺填,同一张
     引用图在感知入库里是 quote 项、在 steer 行渲染里却挤进 image 项,导致
     `m:id#idx` 错位。dispatch 的聚合 own＋quote image_urls 参数仍由调用方另算供
-    内联帧用,不再冒充行内寻址事实。插件 m:id 用 peek 读 perception 挂号,不 claim。
+    内联帧用,不再冒充行内寻址事实。插件 m:id 由调用方直接传入已认领的 db_id。
     """
-    fragment = BufferedMessage(
+    return BufferedMessage(
         ts=now_ms, adapter=adapter_name, group_id=group_id, user_id=user_id,
         nickname=nickname, content=msg_text, origin=MessageOrigin.human(),
         image_urls=list(own_image_urls), sticker_urls=list(sticker_urls),
@@ -159,13 +159,12 @@ def _build_current_fragment(
         forward_image_urls=list(forward_image_urls),
         file_entries=list(own_file_entries or []) + list(forward_video_entries or []),
         reply_to_ts=None, is_bot=False,
+        id=db_id,
         at_user_ids=tuple(at_user_ids),
         delivery_generation=delivery_generation,
         reply_to_msg_id=reply_to_msg_id,
         quote_prefix_len=quote_prefix_len,
     )
-    fragment.id = _peek_event_db_id(adapter_name, event_msg_id)
-    return fragment
 
 
 def _is_reply_delayed(adapter_name: str, user_id: str) -> bool:
@@ -574,12 +573,11 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
         own_file_entries=own_file_entries if committed is not None else None,
         forward_video_entries=forward_video_entries,
         delivery_generation=delivery_generation,
-        event_msg_id=event_platform_id,
+        db_id=trigger_db_id,
         at_user_ids=at_user_ids,
         reply_to_msg_id=reply_to_msg_id,
         quote_prefix_len=quote_prefix_len,
     )
-    fragment.id = trigger_db_id
     if replay.delivery_id is not None or replay.exact_event is not None:
         fragment.qq_message_id = str(event_platform_id) if event_platform_id is not None else None
     debounce_sec = chat_cfg.reply_debounce_sec

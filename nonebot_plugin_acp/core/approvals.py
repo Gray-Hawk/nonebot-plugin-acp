@@ -68,19 +68,6 @@ def add_pending(
     return entry
 
 
-def peek_acp_permission(token: str) -> PendingApproval | None:
-    """An ACP admin response is scoped to an exact live correlation token."""
-    if not is_acp_approval_id(token):
-        return None
-    for entry in _pending.values():
-        if entry.run_id == entry.request_id == token:
-            if entry.expired:
-                acknowledge(entry.approval_id)
-                return None
-            return entry
-    return None
-
-
 def peek_by_approval_id(approval_id: int) -> PendingApproval | None:
     """按审批短序号（如 #1）查找未过期的挂起审批。"""
     entry = _pending.get(approval_id)

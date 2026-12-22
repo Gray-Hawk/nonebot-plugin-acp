@@ -51,16 +51,15 @@ class MediaTypingTests(unittest.TestCase):
     def _fragment(self):
         from nonebot_plugin_acp.handlers import message as message_mod
 
-        with patch.object(message_mod, "_peek_event_db_id", lambda *a, **k: 501):
-            return message_mod._build_current_fragment(
-                now_ms=1, adapter_name=ADAPTER, group_id=GROUP_ID, user_id=TRIGGER,
-                nickname="小光", msg_text="own 图 + 引用图 + 转发图",
-                own_image_urls=["https://example.invalid/own.png"],
-                sticker_urls=["https://example.invalid/sticker.png"],
-                quote_image_urls=["https://example.invalid/quote.png"],
-                forward_image_urls=["https://example.invalid/fwd.png"],
-                delivery_generation=None, event_msg_id="evt-1",
-            )
+        return message_mod._build_current_fragment(
+            now_ms=1, adapter_name=ADAPTER, group_id=GROUP_ID, user_id=TRIGGER,
+            nickname="小光", msg_text="own 图 + 引用图 + 转发图",
+            own_image_urls=["https://example.invalid/own.png"],
+            sticker_urls=["https://example.invalid/sticker.png"],
+            quote_image_urls=["https://example.invalid/quote.png"],
+            forward_image_urls=["https://example.invalid/fwd.png"],
+            delivery_generation=None, db_id=501,
+        )
 
     def test_media_enumeration_matches_perception_order(self) -> None:
         fragment = self._fragment()

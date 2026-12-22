@@ -134,18 +134,6 @@ def split_text_units(text: str, *, max_body_chars: int | None = MAX_BODY_CHARS) 
     return units
 
 
-def units_from_text(text: str, *, max_body_chars: int = MAX_BODY_CHARS) -> list[dict]:
-    """整段正文 → 有序 unit（body／媒体／文件／空 reply_to），静默返回 ``[]``。"""
-    from .delivery_plan import _text_unit
-
-    units: list[dict] = []
-    for unit_text in split_text_units(text, max_body_chars=max_body_chars):
-        unit = _text_unit(unit_text)
-        if unit is not None:
-            units.append(unit)
-    return units
-
-
 def decisions_from_text(text: str, *, max_body_chars: int | None = MAX_BODY_CHARS) -> list[dict]:
     """整段正文 → 有序决策（正文保持原文，媒体清洗留给共享计划器）。"""
     return [

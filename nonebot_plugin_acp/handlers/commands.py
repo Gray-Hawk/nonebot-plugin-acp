@@ -26,7 +26,6 @@ from ..core.approvals import (
     answer_lock as approvals_answer_lock,
     list_active_pending as approvals_list_active,
     peek_by_approval_id as approvals_peek_by_id,
-    pending_count as approvals_pending_count,
 )
 from ..core import platform_compat
 from ..core import task_notes

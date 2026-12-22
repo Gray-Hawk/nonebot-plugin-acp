@@ -104,9 +104,9 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
     async def test_unowned_approval_token_is_not_sent_to_http(self):
         token = 'acp-' + '7' * 32
         with patch.object(approvals, '_pending', {}), patch('httpx.AsyncClient.send') as http:
-            approvals.add_pending(run_id=token, request_id=token, adapter='onebotv11', scope_desc='fixture',
-                                  command='fixture', choices=['once', 'deny'])
-            self.assertIsNotNone(approvals.peek_acp_permission(token))
+            entry = approvals.add_pending(run_id=token, request_id=token, adapter='onebotv11', scope_desc='fixture',
+                                          command='fixture', choices=['once', 'deny'])
+            self.assertIs(approvals.peek_by_approval_id(entry.approval_id), entry)
             ok, _ = await client.ACPClient().respond_approval(run_id=token, request_id='late', choice='once')
             self.assertFalse(ok)
             http.assert_not_called()

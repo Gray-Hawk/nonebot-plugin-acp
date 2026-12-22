@@ -87,7 +87,6 @@ class CustomPromptTests(unittest.TestCase):
     def test_prompt_blocks_inject_custom_prompt_and_skip_in_strict_mode(self) -> None:
         snippet = "<custom_prompt>\n自定义兜底规则\n</custom_prompt>"
         with (
-            patch.object(prompt_blocks, "section_reply_enabled", return_value=True),
             patch.object(prompt_blocks, "gemini_strict_mode", return_value=False),
             patch.object(prompt_blocks._builder, "sticker_feature_enabled", return_value=False),
         ):
@@ -110,7 +109,6 @@ class CustomPromptTests(unittest.TestCase):
             self.assertIn(snippet, p_blocks[1]["text"])
 
         with (
-            patch.object(prompt_blocks, "section_reply_enabled", return_value=True),
             patch.object(prompt_blocks, "gemini_strict_mode", return_value=True),
             patch.object(prompt_blocks._builder, "sticker_feature_enabled", return_value=False),
             patch.object(prompt_blocks._chat_config, "output_mode", return_value="tool"),

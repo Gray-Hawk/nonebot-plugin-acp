@@ -124,11 +124,6 @@ _IDENTITY_OTHER_BOT = "其他BOT"
 _IDENTITY_MASTER = "主人"
 _IDENTITY_ADMIN = "管理员"
 _IDENTITY_USER = "普通用户"
-# 固定档位全集:渲染只产出这些字面量,回收剥壳按同一份清单锚定,不各写一份。
-_IDENTITY_LABELS = (
-    _IDENTITY_SELF, _IDENTITY_BLACKLIST, _IDENTITY_OTHER_BOT,
-    _IDENTITY_MASTER, _IDENTITY_ADMIN, _IDENTITY_USER,
-)
 _AT_ME_MARK = "[有人@我] "
 
 
@@ -731,20 +726,6 @@ def _render_current_row_lines(
             show_at=show_at,
         ))
     return lines
-
-
-def render_current_rows(
-    rows: Sequence[BufferedMessage], *, is_private: bool, name_resolver=None,
-    self_id: str | None = None, adapter: str | None = None,
-    quote_ctx: QuoteContext | None = None,
-) -> str:
-    """当前消息唯一呈递入口；消息之间空一行（与其他消息行同一文法）。"""
-    if not rows:
-        raise ValueError("当前消息序列不得为空")
-    return "\n\n".join(_render_current_row_lines(
-        rows, is_private=is_private, name_resolver=name_resolver,
-        self_id=self_id, adapter=adapter, quote_ctx=quote_ctx,
-    ))
 
 
 @dataclass(frozen=True)

@@ -2075,14 +2075,6 @@ class MemoryStore:
             ).fetchall()
         return [self._row_to_user_profile(row) for row in rows]
 
-    def primary_name_map(self) -> dict[str, str]:
-        """返回所有非空 ``user_id -> primary_name`` 映射，供行头快速渲染。"""
-        with self._lock:
-            rows = self._db().execute(
-                "SELECT user_id, primary_name FROM user_profiles WHERE primary_name != ''"
-            ).fetchall()
-        return {str(row["user_id"]): str(row["primary_name"]) for row in rows}
-
     def upsert_user_profile(
         self,
         user_id: str,

@@ -104,15 +104,18 @@ class ApprovalNoticeTests(unittest.TestCase):
     def test_retire_removes_exact_token_without_touching_another_request(self):
         with patch.object(approvals, '_pending', {}):
             a, b = ['acp-' + digit * 32 for digit in '12']
+            entries = []
             for token in (a, b):
                 entry = approvals.add_pending(run_id=token, request_id=token, adapter='onebotv11',
                                               scope_desc='chat', command='test', choices=['once'])
                 self.assertIn(f'allow #{entry.approval_id}', approvals.build_admin_notice(entry))
+                entries.append(entry)
+            entry_a, entry_b = entries
             approvals.settle_permission(run_id=a, request_id=b)
-            self.assertIsNotNone(approvals.peek_acp_permission(a))
+            self.assertIs(approvals.peek_by_approval_id(entry_a.approval_id), entry_a)
             approvals.settle_permission(run_id=a, request_id=a)
-            self.assertIsNone(approvals.peek_acp_permission(a))
-            self.assertIs(approvals.peek_acp_permission(b), entry)
-            entry.ts = 0
-            self.assertIsNone(approvals.peek_acp_permission(b))
+            self.assertIsNone(approvals.peek_by_approval_id(entry_a.approval_id))
+            self.assertIs(approvals.peek_by_approval_id(entry_b.approval_id), entry_b)
+            entry_b.ts = 0
+            self.assertIsNone(approvals.peek_by_approval_id(entry_b.approval_id))
             self.assertEqual(approvals.pending_count(), 0)

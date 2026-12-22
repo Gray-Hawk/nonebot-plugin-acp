@@ -40,7 +40,6 @@ class CapturedRows:
         return SummaryPage(page, len(remaining) > len(page), page[-1].row_id if page else after_id)
 
 
-MEMORY_BATCH_THRESHOLD = 300
 MEMORY_BATCH_MAX_CHARS = 12000
 _MEDIA_ONLY_PLACEHOLDER_RE = re.compile(r'\[(?:表情包|图片|语音|视频|文件)\]')
 

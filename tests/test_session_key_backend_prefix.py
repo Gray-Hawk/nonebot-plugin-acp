@@ -146,5 +146,5 @@ class IndependentControlTests(unittest.IsolatedAsyncioTestCase):
         await self._handle(self.commands.handle_allow, f"/allow #{entries[1].approval_id}")
         http_send.assert_not_called()
         respond.assert_called_once_with(second, second, "once")
-        self.assertIsNotNone(approvals.peek_acp_permission(first))
-        self.assertIsNone(approvals.peek_acp_permission(second))
+        self.assertIs(approvals.peek_by_approval_id(entries[0].approval_id), entries[0])
+        self.assertIsNone(approvals.peek_by_approval_id(entries[1].approval_id))

@@ -68,8 +68,8 @@ class GroupHeaderTests(_UserListsCase):
         )
         for mid, (uid, nick, label) in enumerate(cases, start=1):
             with self.subTest(label=label):
-                line = pb.render_current_rows(
-                    [row(uid, nick, mid=mid)], is_private=False,
+                line = pb._render_chat_region(
+                    current_rows=[row(uid, nick, mid=mid)], is_private=False,
                     self_id=SELF, adapter=ADAPTER,
                 )
                 self.assertIn(f"[m:{mid}] [{label}] [id={uid} user={nick}]:\n你怎么看", line)
@@ -101,8 +101,8 @@ class GroupHeaderTests(_UserListsCase):
         self.assertNotIn("索引", built.request_context)
 
     def test_private_self_and_peer_headers(self) -> None:
-        peer = pb.render_current_rows(
-            [row(MASTER, "主人号", mid=41, group=None)], is_private=True,
+        peer = pb._render_chat_region(
+            current_rows=[row(MASTER, "主人号", mid=41, group=None)], is_private=True,
             self_id=SELF, adapter=ADAPTER,
         )
         # 自己发出的行只在上一条历史里（当前输入不可能是 bot 行）。
@@ -118,14 +118,14 @@ class GroupHeaderTests(_UserListsCase):
 class MediaAddressTests(unittest.TestCase):
     def test_line_tail_keeps_compact_media_manifest(self) -> None:
         self.assertEqual(
-            pb.render_current_rows([row(mid=81, images=(FRAME,))], is_private=False),
+            pb._render_chat_region(current_rows=[row(mid=81, images=(FRAME,))], is_private=False),
             "[m:81] [id=10001 user=小光]:\n你怎么看 (图#0)",
         )
         mixed = row(mid=82, images=(FRAME, FRAME), stickers=(FRAME,))
-        self.assertIn("(图#0 #1 表情#2)", pb.render_current_rows([mixed], is_private=False))
+        self.assertIn("(图#0 #1 表情#2)", pb._render_chat_region(current_rows=[mixed], is_private=False))
         quoted = row(mid=83)
         quoted.quote_image_urls = [FRAME]
-        self.assertIn("(引用#0)", pb.render_current_rows([quoted], is_private=False))
+        self.assertIn("(引用#0)", pb._render_chat_region(current_rows=[quoted], is_private=False))
 
     def test_addressed_file_and_video_placeholders_survive_history_render(self) -> None:
         content = "看这两个 [文件 m:7#f0:说明.pdf] [视频 m:7#f1]"

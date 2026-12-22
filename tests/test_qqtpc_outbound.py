@@ -19,7 +19,6 @@ from nonebot.drivers import Response
 from nonebot_plugin_alconna import Target
 from nonebot_plugin_acp.core import outbound, platform_compat
 from nonebot_plugin_acp.core.delivery_ledger import DeliveryLedger
-from nonebot_plugin_acp.handlers.message_feedback import _emoji_like_quiet
 
 
 def wire_peer(tag, reply):
@@ -134,32 +133,6 @@ class QQTPCOutboundTests(unittest.IsolatedAsyncioTestCase):
                 for case in cases:
                     with self.subTest(protocol=tag, private=private, case=case):
                         await self.sticker(tag, private, case)
-
-    async def test_reaction_checks_outer_and_inner_results(self):
-        cases = (
-            ('success', accepted({'result': 0, 'errMsg': ''}), True),
-            ('success_missing_data', accepted(), True),
-            ('outer_failed', {'status': 'failed', 'retcode': 1400, 'data': None}, False),
-            ('inner_result', accepted({'result': 65011}), False),
-            ('inner_message', accepted({'result': '0', 'errMsg': 'not applied'}), False),
-        )
-        for tag in ('onebotv11', 'milky'):
-            native_cases = cases if tag == 'onebotv11' else (
-                ('success', accepted(), True), cases[2],
-            )
-            for case, reply, expected in native_cases:
-                with self.subTest(protocol=tag, case=case):
-                    bot, frames = wire_peer(tag, reply)
-                    self.assertIs(await _emoji_like_quiet(bot, 321, 14, group_id='54321'), expected)
-                    self.assertEqual(frames, ([{'action': 'set_msg_emoji_like',
-                                                'params': {'message_id': 321, 'emoji_id': 14}}]
-                                              if tag == 'onebotv11' else
-                                              [{'action': 'send_group_message_reaction', 'params': {
-                                                  'group_id': 54321, 'message_seq': 321, 'reaction': '14',
-                                                  'reaction_type': 'face', 'is_add': True}}]))
-            bot, frames = wire_peer(tag, accepted())
-            self.assertFalse(await _emoji_like_quiet(bot, 321, 14))
-            self.assertEqual(frames, [])
 
     async def test_local_file_upload_keeps_platform_arguments(self):
         from nonebot_plugin_acp.core import media_whitelist

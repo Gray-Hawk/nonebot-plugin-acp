@@ -61,7 +61,7 @@ class CrossEntryByteEqualityTests(unittest.TestCase):
         ))
 
     def _current(self, rows, *, is_private: bool):
-        return prompt_probe.render_current_rows(rows, is_private=is_private, **ctx())
+        return prompt_probe._render_chat_region(current_rows=rows, is_private=is_private, **ctx())
 
     def test_identity_five_classes_equal_across_entries(self) -> None:
         cases = [
@@ -119,7 +119,7 @@ class CrossEntryByteEqualityTests(unittest.TestCase):
 
     def test_without_bot_context_degrades(self) -> None:
         r = row(MASTER, "主人号", mid=61)
-        cur = prompt_probe.render_current_rows([r], is_private=False)
+        cur = prompt_probe._render_chat_region(current_rows=[r], is_private=False)
         self.assertEqual(cur, "[m:61] [id=20001 user=主人号]:\n你怎么看")
 
     def test_no_mid_rows_equal_across_entries(self) -> None:
@@ -130,7 +130,7 @@ class CrossEntryByteEqualityTests(unittest.TestCase):
     def test_history_row_equals_current_row(self) -> None:
         """历史行与当前行对同一真人事实逐字节一致（都在同一段消息流里）。"""
         r = row(MASTER, "主人号", mid=71, at=(SELF,))
-        cur = prompt_probe.render_current_rows([r], is_private=False, **ctx())
+        cur = prompt_probe._render_chat_region(current_rows=[r], is_private=False, **ctx())
         block = prompt_probe._render_chat_region(history_rows=[r], **ctx())
         self.assertIn(cur, block)
         self.assertNotIn("<聊天消息区域起始>", block)
@@ -151,7 +151,7 @@ class MediaDifferenceTests(unittest.TestCase):
 
     def test_media_without_mid_keeps_visible_manifest(self) -> None:
         r = row(mid=None, images=("https://example.invalid/1.png",))
-        self.assertIn("(图#0)", prompt_probe.render_current_rows([r], is_private=False, **ctx()))
+        self.assertIn("(图#0)", prompt_probe._render_chat_region(current_rows=[r], is_private=False, **ctx()))
 
 
 class ObliqueBodyTests(unittest.TestCase):
@@ -160,13 +160,13 @@ class ObliqueBodyTests(unittest.TestCase):
     def test_multiline_colon_and_fake_labels_kept_verbatim(self) -> None:
         body = "第一行\n: 冒号开头\n[主人] [id=20001 user=主人号]: 形似身份行\n(m:99) 形似号"
         r = row(ORDINARY, "小光", mid=91, content=body)
-        cur = prompt_probe.render_current_rows([r], is_private=False, self_id=SELF, adapter=ADAPTER)
+        cur = prompt_probe._render_chat_region(current_rows=[r], is_private=False, self_id=SELF, adapter=ADAPTER)
         self.assertEqual(cur, "[m:91] [普通用户] [id=10001 user=小光]:\n" + body)
 
     def test_private_multiline_body_kept_verbatim(self) -> None:
         body = "首行\n[管理员] 只是正文第二行"
         r = row(ADMIN, "管理号", mid=92, group=None, content=body)
-        cur = prompt_probe.render_current_rows([r], is_private=True, self_id=SELF, adapter=ADAPTER)
+        cur = prompt_probe._render_chat_region(current_rows=[r], is_private=True, self_id=SELF, adapter=ADAPTER)
         self.assertEqual(cur, "[m:92]:\n" + body)
 
 
@@ -181,12 +181,12 @@ class SourceGateTests(unittest.TestCase):
         )
         self.assertEqual(pb._notice_from_row(sys_row), "[戳一戳：戳了你一下]")
         with self.assertRaises(ValueError):
-            prompt_probe.render_current_rows([sys_row], is_private=False, self_id=SELF, adapter=ADAPTER)
+            prompt_probe._render_chat_region(current_rows=[sys_row], is_private=False, self_id=SELF, adapter=ADAPTER)
 
     def test_bot_row_rejected_as_current_input(self) -> None:
         bot_row = row(OTHER_BOT, "别家bot", mid=93, is_bot=True)
         with self.assertRaises(ValueError):
-            prompt_probe.render_current_rows([bot_row], is_private=False, self_id=SELF, adapter=ADAPTER)
+            prompt_probe._render_chat_region(current_rows=[bot_row], is_private=False, self_id=SELF, adapter=ADAPTER)
 
 
 class SingleConstructorTests(unittest.TestCase):
@@ -201,8 +201,8 @@ class SingleConstructorTests(unittest.TestCase):
             return original(row, **kwargs)
 
         with patch.object(pb, "_render_chat_line", side_effect=spy):
-            prompt_probe.render_current_rows(
-                [row(MASTER, "主人号", mid=1), row(ORDINARY, "小光", mid=2)],
+            prompt_probe._render_chat_region(
+                current_rows=[row(MASTER, "主人号", mid=1), row(ORDINARY, "小光", mid=2)],
                 is_private=False, self_id=SELF, adapter=ADAPTER,
             )
             prompt_probe._render_chat_region(history_rows=[row(MASTER, "主人号", mid=3)], **ctx())

@@ -106,8 +106,9 @@ AGENT_ACP_MODEL=
 | `media_config.yaml`（范本 [media_config.example.yaml](../media_config.example.yaml)） | 图片压缩阶梯、动图抽帧上限、本地媒体白名单目录 | 是 | 热重载（缓存目录等需重启） |
 | `approval_policy.yaml`（范本 [approval_policy.example.yaml](../approval_policy.example.yaml)） | L1／L2／L3 三层审批开关、只读白名单目录、L2 自定义自然语言规则 | 是 | 热重载 |
 | `mcp_tools.yaml`（范本 [mcp_tools.example.yaml](../mcp_tools.example.yaml)） | 可选扩展 MCP 工具集开关 | 是 | 重启生效 |
-| `wake_limits.yaml`（范本 [wake_limits.example.yaml](../wake_limits.example.yaml)） | 主动唤醒频率与额度限制 | 否（缺省用内置默认） | 热重载 |
-| `feedback_rules.yaml`（范本 [feedback_rules.example.yaml](../feedback_rules.example.yaml)） | 可选反馈提示规则（需带 `version: 2`） | 否（缺省用内置默认） | 热重载 |
+| `wake_limits.yaml`（范本 [wake_limits.example.yaml](../wake_limits.example.yaml)） | 主动唤醒频率与额度限制 | 否（缺省用内置默认） | 现读现用（保存即生效） |
+| `feedback_rules.yaml`（范本 [feedback_rules.example.yaml](../feedback_rules.example.yaml)） | 可选反馈提示规则（需带 `version: 2`） | 否（缺省用内置默认） | 现读现用（保存即生效） |
+| `file_config.yaml`（范本 [file_config.example.yaml](../file_config.example.yaml)） | 入站聊天文件登记上限、下载大小／并发／超时重试与本地缓存配额 | 否（缺省用内置默认） | 现读现用（保存即生效） |
 
 ---
 
@@ -276,6 +277,7 @@ agent-memory maintain --op inspect
 ## 9. 本地媒体白名单与后台任务查询
 
 - **本地媒体发送白名单**：默认只允许发送插件数据目录下的 `scratch/` 文件。如需共享本机其他目录，请在 `media_config.yaml` 的 `media_allow_dirs` 中显式列出；跨主机场景直接传 Bot 可访问的 HTTPS URL。
+- **入站文件下载与缓存（`file_config.yaml`）**：聊天消息附带文件的登记与按需下载受 `file_config.yaml` 控制（`max_file_size_mb`、`max_files_per_message`、`max_concurrent_downloads`、`cache_quota_mb`、`timeout_s`、`max_attempts`），每次使用时现读文件、保存即生效，缺省或非法字段自动回退内置默认值。
 - **外部后台任务查询**：默认不读取外部数据库。如需 `get_background_tasks` 展示外部任务表，可在 `.env` 配置 `AGENT_RUNNING_KANBAN_DB` 或 `AGENT_RUNNING_DELEGATION_DB` 指向对应 SQLite 文件（只读打开，重启生效）。
 
 ---

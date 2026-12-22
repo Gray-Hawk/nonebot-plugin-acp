@@ -39,7 +39,6 @@ MAX_REFIRE_DEPTH = 3
 # 2 委托 + 1 闲聊 followup 正好消化完,深度门不浪费也不冲掉委托。
 # 本值与 MAX_REFIRE_DEPTH 可调,缺省取低只为保证换任何模型都不出问题。
 MAX_PENDING_COMMISSIONS = 2
-MAX_PENDING_PER_USER = 1
 
 
 def make_inflight_key(

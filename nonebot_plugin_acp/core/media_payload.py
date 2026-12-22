@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 
 _DATA_URL_DETACH_RE = re.compile(r"data:[\w.+-]+/[\w.+-]+;base64,[A-Za-z0-9+/=]{256,}")
-_DETACH_TOKEN_RE = re.compile(r"⟦acp-media-(\d+)⟧")
 
 
 def _detach_data_urls(text: str) -> tuple[str, list[str]]:

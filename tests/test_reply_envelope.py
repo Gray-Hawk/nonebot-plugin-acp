@@ -129,10 +129,9 @@ class EnvelopeParseTests(unittest.TestCase):
             reply_sections.split_text_units(unit("长" * (reply_sections.MAX_BODY_CHARS + 1)))
         self.assertEqual(ctx.exception.reason, "body_overflow")
 
-    def test_decision_and_unit_helpers_share_the_parser(self) -> None:
+    def test_decisions_helper_shares_the_parser(self) -> None:
         text = batch("甲", "乙")
         self.assertEqual([d["body"] for d in reply_sections.decisions_from_text(text)], ["甲", "乙"])
-        self.assertEqual([u["body"] for u in reply_sections.units_from_text(text)], ["甲", "乙"])
 
 
 

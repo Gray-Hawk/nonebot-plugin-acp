@@ -125,7 +125,9 @@ class ApprovalLifetimeTests(unittest.IsolatedAsyncioTestCase):
                                                           idempotency_key='fixture', approval_callback=notify))
                 try:
                     token = await asyncio.wait_for(asyncio.shield(published), 1)
-                    self.assertEqual(approvals.peek_acp_permission(token).request_id, token)
+                    active = approvals.list_active_pending()
+                    self.assertEqual(len(active), 1)
+                    self.assertEqual(approvals.peek_by_approval_id(active[0].approval_id).request_id, token)
                     if action in ('once', 'deny'):
                         self.assertFalse(candidate.respond(token, 'another-request', action)[0])
                         self.assertTrue(candidate.respond(token, token, action)[0])

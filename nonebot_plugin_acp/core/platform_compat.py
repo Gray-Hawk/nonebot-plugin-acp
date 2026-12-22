@@ -267,16 +267,6 @@ _DEDUPE_MAX = 4096
 _seen: dict[str, dict[tuple[str, object], float]] = {}
 
 
-def _seen_inbound() -> dict:
-    """测试与观测用只读视图(不要原地改)。"""
-    return _seen
-
-
-def reset_inbound_dedupe() -> None:
-    """清空去重表(测试/重启语义)。"""
-    _seen.clear()
-
-
 def claim_inbound(scope: str, adapter_name: str | None, message_id: str | None) -> bool:
     """认领一次入站事件:True=首次见到,False=重复投递。
 

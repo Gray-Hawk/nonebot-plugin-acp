@@ -2,7 +2,6 @@
 
 These are construction boundaries, not categories inferred from rendered text.
 """
-from ...config import section_reply_enabled
 from .. import prompt_builder as _builder
 from .. import chat_config as _chat_config
 from ..chat_config import gemini_strict_mode
@@ -21,8 +20,6 @@ BLOCK_ORDER = ('core', 'guidance')
 
 
 def _blocks(core, guidance):
-    if not section_reply_enabled():
-        raise ValueError('ACP prompt projection requires the section reply contract')
     return [{'type': 'text', 'text': text} for _, text in
             zip(BLOCK_ORDER, (core, '\n\n'.join(guidance)), strict=True)]
 

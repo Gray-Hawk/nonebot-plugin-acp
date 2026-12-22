@@ -14,11 +14,15 @@ from nonebot.adapters import Bot
 from .. import mcp as _mcp  # lazy access to runtime singletons
 from ..adapter_norm import normalize_adapter_name
 from ..core import platform_compat, rate_bucket, user_lists
+from ..core.acp.steer import normalize_steer_ack
 from ..core.acp_client import acp_client
 from ..core.chat_config import load_chat_config
 from ..core.inflight import (
+    DeferredSteer,
     PendingEntry,
     PendingRoute,
+    _merge_pending_message,
+    _strip_stickers_for_queue,
     make_inflight_key,
 )
 from ..core.message_origin import MessageOrigin, MessageSource
@@ -71,6 +75,11 @@ _chain_touched: dict[tuple[tuple[str, str], str], float] = {}
 # **全量启用**(不限长 turn);窗长按候选区间 3-5s 定稿 4s
 # (对齐应答防抖量级:防抖 2.5s 只覆盖同 turn 内的碎片,治不了跨 turn 边界)。
 _QUEUE_AGGREGATE_WINDOW_SEC = 4.0
+
+# 群聊旁观非 @ 跟帖是否允许进入运行中 steer（硬编码策略开关，便于 A/B 实测切换）：
+# - True（方案 A）：维持原设计，其他人的新 @ 委托排入 commissions 防干扰，普通活跃窗聊天可进工具间隙 steer；
+# - False（方案 B）：仅本轮触发者与在钉锚参与者可进 steer，其余路人闲聊留在 followup 槽等本轮结束后合并跟进。
+_STEER_ALLOW_GROUP_BYSTANDER = True
 
 def _chain_allow(key: tuple[str, str], kind: str, limit: int) -> bool:
     """同 scope 连续计数未达上限 → 允许点火。"""
@@ -256,11 +265,17 @@ async def _handle_passive_path(
         raise
     finally:
         if not should_refire or _mcp.inflight.is_maintenance_locked(key):
+            await _reconcile_deferred_steers(
+                key, adapter_name, is_private, user_id, group_id, requeue=False,
+            )
             _mcp.inflight.exit(key)
         else:
-            # 私聊被动路径的收尾边界先过聚合窗——窗内尾随消息
+            # 私聊被动路径的收尾边界先对账未消费延迟 steer，再过聚合窗——窗内尾随消息
             # 并入同一条目后一次性开轮;窗内 slot 不释放(见 helper docstring)。
             try:
+                await _reconcile_deferred_steers(
+                    key, adapter_name, is_private, user_id, group_id, requeue=True,
+                )
                 pending_entry = await _pop_pending_after_aggregate_window(
                     # 拆批渲染落地后批内每条碎片各自持真实 m:id，私聊被动路径可安全启用聚合窗。
                     key, after_ts=current_buffered.ts, aggregate=is_private
@@ -297,6 +312,107 @@ def _steer_eligible_ids(
     return ids
 
 
+def _group_followup_steer_allowed(
+    adapter_name: str, user_id: str, group_id: str | None, now_ms: int,
+) -> bool:
+    """群聊非委托跟帖是否允许进入运行中 steer。"""
+    if _STEER_ALLOW_GROUP_BYSTANDER:
+        return True
+    return user_id in _steer_eligible_ids(adapter_name, False, user_id, group_id, now_ms)
+
+
+def _build_recovery_entry(
+    rows: list[BufferedMessage],
+    *,
+    is_direct: bool,
+    original_msg_id: str | int | None,
+    addressed_to_bot: bool,
+    ephemeral: bool,
+    route: PendingRoute | None,
+) -> PendingEntry:
+    """按原样碎片构造延迟 steer 未消费时的回队条目，完整保留归属、路由与媒体。"""
+    clones = [copy.copy(row) for row in rows]
+    head = _strip_stickers_for_queue(copy.copy(clones[0]))
+    for extra in clones[1:]:
+        _merge_pending_message(head, _strip_stickers_for_queue(copy.copy(extra)))
+    return PendingEntry(
+        msg=head,
+        is_direct=is_direct,
+        original_msg_id=original_msg_id,
+        addressed_to_bot=addressed_to_bot,
+        ephemeral=ephemeral,
+        fragments=clones,
+        route=route,
+        force_refire=True,
+    )
+
+
+async def _reconcile_deferred_steers(
+    key: tuple[str, str],
+    adapter_name: str,
+    is_private: bool,
+    user_id: str,
+    group_id: str | None,
+    *,
+    requeue: bool,
+) -> None:
+    """通用轮尾延迟 steer 对账钩子（harness 无关）。
+
+    - ``requeue=False``（异常终止／维护闸关闭）：丢弃底层残留与槽内登记，不回队。
+    - ``requeue=True``（正常轮尾）：向适配器调用 ``drain_unconsumed_steers`` 原子回收未消费
+      标识；已消费条目补打 ``_steer_seen`` 防下轮重复呈现，未消费条目按原 ``PendingEntry``
+      恢回 inflight 队列，由既有 ``_spawn_pending_refire`` 接力补发。
+    """
+    inflight = getattr(_mcp, "inflight", None)
+    records = inflight.take_deferred_steers(key) if inflight is not None else []
+    session_key = session_manager.get_session_key(adapter_name, is_private, user_id, group_id)
+
+    if not requeue:
+        discard = getattr(acp_client, "discard_steers", None)
+        if discard is not None:
+            try:
+                await discard(session_key)
+            except Exception:
+                logger.warning(f"[ACP steer] discard_steers 异常 key={key}", exc_info=True)
+        return
+
+    if not records:
+        return
+
+    unconsumed_ids: set[str] = set()
+    drain = getattr(acp_client, "drain_unconsumed_steers", None)
+    if drain is not None:
+        try:
+            unconsumed_ids = set(await drain(session_key) or ())
+        except Exception:
+            logger.warning(f"[ACP steer] drain_unconsumed_steers 异常，按已消费收口 key={key}", exc_info=True)
+            unconsumed_ids = set()
+
+    to_requeue: list[tuple[PendingEntry, bool]] = []
+    consumed_count = 0
+    for rec in records:
+        if rec.deferred_id in unconsumed_ids:
+            if rec.entry.route is not None:
+                to_requeue.append((rec.entry, rec.commission))
+            else:
+                logger.warning(
+                    f"[ACP steer] 未消费延迟 steer 缺少原生路由，无法补发 key={key} id={rec.deferred_id}"
+                )
+        else:
+            consumed_count += 1
+            for m_id in rec.m_ids:
+                _steer_seen_mark(key, m_id)
+
+    if to_requeue and inflight is not None:
+        inflight.requeue_deferred_entries(key, to_requeue)
+        logger.info(
+            f"[ACP steer] 轮尾回收未消费延迟 steer 并回队接力 "
+            f"key={key} requeued={len(to_requeue)} consumed={consumed_count}"
+        )
+    elif consumed_count:
+        logger.debug(f"[ACP steer] 轮尾确认延迟 steer 已全部消费 key={key} consumed={consumed_count}")
+
+
 @dataclass(frozen=True)
 class SteerDirectResult:
     """直注入口的结算：是否已注入 + 是否因发送批占用被挡住（需到期重试）。"""
@@ -316,6 +432,7 @@ class SteerInjection:
     accepted_m_ids: tuple[str, ...] = ()
     sent_rows: tuple[BufferedMessage, ...] = ()
     blocked_by_batch: bool = False
+    deferred_id: str | None = None
 
 
 def _stable_unique(urls: list[str]) -> list[str]:
@@ -391,33 +508,39 @@ async def _steer_text_into_live_run(
         return SteerInjection(False)
     session_key = session_manager.get_session_key(adapter_name, is_private, user_id, group_id)
     try:
-        ok = await acp_client.steer_acp(session_key, text)
+        ack = normalize_steer_ack(await acp_client.steer_acp(session_key, text))
     except Exception:
         logger.warning(
             f"[ACP steer] steer_acp 异常，回落原排队路径 key={key}",
             exc_info=True,
         )
         return SteerInjection(False)
-    if not ok:
+    if not ack.accepted:
         return SteerInjection(False)
     accepted_ids: list[str] = []
     for item in presentation.rows:
         if item.source_row.id is not None:
-            _steer_seen_mark(key, item.source_row.id)
+            # 延迟消费模式（有 deferred_id）须等轮尾确认已消费后再打 _steer_seen，
+            # 避免未消费回队补发时被 recent 去重误藏。
+            if ack.deferred_id is None:
+                _steer_seen_mark(key, item.source_row.id)
             accepted_ids.append(str(item.source_row.id))
     logger.info(
         f"[ACP steer] 直注在跑 turn (scope={'private' if is_private else 'group'}:"
-        f"{user_id if is_private else group_id} len={len(text)} rows={len(presentation.rows)})"
+        f"{user_id if is_private else group_id} len={len(text)} rows={len(presentation.rows)}"
+        f"{f' deferred={ack.deferred_id}' if ack.deferred_id else ''})"
     )
     return SteerInjection(
         True,
         accepted_m_ids=tuple(accepted_ids),
         sent_rows=tuple(item.source_row for item in presentation.rows),
+        deferred_id=ack.deferred_id,
     )
 
 
 async def _maybe_steer_direct(
     *,
+    bot: Bot | None = None,
     target,
     adapter_name: str,
     user_id: str,
@@ -425,6 +548,7 @@ async def _maybe_steer_direct(
     group_id: str | None,
     msg_text: str,
     is_direct: bool,
+    addressed_to_bot: bool = False,
     now_ms: int,
     origin: MessageOrigin,
     event_msg_id: str | int | None = None,
@@ -491,6 +615,32 @@ async def _maybe_steer_direct(
     outcome = await _steer_text_into_live_run(
         adapter_name, target.private, user_id, group_id, presentation=presentation,
     )
+    if outcome.ok and outcome.deferred_id and _mcp.inflight is not None:
+        key = make_inflight_key(adapter_name, target.private, user_id, group_id)
+        mode = "passive" if target.private else "reactive"
+        route = PendingRoute(bot, target, mode) if bot is not None else None
+        is_commission = target.private or (
+            addressed_to_bot and not user_lists.is_known_bot(adapter_name, user_id)
+        )
+        sent_rows = list(outcome.sent_rows) or steer_rows
+        recovery_entry = _build_recovery_entry(
+            sent_rows,
+            is_direct=True if target.private else is_direct,
+            original_msg_id=event_msg_id,
+            addressed_to_bot=addressed_to_bot,
+            ephemeral=False,
+            route=route,
+        )
+        m_ids = tuple(row.id for row in sent_rows if row.id is not None)
+        _mcp.inflight.record_deferred_steer(
+            key,
+            DeferredSteer(
+                deferred_id=outcome.deferred_id,
+                entry=recovery_entry,
+                commission=is_commission,
+                m_ids=m_ids,
+            ),
+        )
     return SteerDirectResult(outcome.ok, outcome.blocked_by_batch)
 
 
@@ -556,11 +706,32 @@ async def _try_steer_followup(
         ),
         text=presentation.text,
     )
+    is_commission_entry = is_private or (entry is not inflight.peek_followup(key))
     outcome = await _steer_text_into_live_run(
         adapter_name, is_private, user_id, group_id, presentation=presentation,
     )
     if not outcome.ok:
         return False
+    if outcome.deferred_id:
+        steered_rows = list(outcome.sent_rows) or [original_of.get(id(p), p) for p in cleaned]
+        recovery_entry = _build_recovery_entry(
+            steered_rows,
+            is_direct=entry.is_direct,
+            original_msg_id=entry.original_msg_id,
+            addressed_to_bot=entry.addressed_to_bot,
+            ephemeral=entry.ephemeral,
+            route=entry.route,
+        )
+        m_ids = tuple(row.id for row in steered_rows if row.id is not None)
+        inflight.record_deferred_steer(
+            key,
+            DeferredSteer(
+                deferred_id=outcome.deferred_id,
+                entry=recovery_entry,
+                commission=is_commission_entry,
+                m_ids=m_ids,
+            ),
+        )
     sent_objects = {id(row) for row in outcome.sent_rows}
     cleaned_orig_ids = {id(original_of[id(prow)]) for prow in cleaned}
     skipped_frozen_ids = {id(row) for row in frozen if id(row) not in cleaned_orig_ids}
@@ -598,11 +769,13 @@ async def _release_acp_batch_inputs(
             break
         if not inflight.contains_pending(key, entry):
             continue
-        if not is_private and entry is not inflight.peek_followup(key):
-            if entry.msg.user_id not in _steer_eligible_ids(
-                adapter_name, False, user_id, group_id, _now_ms(),
-            ):
-                continue
+        if not is_private:
+            is_followup_slot = entry is inflight.peek_followup(key)
+            if not (is_followup_slot and _STEER_ALLOW_GROUP_BYSTANDER):
+                if entry.msg.user_id not in _steer_eligible_ids(
+                    adapter_name, False, user_id, group_id, _now_ms(),
+                ):
+                    continue
         await _try_steer_followup(
             key, adapter_name, user_id, group_id, entry=entry, is_private=is_private,
         )
@@ -745,6 +918,7 @@ async def _handle_reactive_path(
             inflight_result == "queued"
             and not is_commission
             and not ephemeral
+            and _group_followup_steer_allowed(adapter_name, user_id, group_id, now_ms)
             and await _try_steer_followup(key, adapter_name, user_id, group_id)
         ):
             return
@@ -790,13 +964,23 @@ async def _handle_reactive_path(
         # 就等于让 refire 去撞一个刚死的窗口。
         _mcp.active_sessions.end_turn(lease, now_ms=_now_ms())
         if not should_refire_pending or _mcp.inflight.is_maintenance_locked(key):
+            await _reconcile_deferred_steers(
+                key, adapter_name, False, user_id, group_id, requeue=False,
+            )
             _mcp.inflight.exit(key)
         else:
             # 群聊 reactive 路径**不启用**聚合窗(有群级防抖合并先例,
             # 另行核实再说)——aggregate=False 走同一 helper 保持出队语义单点。
-            pending_entry = await _pop_pending_after_aggregate_window(
-                key, after_ts=current_buffered.ts, aggregate=False
-            )
+            try:
+                await _reconcile_deferred_steers(
+                    key, adapter_name, False, user_id, group_id, requeue=True,
+                )
+                pending_entry = await _pop_pending_after_aggregate_window(
+                    key, after_ts=current_buffered.ts, aggregate=False
+                )
+            except BaseException:
+                _mcp.inflight.exit(key)
+                raise
             if pending_entry is None:
                 _mcp.inflight.exit(key)
             else:
@@ -943,11 +1127,17 @@ async def _refire(
         if lease is not None:
             _mcp.active_sessions.end_turn(lease, now_ms=_now_ms())
         if not should_refire or _mcp.inflight.is_maintenance_locked(key):
+            await _reconcile_deferred_steers(
+                key, adapter_name, group_id is None, trigger_msg.user_id, group_id, requeue=False,
+            )
             _mcp.inflight.exit(key)
             # B012 豁免: try 侧异常已被上方 except 捕获记录,不存在被吞的活异常;
             # refire 是独立 create_task 的旁路接力,CancelledError 窗口仅停机时。
             return  # noqa: B012
         try:
+            await _reconcile_deferred_steers(
+                key, adapter_name, group_id is None, trigger_msg.user_id, group_id, requeue=True,
+            )
             pending_entry = await _pop_pending_after_aggregate_window(
                 key,
                 after_ts=trigger_msg.ts,

@@ -332,6 +332,82 @@ def handle_prompt(frame):
     if scenario == 'app-error':
         error(frame, -32603, 'execution error')
         return
+    if scenario == 'steer-mailbox':
+        import os
+        import shlex
+        import subprocess
+        import time
+        chunk(sid, text_unit('A1'))
+        # 从真实生成的 .agents/hooks.json 读取 PreInvocation 命令并在工具间隙拉起执行。
+        candidates = [
+            trace.parent / 'acp-steer-hook' / '.agents' / 'hooks.json',
+            Path(os.getcwd()) / 'acp-steer-hook' / '.agents' / 'hooks.json',
+            Path.home() / '.cache' / 'agent-adapter' / 'acp-steer-hook' / '.agents' / 'hooks.json',
+        ]
+        cmd = None
+        for path in candidates:
+            if path.is_file():
+                data = json.loads(path.read_text(encoding='utf-8'))
+                cmd = data['nonebot-acp-steer']['PreInvocation'][0]['command']
+                break
+        injected = ''
+        deadline = time.monotonic() + 3.0
+        while cmd and time.monotonic() < deadline:
+            res = subprocess.run(
+                shlex.split(cmd),
+                input=json.dumps({'conversationId': sid, 'invocationNum': 1}),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            payload = json.loads(res.stdout or '{}')
+            steps = payload.get('injectSteps') or []
+            if steps:
+                injected = steps[0]['systemMessage']['systemMessage']
+                break
+            time.sleep(0.02)
+        if injected:
+            chunk(sid, '\n' + text_unit(f'STEER_OK:{injected}'))
+        reply(frame, {'stopReason': 'end_turn'})
+        return
+    if scenario == 'steer-mailbox-wait-two':
+        import os
+        import shlex
+        import subprocess
+        import time
+        chunk(sid, text_unit('A1'))
+        candidates = [
+            trace.parent / 'acp-steer-hook' / '.agents' / 'hooks.json',
+            Path(os.getcwd()) / 'acp-steer-hook' / '.agents' / 'hooks.json',
+            Path.home() / '.cache' / 'agent-adapter' / 'acp-steer-hook' / '.agents' / 'hooks.json',
+        ]
+        cmd = None
+        for path in candidates:
+            if path.is_file():
+                data = json.loads(path.read_text(encoding='utf-8'))
+                cmd = data['nonebot-acp-steer']['PreInvocation'][0]['command']
+                break
+        got = []
+        deadline = time.monotonic() + 3.0
+        while cmd and len(got) < 2 and time.monotonic() < deadline:
+            res = subprocess.run(
+                shlex.split(cmd),
+                input=json.dumps({'conversationId': sid, 'invocationNum': 1}),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            payload = json.loads(res.stdout or '{}')
+            steps = payload.get('injectSteps') or []
+            if steps:
+                text_val = steps[0]['systemMessage']['systemMessage']
+                for marker in ('B', 'C'):
+                    if marker in text_val and marker not in got:
+                        got.append(marker)
+            time.sleep(0.02)
+        chunk(sid, '\n' + text_unit('GOT:' + ','.join(got)))
+        reply(frame, {'stopReason': 'end_turn'})
+        return
     if scenario == 'steer-no-boundary':
         if first_text == 'A':
             chunk(sid, text_unit('A1') + '\n' + text_unit('A2') + '\n§\n')

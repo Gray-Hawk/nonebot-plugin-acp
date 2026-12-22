@@ -44,7 +44,9 @@ from ...content import prompt_blocks as _normalize_blocks
 from ...contract import PromptNotSubmitted, permission_result, report_update
 from ...rpc import ACPDisconnected, ACPError, ACPRequestError, ACPTimeout
 from ...session import Session, require_absolute
+from ...steer import CAP_STEER_RECONCILE, SteerAck
 from . import sandbox
+from .steer_mailbox import AgySteerMailbox
 
 CLIENT_INFO = {"name": "nonebot-acp-client", "version": "0.1.0"}
 DEFAULT_ACP_ARGS: tuple[str, ...] = ("acp", "--process-per-session")
@@ -156,8 +158,14 @@ class AgyExtension:
     limitations: dict[str, str]
     owner: "AgyStdioClient" = field(repr=False, compare=False)
 
-    async def steer(self, sid: str, content) -> bool:
+    async def steer(self, sid: str, content) -> SteerAck:
         return await self.owner.steer(sid, content)
+
+    async def drain_unconsumed_steers(self, sid: str) -> set[str]:
+        return await self.owner.drain_unconsumed_steers(sid)
+
+    async def discard_steers(self, sid: str) -> None:
+        await self.owner.discard_steers(sid)
 
     async def set_model(self, sid: str, model_id: str) -> list[dict]:
         return await self.owner.set_model(sid, model_id)
@@ -223,6 +231,7 @@ class AgyStdioClient:
         prompt_timeout: float = 300.0,
         rpc_timeout: float = 60.0,
         sandbox_shell_dir: str | Path | None = None,
+        steer_mailbox_dir: str | Path | None = None,
         agy_settings_file: str | Path | None = None,
         mcp_server: dict | None = None,
         mcp_tools: Sequence[str] | None = None,
@@ -257,6 +266,9 @@ class AgyStdioClient:
             Path(sandbox_shell_dir)
             if sandbox_shell_dir is not None
             else sandbox.sandbox_shell_workspace(self._child_env)
+        )
+        self._steer_mailbox = AgySteerMailbox(
+            Path(steer_mailbox_dir) if steer_mailbox_dir is not None else self._sandbox_shell.parent
         )
         self._bash_env = self._workspace / sandbox.SANDBOX_BASH_ENV_NAME
         self._prompt_timeout = float(prompt_timeout)
@@ -334,7 +346,7 @@ class AgyStdioClient:
         return isinstance(prompt, dict) and prompt.get("append") is True
 
     def _declared_capabilities(self) -> frozenset[str]:
-        caps = {CAP_STEER, CAP_NATIVE_COMPACT, CAP_MODEL_SELECT}
+        caps = {CAP_STEER, CAP_STEER_RECONCILE, CAP_NATIVE_COMPACT, CAP_MODEL_SELECT}
         if self._advertises_system_prompt_append():
             caps.add(CAP_SYSTEM_PROMPT_APPEND)
         return frozenset(caps)
@@ -343,9 +355,8 @@ class AgyStdioClient:
     def _declared_limitations() -> dict[str, str]:
         return {
             "steer_boundary": (
-                "AGY 1.5.27 不再发送 user_message_chunk：旧 RPC 可先 end_turn、旧正文随后继续。"
-                "适配器不以 RPC 终态或 usage_update 猜新旧轮边界；边界缺席时正文归当前流式轮，"
-                "不回放、不补投未知 steer。"
+                "运行中 steer 经 PreInvocation 钩子信箱在工具间隙注入，不发起二次 session/prompt 接管。"
+                "若当前轮未再触发钩子，轮尾经 drain_unconsumed_steers 原子回收未消费条目交宿主补发。"
             ),
             "mcp_tool_permission": (
                 "MCP 工具自动放行只认真实帧里的 `call_mcp_tool` + `rawInput.ServerName` 等于本 "
@@ -492,7 +503,11 @@ class AgyStdioClient:
         if self._proc is not None and self._proc.returncode is None:
             return
         self._workspace.mkdir(parents=True, exist_ok=True)
-        argv = [self._cli_path, *sandbox.build_acp_args(self._effective_cli_args, self._agent)]
+        hook_dir = self._steer_mailbox.ensure_hook_installed()
+        acp_args = list(sandbox.build_acp_args(self._effective_cli_args, self._agent))
+        if "acp" in acp_args and str(hook_dir) not in acp_args:
+            acp_args.extend(("--add-dir", str(hook_dir)))
+        argv = [self._cli_path, *acp_args]
         env = self._prepare_sandbox_env()
         binary_stat = self._resolve_binary_stat(self._cli_path)
         try:
@@ -1131,7 +1146,8 @@ class AgyStdioClient:
     async def _discard_live(self, sid: str) -> None:
         """回滚半建会话：本地状态全撤，远端用已广告的 ``session/close`` 回收。"""
         self.sessions.pop(sid, None)
-        self._live.pop(sid, None)
+        old_live = self._live.pop(sid, sid)
+        self._steer_mailbox.discard(old_live)
         self._sid_of_live.pop(sid, None)
         self._retired.pop(sid, None)
         self._hashes.pop(sid, None)
@@ -1400,11 +1416,15 @@ class AgyStdioClient:
         self._cancel_permission_tasks(sid)
         live = self._live.pop(sid, None)
         if live is not None:
+            self._steer_mailbox.discard(live)
             self._sid_of_live.pop(live, None)
             self._streaming_turn.pop(live, None)
         elif sid in self._sid_of_live:
+            self._steer_mailbox.discard(sid)
             self._sid_of_live.pop(sid, None)
             self._streaming_turn.pop(sid, None)
+        else:
+            self._steer_mailbox.discard(sid)
         self.sessions.pop(sid, None)
         self._hashes.pop(sid, None)
         self._system_prompts.pop(sid, None)
@@ -1443,6 +1463,7 @@ class AgyStdioClient:
 
     async def cancel(self, sid: str) -> bool:
         self._cancel_permission_tasks(sid)
+        self._steer_mailbox.discard(self._live.get(sid, sid))
         compact_proc = self._compact_procs.get(sid)
         if compact_proc is not None:
             self._compact_cancelled.add(sid)
@@ -1796,9 +1817,11 @@ class AgyStdioClient:
         session.state = "running"
         session._tool_previews.clear()
         self._control_turns[sid] = control_name is not None
+        live_sid = self._live.get(sid, sid)
+        self._steer_mailbox.discard(live_sid)
         turn = self._new_turn(
             sid=sid,
-            live=self._live.get(sid, sid),
+            live=live_sid,
             stream_here=control_name is None,
             collect_text=control_name is None,
             control=control_name is not None,
@@ -1888,63 +1911,70 @@ class AgyStdioClient:
 
     # --- 扩展：steer / set_model / 流式订阅 -------------------------------
 
-    async def steer(self, sid: str, content) -> bool:
-        """在同一 ACP session 上发后续 ``session/prompt``（运行中 steer 接管）。
+    async def steer(self, sid: str, content) -> SteerAck:
+        """向本会话的 PreInvocation 工具间隙信箱写入待注入纸条（不发起二次 ``session/prompt``）。
 
-        没有在跑的轮、进程已退出或本会话正在收尾时返回 False，调用方按既有排队语义
-        投递。控制命令轮没有正文交付出口：同样返回 False（不「已受理」后吞回复）。
-        内容块先过与 ``prompt_to_completion`` 完全相同的转换／能力校验：非法输入
-        零写帧。
+        没有在跑的轮、进程已退出、存在挂起审批或本会话正在收尾时返回 ``SteerAck(False)``，
+        调用方按既有排队语义投递。控制命令轮没有正文交付出口：同样返回 ``SteerAck(False)``。
+        内容块先过与 ``prompt_to_completion`` 完全相同的转换／能力校验：非法输入零落盘。
         """
         if isinstance(content, str):
             if not content.strip():
-                return False
+                return SteerAck(False)
             blocks: list[dict] = _agy_prompt_blocks(content)
         elif isinstance(content, (list, tuple)):
             if not content:
-                return False
+                return SteerAck(False)
             blocks = _agy_prompt_blocks(list(content))
         else:
-            return False
+            return SteerAck(False)
         try:
             blocks = _normalize_blocks(blocks, self._allowed_blocks())
         except ACPRequestError:
-            logger.info("[ACP agy] steer 内容不在本会话能力内，未写帧")
-            return False
+            logger.info("[ACP agy] steer 内容不在本会话能力内，未写入信箱")
+            return SteerAck(False)
+        text_parts = [
+            block["text"].strip()
+            for block in blocks
+            if isinstance(block, dict)
+            and block.get("type") == "text"
+            and isinstance(block.get("text"), str)
+            and block["text"].strip()
+        ]
+        if not text_parts:
+            logger.info("[ACP agy] steer 无有效文本块，未写入信箱")
+            return SteerAck(False)
         if sid in self._finishing or not self._reader_loop_started():
-            return False
+            return SteerAck(False)
         if self._pending_permissions.get(sid, 0) > 0:
             logger.info(f"[ACP agy] 会话存在挂起审批，steer 回落排队 sid={sid}")
-            return False
+            return SteerAck(False)
         latest = self._latest_turn.get(sid)
         if latest is None:
-            return False
+            return SteerAck(False)
         if latest.control:
             logger.info(f"[ACP agy] steer 跳过控制命令轮，回落正常消息链 sid={sid}")
-            return False
-        turn = self._new_turn(
-            sid=sid, live=latest.live, stream_here=False,
-            collect_text=latest.collect_text,
-        )
-        latest.superseded = True
+            return SteerAck(False)
+        merged_text = "\n\n".join(text_parts)
         try:
-            await self._submit_prompt(turn, blocks)
-        except Exception:
-            if turn.request_id is not None:
-                self._pending.pop(turn.request_id, None)
-            if turn.future is not None and not turn.future.done():
-                turn.future.cancel()
-            turns = self._turns.get(sid) or []
-            if turn in turns:
-                turns.remove(turn)
-            if self._latest_turn.get(sid) is turn:
-                self._latest_turn[sid] = latest
-            latest.superseded = False
-            logger.warning("[ACP agy] steer 提交失败，回退到既有排队路径")
-            return False
-        self._mark_text_break(latest.live)
-        logger.info(f"[ACP agy] steer 已接管在跑轮 sid={sid} len={len(str(content))}")
-        return True
+            item_id = self._steer_mailbox.deposit(latest.live, merged_text)
+        except OSError:
+            logger.warning("[ACP agy] steer 写入工具间隙信箱失败，回退到既有排队路径", exc_info=True)
+            return SteerAck(False)
+        logger.info(
+            f"[ACP agy] steer 已投递工具间隙信箱 sid={sid} id={item_id} len={len(merged_text)}"
+        )
+        return SteerAck(True, deferred_id=item_id)
+
+    async def drain_unconsumed_steers(self, sid: str) -> set[str]:
+        """轮尾原子回收本会话信箱中未被钩子消费的 steer 标识集合。"""
+        live = self._live.get(sid, sid)
+        return self._steer_mailbox.drain_unconsumed(live)
+
+    async def discard_steers(self, sid: str) -> None:
+        """清空本会话信箱中的全部残留纸条。"""
+        live = self._live.get(sid, sid)
+        self._steer_mailbox.discard(live)
 
     def advertised_models(self, sid: str) -> list[dict]:
         session = self.sessions.get(sid)
@@ -2017,6 +2047,7 @@ class AgyStdioClient:
             self._permission_tasks.clear()
             self._permission_tasks_by_sid.clear()
             self._pending_permissions.clear()
+            self._steer_mailbox.discard_touched()
             self._disconnected.set()
         finally:
             self._preserve_mcp_sid = prev_preserve

@@ -22,6 +22,7 @@ from ..session import ACP_MCP_TOKEN_PREFIX, session_manager
 from .content import prompt_blocks
 from .contract import HarnessClient, PromptNotSubmitted
 from .rpc import ACPDisconnected, ACPError, ACPRequestError, ACPTimeout
+from .steer import CAP_STEER_RECONCILE, SteerAck, normalize_steer_ack
 from .session import ModelSelectionError, apply_session_model, require_absolute
 from .v2 import V2Client, _PromptFingerprints
 
@@ -1290,9 +1291,10 @@ class Candidate:
             sent = await wire.cancel(sid)
         except ACPError:
             return False
+        await self._discard_steers_for_sid(wire, sid)
         return sent is not False
 
-    async def steer(self, session_key: str, content) -> bool:
+    async def steer(self, session_key: str, content) -> SteerAck:
         """Live adapter steer, capability-gated; never replays or fabricates a turn.
 
         Only a transport whose extension explicitly declares ``steer`` is used.
@@ -1302,26 +1304,72 @@ class Candidate:
         wire = self._client
         sid = self._session_ids.get(session_key)
         if sid is None or wire is None or wire.disconnected:
-            return False
+            return SteerAck(False)
         turn = self._turns.get(sid)
         if turn is None or not turn.terminal_rpc or turn.done.is_set() or turn.retired:
-            return False
+            return SteerAck(False)
         if turn.active_permissions > 0 or any(p.turn is turn for p in self._permissions.values()):
-            return False
+            return SteerAck(False)
         extension = getattr(wire, 'extension', None)
         if extension is None or 'steer' not in getattr(extension, 'capabilities', frozenset()):
-            return False
+            return SteerAck(False)
         try:
             # 与 chat 完全相同的正文块转换：多模态在这里就变成 ACP image 块，
             # 非法结构直接拒绝（零写帧），不把不合规 payload 送上 stdin。
             blocks = prompt_blocks(_content_blocks(content),
                                    {'text', 'image', 'resource_link', 'resource'})
         except ACPError:
-            return False
+            return SteerAck(False)
         try:
-            return await extension.steer(sid, blocks)
+            return normalize_steer_ack(await extension.steer(sid, blocks))
         except (ACPError, OSError, TimeoutError):
-            return False
+            return SteerAck(False)
+
+    @staticmethod
+    def _reconcile_extension(wire):
+        if wire is None:
+            return None
+        extension = getattr(wire, 'extension', None)
+        if extension is None or CAP_STEER_RECONCILE not in getattr(extension, 'capabilities', frozenset()):
+            return None
+        return extension
+
+    async def _discard_steers_for_sid(self, wire, sid: str) -> None:
+        extension = self._reconcile_extension(wire)
+        if extension is None:
+            return
+        discard = getattr(extension, 'discard_steers', None)
+        if discard is None:
+            return
+        try:
+            await discard(sid)
+        except (ACPError, OSError, TimeoutError):
+            logger.warning('[ACP] discard_steers 失败，忽略残留清理异常', exc_info=True)
+
+    async def drain_unconsumed_steers(self, session_key: str) -> set[str]:
+        """轮尾回收底层尚未消费的延迟 steer 标识集合；无该能力或会话已断时返回空集。"""
+        wire = self._client
+        sid = self._session_ids.get(session_key)
+        extension = self._reconcile_extension(wire)
+        if sid is None or extension is None:
+            return set()
+        drain = getattr(extension, 'drain_unconsumed_steers', None)
+        if drain is None:
+            return set()
+        try:
+            result = await drain(sid)
+        except (ACPError, OSError, TimeoutError):
+            logger.warning('[ACP] drain_unconsumed_steers 失败，按无未消费处理', exc_info=True)
+            return set()
+        return {str(item) for item in (result or ()) if str(item)}
+
+    async def discard_steers(self, session_key: str) -> None:
+        """清空该会话底层尚未消费的延迟 steer 队列。"""
+        wire = self._client
+        sid = self._session_ids.get(session_key)
+        if sid is None:
+            return
+        await self._discard_steers_for_sid(wire, sid)
 
     @staticmethod
     def _can_cancel(turn):
@@ -1362,6 +1410,8 @@ class Candidate:
         wire = self._client
         confirmed = True
         try:
+            if wire is not None:
+                await self._discard_steers_for_sid(wire, sid)
             if wire is None or wire.disconnected:
                 raise ACPDisconnected('ACP session detach unconfirmed')
             if retire := getattr(wire, 'retire_session', None):

@@ -98,11 +98,25 @@ class ACPClient:
     async def cancel_acp(self, session_key: str) -> bool:
         return self._acp_host is not None and await self._acp_host.cancel_current(session_key)
 
-    async def steer_acp(self, session_key: str, content: UserContent) -> bool:
+    async def steer_acp(self, session_key: str, content: UserContent):
         """向在跑 ACP 会话中途插入消息（绕过单会话串行锁，仅在适配器声明 steer 时生效）。"""
+        from .acp.steer import SteerAck
+
         if self._acp_host is None:
-            return False
+            return SteerAck(False)
         return await self._acp_host.steer(session_key, content)
+
+    async def drain_unconsumed_steers(self, session_key: str) -> set[str]:
+        """轮尾回收底层尚未消费的延迟 steer 标识集合（无该能力时返回空集）。"""
+        if self._acp_host is None:
+            return set()
+        return await self._acp_host.drain_unconsumed_steers(session_key)
+
+    async def discard_steers(self, session_key: str) -> None:
+        """清空该会话底层残留的延迟 steer 队列。"""
+        if self._acp_host is None:
+            return
+        await self._acp_host.discard_steers(session_key)
 
     async def clear_acp_session(self, session_key: str, *, cancel: bool) -> bool:
         if self._acp_host is None:

@@ -103,6 +103,8 @@ class PendingEntry:
     route: PendingRoute | None = None
     # 在维护闸（/clear、/compact 等）关闭期间排入的条目；/clear 换代时可随新代保留。
     held_during_maintenance: bool = False
+    # 延迟 steer 未消费回收条目：已在本轮中途到达但底层未读走，轮尾接力不受 after_ts 同毫秒裁掉。
+    force_refire: bool = False
 
     def __post_init__(self) -> None:
         # 播种:调用方没给序列(含沿用旧 None 形参)时本条目就是单条消息。
@@ -124,6 +126,16 @@ def _merge_fragments(
     return [*old_frags, *new_frags]
 
 
+@dataclass(frozen=True)
+class DeferredSteer:
+    """延迟消费型 steer 的轮内登记，供轮尾统一对账（已消费补去重／未消费回队补发）。"""
+
+    deferred_id: str
+    entry: PendingEntry
+    commission: bool
+    m_ids: tuple[int, ...] = ()
+
+
 @dataclass
 class InflightSlot:
     started_at: int
@@ -138,6 +150,8 @@ class InflightSlot:
     followup: PendingEntry | None = None
     # 委托触发:按到达顺序 FIFO;同一委托人重复触发合并进已排队条目。
     commissions: deque[PendingEntry] = field(default_factory=deque)
+    # 工具间隙延迟 steer 登记:按投递顺序记录,轮尾经适配器 drain_unconsumed_steers 结算。
+    deferred_steers: list[DeferredSteer] = field(default_factory=list)
 
 
 def _strip_stickers_for_queue(msg: BufferedMessage) -> BufferedMessage:
@@ -273,6 +287,7 @@ class InflightRegistry:
         if retire_pending:
             slot.commissions.clear()
             slot.followup = None
+            slot.deferred_steers.clear()
 
     def is_maintenance_locked(self, key: tuple[str, str]) -> bool:
         slot = self._slots.get(key)
@@ -317,6 +332,80 @@ class InflightRegistry:
             slot.live_user_id = user_id
         if bot_self_id is not None:
             slot.live_bot_self_id = bot_self_id
+
+    def record_deferred_steer(self, key: tuple[str, str], record: DeferredSteer) -> None:
+        """登记一条已投递到底层延迟 steer 队列的条目，等待轮尾对账。"""
+        slot = self._slots.get(key)
+        if slot is not None:
+            slot.deferred_steers.append(record)
+
+    def take_deferred_steers(self, key: tuple[str, str]) -> list[DeferredSteer]:
+        """原子取出并清空当前槽的全部延迟 steer 登记。"""
+        slot = self._slots.get(key)
+        if slot is None or not slot.deferred_steers:
+            return []
+        items = list(slot.deferred_steers)
+        slot.deferred_steers.clear()
+        return items
+
+    @staticmethod
+    def _prepend_entry(earlier: PendingEntry, later: PendingEntry) -> PendingEntry:
+        """把更早到达的回收条目拼在较晚排队条目之前，保持原有时序与碎片完整。"""
+        merged_msg = replace(earlier.msg)
+        _merge_pending_message(merged_msg, later.msg)
+        return PendingEntry(
+            msg=merged_msg,
+            is_direct=earlier.is_direct or later.is_direct,
+            original_msg_id=earlier.original_msg_id if earlier.original_msg_id is not None else later.original_msg_id,
+            addressed_to_bot=earlier.addressed_to_bot or later.addressed_to_bot,
+            ephemeral=earlier.ephemeral and later.ephemeral,
+            fragments=_merge_fragments(earlier.fragments, later.fragments),
+            route=earlier.route if earlier.route is not None else later.route,
+            held_during_maintenance=earlier.held_during_maintenance or later.held_during_maintenance,
+            force_refire=earlier.force_refire or later.force_refire,
+        )
+
+    def requeue_deferred_entries(
+        self,
+        key: tuple[str, str],
+        entries: list[tuple[PendingEntry, bool]],
+    ) -> None:
+        """把轮尾未消费的延迟 steer 恢复回当前槽（排在同槽较晚到达条目之前，不受委托上限丢弃）。"""
+        slot = self._slots.get(key)
+        if slot is None or not entries:
+            return
+        # 逆序前插，保持原有 FIFO 顺序。
+        for entry, is_commission in reversed(entries):
+            restored = replace(
+                entry,
+                msg=_strip_stickers_for_queue(replace(entry.msg)),
+                fragments=list(entry.fragments),
+                force_refire=True,
+            )
+            if not is_commission:
+                if slot.followup is not None:
+                    slot.followup = self._prepend_entry(restored, slot.followup)
+                else:
+                    slot.followup = restored
+                continue
+            matched_idx = None
+            for idx, queued in enumerate(slot.commissions):
+                if (
+                    queued.msg.user_id == restored.msg.user_id
+                    and queued.held_during_maintenance == restored.held_during_maintenance
+                    and (
+                        (restored.route is None and queued.route is None)
+                        or (restored.route is not None and restored.route.same_destination(queued.route))
+                    )
+                ):
+                    matched_idx = idx
+                    break
+            if matched_idx is not None:
+                items = list(slot.commissions)
+                items[matched_idx] = self._prepend_entry(restored, items[matched_idx])
+                slot.commissions = deque(items)
+            else:
+                slot.commissions.appendleft(restored)
 
     def steer_pending(self, key: tuple[str, str]) -> list[PendingEntry]:
         """当前槽快照；排空发送批时按委托 FIFO → followup 顺序尝试释放。"""
@@ -394,6 +483,7 @@ class InflightRegistry:
         slot.commissions = deque(entry for entry in slot.commissions if current(entry))
         if slot.followup is not None and not current(slot.followup):
             slot.followup = None
+        slot.deferred_steers = [rec for rec in slot.deferred_steers if current(rec.entry)]
 
     def try_enter(
         self,
@@ -520,7 +610,9 @@ class InflightRegistry:
             return None
         if slot.commissions:
             return slot.commissions[0]
-        if slot.followup is not None and (slot.followup.addressed_to_bot or slot.followup.msg.ts > after_ts):
+        if slot.followup is not None and (
+            slot.followup.addressed_to_bot or slot.followup.force_refire or slot.followup.msg.ts > after_ts
+        ):
             return slot.followup
         return None
 
@@ -540,7 +632,7 @@ class InflightRegistry:
         if slot.followup is not None:
             entry = slot.followup
             slot.followup = None
-            if entry.addressed_to_bot or entry.msg.ts > after_ts:
+            if entry.addressed_to_bot or entry.force_refire or entry.msg.ts > after_ts:
                 return entry
             logger.info(f"[ACP inflight] 丢弃 1 条陈旧跟帖 key={key}(已被当前 turn 覆盖)")
         return None

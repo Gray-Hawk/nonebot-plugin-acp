@@ -203,6 +203,12 @@ class ProductionHost:
     async def steer(self, session_key, content):
         return await self.candidate.steer(session_key, content)
 
+    async def drain_unconsumed_steers(self, session_key) -> set[str]:
+        return await self.candidate.drain_unconsumed_steers(session_key)
+
+    async def discard_steers(self, session_key) -> None:
+        await self.candidate.discard_steers(session_key)
+
     async def chat(self, *, tracker: DeliveryLedger | None, session_key, content, prompt_blocks,
                    scope, approval_callback, activity_callback, project_policy=False,
                    memory_block='', memory_ingest=False, native_command=None,

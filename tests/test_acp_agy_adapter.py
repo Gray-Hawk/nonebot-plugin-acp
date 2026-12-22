@@ -248,22 +248,25 @@ class AdapterWireTests(AgyAdapterCase):
                 if isinstance(content, dict) and content.get('type') == 'text':
                     splitter.feed(content['text'])
 
-        client = self.make_client('steer-no-boundary', on_update=on_update)
+        client = self.make_client('steer-mailbox', on_update=on_update)
         sid = await self.new(client)
         task = asyncio.create_task(client.prompt_to_completion(
             sid, [{'type': 'text', 'text': 'A'}]))
         await wait_trace(self.trace, lambda rows: any(
             direction == 'client' and frame.get('method') == 'session/prompt'
             for direction, frame in rows))
-        self.assertTrue(await client.steer(sid, 'B'))
+        ack = await client.steer(sid, 'B')
+        self.assertTrue(ack)
+        self.assertTrue(ack.deferred_id)
         stop, output = await task
         splitter.finalize()
         self.assertEqual(stop, 'end_turn')
-        # 正文仍按当前流式轮归集：旧 RPC 结束后旧正文继续，不猜边界、不丢正文。
-        self.assertIn('A3', output[0])
+        # PreInvocation 工具间隙钩子消费后仅发过 1 条 session/prompt，不伪造边界事件。
+        self.assertEqual(len(self.frames('session/prompt')), 1)
+        self.assertIn('A1', output[0])
         self.assertIn('STEER_OK', output[0])
-        self.assertEqual([item['body'] for item in units], ['A1', 'A2', 'A3', 'STEER_OK'])
-        # 适配器自己不伪造 user_message_chunk / state_update。
+        self.assertIn('B', output[0])
+        self.assertEqual(await client.drain_unconsumed_steers(sid), set())
         notifications = [frame for direction, frame in read_frames(self.trace)
                          if direction == 'agent' and 'method' in frame]
         kinds = [frame['params']['update'].get('sessionUpdate') for frame in notifications]
@@ -271,60 +274,41 @@ class AdapterWireTests(AgyAdapterCase):
         self.assertNotIn('state_update', kinds)
 
     async def test_steer_boundary_adopts_new_turn(self):
-        units = []
-        splitter = SectionStreamSplitter(units.append)
-
-        def on_update(_sid, update):
-            kind = update.get('sessionUpdate')
-            if kind == 'agent_message_chunk':
-                content = update.get('content')
-                if isinstance(content, dict) and content.get('type') == 'text':
-                    splitter.feed(content['text'])
-            elif kind == 'user_message_chunk':
-                splitter.reset_segment()
-
-        client = self.make_client('steer-boundary', on_update=on_update)
+        client = self.make_client('steer-mailbox')
         sid = await self.new(client)
         task = asyncio.create_task(client.prompt_to_completion(
             sid, [{'type': 'text', 'text': 'A'}]))
         await wait_trace(self.trace, lambda rows: any(
             direction == 'client' and frame.get('method') == 'session/prompt'
             for direction, frame in rows))
-        self.assertTrue(await client.steer(sid, 'B'))
+        ack = await client.steer(sid, 'B')
+        self.assertTrue(ack)
         stop, output = await task
-        splitter.finalize()
         self.assertEqual(stop, 'end_turn')
-        self.assertEqual([item['body'] for item in units], ['A1', 'B1'])
-        self.assertIn('B1', output[0])
+        self.assertIn('STEER_OK', output[0])
         turns = client._turns.get(sid) or []
         self.assertEqual(turns, [])  # 收尾后不留第二份轮台账
 
     async def test_consecutive_steer_b_then_c(self):
-        """MINOR-3：连续两条 steer（B 再 C）也必须各自接管、不丢不合并。"""
-        units = []
-        splitter = SectionStreamSplitter(units.append)
-
-        def on_update(_sid, update):
-            if update.get('sessionUpdate') == 'agent_message_chunk':
-                content = update.get('content')
-                if isinstance(content, dict) and content.get('type') == 'text':
-                    splitter.feed(content['text'])
-
-        client = self.make_client('steer-no-boundary', on_update=on_update)
+        """连续两条 steer（B 再 C）按顺序写入工具间隙信箱且不发额外 session/prompt。"""
+        client = self.make_client('steer-mailbox-wait-two')
         sid = await self.new(client)
         task = asyncio.create_task(client.prompt_to_completion(
             sid, [{'type': 'text', 'text': 'A'}]))
         await wait_trace(self.trace, lambda rows: sum(
             1 for direction, frame in rows
             if direction == 'client' and frame.get('method') == 'session/prompt') >= 1)
-        self.assertTrue(await client.steer(sid, 'B'))
-        self.assertTrue(await client.steer(sid, 'C'))
-        stop, _ = await task
-        splitter.finalize()
+        ack_b = await client.steer(sid, 'B')
+        ack_c = await client.steer(sid, 'C')
+        self.assertTrue(ack_b and ack_b.deferred_id)
+        self.assertTrue(ack_c and ack_c.deferred_id)
+        self.assertNotEqual(ack_b.deferred_id, ack_c.deferred_id)
+        stop, output = await task
         self.assertEqual(stop, 'end_turn')
         prompts = [frame['params']['prompt'][0]['text'] for frame in self.frames('session/prompt')]
-        self.assertEqual(prompts, ['A', 'B', 'C'])
-        self.assertEqual([item['body'] for item in units], ['A1', 'A2', 'A3', 'STEER_OK'])
+        self.assertEqual(prompts, ['A'])
+        self.assertIn('GOT:B,C', output[0])
+        self.assertEqual(await client.drain_unconsumed_steers(sid), set())
 
     async def test_steer_refuses_control_turn(self):
         client = self.make_client('compact')
@@ -339,14 +323,7 @@ class AdapterWireTests(AgyAdapterCase):
         live = client._live[sid]
         first = client._new_turn(sid=sid, live=live, stream_here=True)
         client._reader_task = asyncio.create_task(asyncio.sleep(30))
-        original = client._send
-
-        async def broken(payload):
-            if payload.get('method') == 'session/prompt':
-                raise ACPError('write failed')
-            return await original(payload)
-
-        with patch.object(client, '_send', side_effect=broken):
+        with patch.object(client._steer_mailbox, 'deposit', side_effect=OSError('disk full')):
             self.assertFalse(await client.steer(sid, 'B'))
         self.assertIs(client._latest_turn[sid], first)
         self.assertFalse(first.superseded)
@@ -354,19 +331,18 @@ class AdapterWireTests(AgyAdapterCase):
         self.assertFalse(first.cancelled)
 
     async def test_steer_rejects_invalid_blocks_without_writing(self):
-        """MAJOR-5：非法内容块零写帧（能力校验与 prompt 同一条）。"""
-        client = self.make_client('steer-no-boundary')
+        """MAJOR-5：非法内容块零落盘（能力校验与 prompt 同一条）。"""
+        client = self.make_client('steer-mailbox')
         sid = await self.new(client)
         task = asyncio.create_task(client.prompt_to_completion(
             sid, [{'type': 'text', 'text': 'A'}]))
         await wait_trace(self.trace, lambda rows: any(
             direction == 'client' and frame.get('method') == 'session/prompt'
             for direction, frame in rows))
-        before = len(self.frames('session/prompt'))
         self.assertFalse(await client.steer(sid, [{'type': 'bogus', 'text': 'x'}]))
         self.assertFalse(await client.steer(sid, [{'type': 'image', 'mimeType': 'image/png',
                                                    'data': 'not-base64!!'}]))
-        self.assertEqual(len(self.frames('session/prompt')), before)
+        self.assertEqual(await client.drain_unconsumed_steers(sid), set())
         self.assertTrue(await client.steer(sid, 'B'))
         await task
 
@@ -571,17 +547,21 @@ class AdapterWireTests(AgyAdapterCase):
         self.assertEqual(caught.exception.code, -32800)
 
     async def test_final_stop_reason_comes_from_steer_turn(self):
-        """MAJOR-3：steer 接管轮以 max_tokens 收尾时，不得被首轮 end_turn 掩盖。"""
-        client = self.make_client('steer-max-tokens')
+        """工具间隙信箱 steer 不会篡改本轮终态，且未被钩子消费时可在轮尾回收。"""
+        client = self.make_client('cancel')
         sid = await self.new(client)
         task = asyncio.create_task(client.prompt_to_completion(
             sid, [{'type': 'text', 'text': 'A'}]))
         await wait_trace(self.trace, lambda rows: any(
             direction == 'client' and frame.get('method') == 'session/prompt'
             for direction, frame in rows))
-        self.assertTrue(await client.steer(sid, 'B'))
-        stop, output = await task
-        self.assertEqual((stop, output), ('max_tokens', ('', [])))
+        ack = await client.steer(sid, 'B')
+        self.assertTrue(ack and ack.deferred_id)
+        self.assertEqual(await client.drain_unconsumed_steers(sid), {ack.deferred_id})
+        self.assertTrue(await client.cancel(sid))
+        with self.assertRaises(ACPRequestError) as caught:
+            await task
+        self.assertEqual(caught.exception.code, -32800)
 
     async def test_missing_stop_reason_marks_uncertain(self):
         """MAJOR-3：缺失 stopReason 必须 fail-closed，绝不静默当 end_turn。"""
@@ -1116,19 +1096,22 @@ class HostTests(AgyAdapterCase):
         self.assertEqual(prompt[2]['data'], PNG2)
 
     async def test_host_candidate_steer_uses_extension_capability(self):
-        host = self.host('steer-no-boundary')
+        host = self.host('steer-mailbox')
         task = asyncio.create_task(host.candidate.chat(session_key='local', content='A',
                                                        system_prompt='policy', idempotency_key='k'))
         await wait_trace(self.trace, lambda rows: any(
             direction == 'client' and frame.get('method') == 'session/prompt'
             for direction, frame in rows))
-        self.assertTrue(await host.candidate.steer('local', 'B'))
+        ack = await host.candidate.steer('local', 'B')
+        self.assertTrue(ack and ack.deferred_id)
         raw, _ = await task
         self.assertIn('STEER_OK', raw)
+        self.assertIn('B', raw)
+        self.assertEqual(await host.candidate.drain_unconsumed_steers('local'), set())
 
     async def test_host_candidate_steer_multimodal_conversion(self):
-        """MAJOR-5：Candidate.steer 也复用内容块转换（data URL → ACP image）。"""
-        host = self.host('steer-no-boundary')
+        """MAJOR-5：Candidate.steer 同样做内容块合法性校验，仅接受合规块并提取文本进信箱。"""
+        host = self.host('steer-mailbox')
         task = asyncio.create_task(host.candidate.chat(session_key='local', content='A',
                                                        system_prompt='policy', idempotency_key='k'))
         await wait_trace(self.trace, lambda rows: any(
@@ -1139,11 +1122,11 @@ class HostTests(AgyAdapterCase):
             {'type': 'text', 'text': '看图'},
             {'type': 'image_url', 'image_url': {'url': f'data:image/png;base64,{PNG}'}},
         ])
-        self.assertTrue(said)
+        self.assertTrue(said and said.deferred_id)
         raw, _ = await task
         self.assertIn('STEER_OK', raw)
-        prompts = self.frames('session/prompt')
-        self.assertEqual([block['type'] for block in prompts[1]['params']['prompt']], ['text', 'image'])
+        self.assertIn('看图', raw)
+        self.assertEqual(len(self.frames('session/prompt')), 1)
 
     async def test_host_control_receipt_restores_reply_to(self):
         """BLOCKER-2：真实 AGY 帧形态下 submit_control 回执恢复正文控制。"""

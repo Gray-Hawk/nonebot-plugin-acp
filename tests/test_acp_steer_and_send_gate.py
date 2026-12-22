@@ -71,20 +71,32 @@ def handle_prompt(rid, params):
         prompts.append((rid, text))
         idx = len(prompts)
     if scenario == "work_tool_releases_steer":
-        if idx == 1:
-            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "§\n第一段受理\n§"}})
-            update(sid, {"sessionUpdate": "tool_call", "toolCallId": "tc-1", "title": "run_command", "status": "in_progress"})
-            deadline = time.monotonic() + 10.0
-            while time.monotonic() < deadline:
-                with lock:
-                    if len(prompts) >= 2:
-                        break
-                time.sleep(0.02)
-            update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "tc-1", "status": "completed"})
-            emit({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
-        else:
-            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"§\n收到插话：{text}\n§"}})
-            emit({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        import shlex, subprocess
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "§\n第一段受理\n§"}})
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": "tc-1", "title": "run_command", "status": "in_progress"})
+        hooks_path = Path.home() / ".cache" / "agent-adapter" / "acp-steer-hook" / ".agents" / "hooks.json"
+        injected = ""
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            if hooks_path.is_file():
+                cmd = json.loads(hooks_path.read_text(encoding="utf-8"))["nonebot-acp-steer"]["PreInvocation"][0]["command"]
+                res = subprocess.run(
+                    shlex.split(cmd),
+                    input=json.dumps({"conversationId": sid, "invocationNum": 1}),
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                steps = (json.loads(res.stdout or "{}").get("injectSteps") or [])
+                if steps:
+                    injected = steps[0]["systemMessage"]["systemMessage"]
+                    break
+            time.sleep(0.02)
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "tc-1", "status": "completed"})
+        if injected:
+            tail = injected.splitlines()[-1]
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"§\n收到插话：{tail}\n§"}})
+        emit({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
     elif scenario == "control_tool_keeps_batch":
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "§\n甲\n§\n"}})
         update(sid, {

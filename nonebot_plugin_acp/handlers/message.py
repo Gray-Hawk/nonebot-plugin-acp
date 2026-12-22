@@ -611,6 +611,7 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
     if not ephemeral:
         try:
             steered = await _maybe_steer_direct(
+                bot=bot,
                 target=target,
                 adapter_name=adapter_name,
                 user_id=user_id,
@@ -618,6 +619,7 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
                 group_id=group_id,
                 msg_text=msg_text,
                 is_direct=is_direct,
+                addressed_to_bot=addressed_to_bot,
                 now_ms=now,
                 origin=MessageOrigin.human(),
                 event_msg_id=event_platform_id,
@@ -720,6 +722,7 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
                 payload = st.payload
                 try:
                     retried = await _maybe_steer_direct(
+                        bot=payload["bot"],
                         target=payload["target"],
                         adapter_name=payload["adapter_name"],
                         user_id=payload["user_id"],
@@ -727,6 +730,7 @@ async def handle_message(bot: Bot, event: Event, matcher: Matcher):
                         group_id=payload["group_id"],
                         msg_text=payload["msg_text"],
                         is_direct=payload["is_direct"],
+                        addressed_to_bot=payload["addressed_to_bot"],
                         now_ms=payload["now_ms"],
                         origin=MessageOrigin.human(),
                         image_urls=payload["image_urls"],

@@ -158,6 +158,176 @@ class AgySteerMailboxTests(unittest.TestCase):
             hook_dir = client._steer_mailbox.ensure_hook_installed()
             self.assertTrue((hook_dir / ".agents" / "hooks.json").is_file())
 
+    def test_post_finish_preinvocation_skips_claim_and_leaves_pending_for_drain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            box = AgySteerMailbox(Path(tmp))
+            hook_dir = box.ensure_hook_installed()
+            cfg = json.loads((hook_dir / ".agents" / "hooks.json").read_text(encoding="utf-8"))
+            entry = cfg["nonebot-acp-steer"]
+            post_groups = entry["PostToolUse"]
+            self.assertEqual(len(post_groups), 1)
+            self.assertEqual(post_groups[0]["matcher"], "finish")
+            post_cmd = post_groups[0]["hooks"][0]["command"]
+            pre_cmd = entry["PreInvocation"][0]["command"]
+            self.assertEqual(post_cmd, pre_cmd)
+
+            deferred_id = box.deposit("conv-finish", "收尾前晚到的带图消息")
+
+            # finish 执行完成触发 PostToolUse：写步骤标记且不消费信箱。
+            res_post = subprocess.run(
+                shlex.split(post_cmd),
+                input=json.dumps({
+                    "hookEventName": "PostToolUse",
+                    "conversationId": "conv-finish",
+                    "stepIdx": 4,
+                    "toolCall": {"id": "tc-1", "name": "finish", "args": {}},
+                }),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(res_post.stdout), {})
+
+            # 紧随 finish 的纯总结 PreInvocation：跳过认领，纸条保留在信箱内。
+            res_pre = subprocess.run(
+                shlex.split(pre_cmd),
+                input=json.dumps({
+                    "hookEventName": "PreInvocation",
+                    "conversationId": "conv-finish",
+                    "invocationNum": 2,
+                    "initialNumSteps": 5,
+                }),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(res_pre.stdout), {})
+
+            # 轮尾 drain 原子回收该纸条，交宿主补发新轮。
+            self.assertEqual(box.drain_unconsumed("conv-finish"), {deferred_id})
+            self.assertFalse(box.session_dir("conv-finish").exists())
+
+    def test_post_finish_parallel_batch_new_turn_reset_and_non_finish_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            box = AgySteerMailbox(Path(tmp))
+            hook_dir = box.ensure_hook_installed()
+            cfg = json.loads((hook_dir / ".agents" / "hooks.json").read_text(encoding="utf-8"))
+            cmd = cfg["nonebot-acp-steer"]["PreInvocation"][0]["command"]
+
+            # 1) 并行工具批里 finish 在前（stepIdx=4，下一次 PreInvocation initialNumSteps=6）：同样跳过认领。
+            deferred_parallel = box.deposit("conv-par", "并行收尾晚到消息")
+            subprocess.run(
+                shlex.split(cmd),
+                input=json.dumps({
+                    "hookEventName": "PostToolUse",
+                    "conversationId": "conv-par",
+                    "stepIdx": 4,
+                    "toolCall": {"id": "tc-par", "name": "finish", "args": {}},
+                }),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            res_par = subprocess.run(
+                shlex.split(cmd),
+                input=json.dumps({
+                    "hookEventName": "PreInvocation",
+                    "conversationId": "conv-par",
+                    "invocationNum": 2,
+                    "initialNumSteps": 6,
+                }),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(res_par.stdout), {})
+            self.assertEqual(box.drain_unconsumed("conv-par"), {deferred_parallel})
+
+            # 2) 上一轮异常中断留下 finish 标记时，下一轮 invocationNum=0 会清掉残留并正常消费。
+            subprocess.run(
+                shlex.split(cmd),
+                input=json.dumps({
+                    "hookEventName": "PostToolUse",
+                    "conversationId": "conv-reset",
+                    "stepIdx": 4,
+                    "toolCall": {"id": "tc-old", "name": "finish", "args": {}},
+                }),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            box.deposit("conv-reset", "新轮正常消息")
+            res_new_turn = subprocess.run(
+                shlex.split(cmd),
+                input=json.dumps({
+                    "hookEventName": "PreInvocation",
+                    "conversationId": "conv-reset",
+                    "invocationNum": 0,
+                    "initialNumSteps": 7,
+                }),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            payload = json.loads(res_new_turn.stdout)
+            self.assertIn("新轮正常消息", payload["injectSteps"][0]["systemMessage"]["systemMessage"])
+            self.assertEqual(box.drain_unconsumed("conv-reset"), set())
+
+            # 3) 非 finish 工具的 PostToolUse 不写标记；无 steer 轮走完 finish 后也不残留空目录。
+            box.deposit("conv-other", "普通工具间隙消息")
+            subprocess.run(
+                shlex.split(cmd),
+                input=json.dumps({
+                    "hookEventName": "PostToolUse",
+                    "conversationId": "conv-other",
+                    "stepIdx": 2,
+                    "toolCall": {"id": "tc-cmd", "name": "run_command", "args": {}},
+                }),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            res_other = subprocess.run(
+                shlex.split(cmd),
+                input=json.dumps({
+                    "hookEventName": "PreInvocation",
+                    "conversationId": "conv-other",
+                    "invocationNum": 1,
+                    "initialNumSteps": 3,
+                }),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            self.assertIn("普通工具间隙消息", json.loads(res_other.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+            subprocess.run(
+                shlex.split(cmd),
+                input=json.dumps({
+                    "hookEventName": "PostToolUse",
+                    "conversationId": "conv-clean",
+                    "stepIdx": 4,
+                    "toolCall": {"id": "tc-clean", "name": "finish", "args": {}},
+                }),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            res_clean = subprocess.run(
+                shlex.split(cmd),
+                input=json.dumps({
+                    "hookEventName": "PreInvocation",
+                    "conversationId": "conv-clean",
+                    "invocationNum": 1,
+                    "initialNumSteps": 5,
+                }),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(res_clean.stdout), {})
+            self.assertFalse(box.session_dir("conv-clean").exists())
+
 
 class DeferredSteerReconcileTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):

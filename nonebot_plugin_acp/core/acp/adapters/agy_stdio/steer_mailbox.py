@@ -23,6 +23,7 @@ from uuid import uuid4
 _SAFE_SID_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _PENDING_SUFFIX = ".pending.json"
 _DRAINED_SUFFIX = ".drained.json"
+_FINISH_MARKER_NAME = ".finish-step.json"
 _HOOK_ENTRY_NAME = "nonebot-acp-steer"
 _HOOK_SCRIPT = Path(__file__).resolve().with_name("steer_hook.py")
 
@@ -79,6 +80,18 @@ class AgySteerMailbox:
         payload = {
             _HOOK_ENTRY_NAME: {
                 "enabled": True,
+                "PostToolUse": [
+                    {
+                        "matcher": "finish",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": command,
+                                "timeout": 10,
+                            }
+                        ],
+                    }
+                ],
                 "PreInvocation": [
                     {
                         "type": "command",
@@ -154,6 +167,10 @@ class AgySteerMailbox:
                     drained_path.unlink()
                 except OSError:
                     pass
+        try:
+            (target_dir / _FINISH_MARKER_NAME).unlink()
+        except OSError:
+            pass
         self._remove_if_empty(target_dir)
         return unconsumed
 
